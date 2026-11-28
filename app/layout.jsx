@@ -2,7 +2,6 @@ import './globals.css';
 import { ProjectProvider } from '../context/ProjectContext';
 import ClientLayout from '../components/ClientLayout';
 import ToastListener from '../components/ToastListener';
-import BottomNav from '../components/BottomNav';
 
 export const metadata = {
   title: 'InfraControl PRO — Enterprise Construction ERP',
@@ -29,12 +28,7 @@ export default function RootLayout({ children }) {
 
       <body className="font-sans antialiased bg-slate-50 text-slate-900 selection:bg-indigo-600/15 selection:text-indigo-900">
         <ProjectProvider>
-          <ClientLayout>
-            <main className="pb-20 md:pb-0">
-              {children}
-            </main>
-            <BottomNav />
-          </ClientLayout>
+          <ClientLayout>{children}</ClientLayout>
         </ProjectProvider>
         <ToastListener />
       </body>

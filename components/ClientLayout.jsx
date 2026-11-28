@@ -1,13 +1,21 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import Sidebar from './Sidebar';
 import Header from './Header';
+import BottomNav from './BottomNav';
 import CommandPalette from './CommandPalette';
 import TopLoader from './TopLoader';
 import { supabase } from '../lib/supabase';
 import { useProject } from '../context/ProjectContext';
 
 export default function ClientLayout({ children }) {
+  const pathname = usePathname();
+  const isStandalonePage =
+    pathname === '/login' ||
+    pathname === '/offline' ||
+    pathname?.startsWith('/auth');
+
   const { activeProjectId } = useProject();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
@@ -15,6 +23,7 @@ export default function ClientLayout({ children }) {
   const [onlineUsers, setOnlineUsers] = useState([]);
 
   useEffect(() => {
+    if (isStandalonePage) return;
     let active = true;
 
     const fetchAuthenticatedProfile = async () => {
@@ -65,10 +74,10 @@ export default function ClientLayout({ children }) {
       document.removeEventListener('keydown', down);
       authSub?.subscription?.unsubscribe();
     };
-  }, []);
+  }, [isStandalonePage]);
 
   useEffect(() => {
-    if (!currentUser?.id) return;
+    if (isStandalonePage || !currentUser?.id) return;
 
     const channel = supabase.channel('room:app', {
       config: { presence: { key: currentUser.id } },
@@ -93,7 +102,16 @@ export default function ClientLayout({ children }) {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [currentUser?.id, currentUser?.full_name, currentUser?.global_role, currentUser?.role]);
+  }, [isStandalonePage, currentUser?.id, currentUser?.full_name, currentUser?.global_role, currentUser?.role]);
+
+  if (isStandalonePage) {
+    return (
+      <div className="min-h-screen w-full font-sans">
+        <TopLoader />
+        {children}
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen executive-canvas overflow-hidden font-sans">
@@ -117,10 +135,12 @@ export default function ClientLayout({ children }) {
           openSearch={() => setIsSearchOpen(true)}
           onlineUsers={onlineUsers}
         />
-        <main className="flex-1 overflow-auto executive-canvas p-4 md:p-6 print:p-0 print:bg-white">
+        <main className="flex-1 overflow-auto executive-canvas p-4 md:p-6 pb-24 md:pb-6 print:p-0 print:bg-white">
           {children}
         </main>
       </div>
+
+      <BottomNav />
 
       <CommandPalette
         isOpen={isSearchOpen}
