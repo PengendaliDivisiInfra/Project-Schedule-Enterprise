@@ -1,9 +1,10 @@
 'use client';
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 
 const ProjectContext = createContext({
   activeProjectId: null,
+  activeProject: null,
   userRole: null,
   projects: [],
   selectProject: () => {},
@@ -18,7 +19,6 @@ export function ProjectProvider({ children }) {
   useEffect(() => {
     let active = true;
 
-    // 1. Ambil dari Cache Lokal dulu agar respons instan & aman saat offline
     const savedProject = localStorage.getItem('activeProjectId');
     const savedRole = localStorage.getItem('userRole');
     const cachedProjects = localStorage.getItem('cachedProjects');
@@ -33,7 +33,6 @@ export function ProjectProvider({ children }) {
 
     setIsLoaded(true);
 
-    // 2. Fetch daftar proyek milik user yang sedang login (mencegah duplikat lintas anggota tim)
     const fetchUserProjects = async () => {
       if (typeof window === 'undefined' || !navigator.onLine) return;
       try {
@@ -42,14 +41,23 @@ export function ProjectProvider({ children }) {
         } = await supabase.auth.getUser();
         if (!user || !active) return;
 
-        const { data } = await supabase
+        let res = await supabase
           .from('project_members')
-          .select('role, projects(id, name)')
+          .select(
+            'role, projects(id, name, company_name, contractor_name, logo_url, location, contract_number, budget_hard_stop, ring_fenced_cashflow)'
+          )
           .eq('user_id', user.id);
 
+        if (res.error) {
+          res = await supabase
+            .from('project_members')
+            .select('role, projects(id, name, company_name, logo_url)')
+            .eq('user_id', user.id);
+        }
+
+        const data = res.data;
         if (!active || !data) return;
 
-        // Deduplikasi berdasarkan project.id agar daftar proyek selalu unik
         const projectMap = new Map();
         data
           .filter((i) => i.projects && i.projects.id)
@@ -58,6 +66,12 @@ export function ProjectProvider({ children }) {
               projectMap.set(i.projects.id, {
                 id: i.projects.id,
                 name: i.projects.name,
+                company_name: i.projects.company_name || i.projects.contractor_name || '',
+                logo_url: i.projects.logo_url || '',
+                location: i.projects.location || '',
+                contract_number: i.projects.contract_number || '',
+                budget_hard_stop: i.projects.budget_hard_stop,
+                ring_fenced_cashflow: i.projects.ring_fenced_cashflow,
                 role: i.role,
               });
             }
@@ -67,7 +81,6 @@ export function ProjectProvider({ children }) {
         setProjects(formatted);
         localStorage.setItem('cachedProjects', JSON.stringify(formatted));
 
-        // Jika belum ada proyek terpilih (atau proyek cache tidak lagi dimiliki user ini), pilih proyek pertama yang sah
         const currentSaved = localStorage.getItem('activeProjectId');
         const matched = formatted.find((p) => p.id === currentSaved);
         if (!matched && formatted.length > 0) {
@@ -113,8 +126,13 @@ export function ProjectProvider({ children }) {
     localStorage.setItem('userRole', role);
   };
 
+  const activeProject = useMemo(
+    () => projects.find((p) => p.id === activeProjectId) || null,
+    [projects, activeProjectId]
+  );
+
   return (
-    <ProjectContext.Provider value={{ activeProjectId, userRole, projects, selectProject }}>
+    <ProjectContext.Provider value={{ activeProjectId, activeProject, userRole, projects, selectProject }}>
       {children}
     </ProjectContext.Provider>
   );

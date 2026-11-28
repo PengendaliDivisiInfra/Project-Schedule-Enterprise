@@ -4,7 +4,7 @@ import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '../../lib/supabase';
 import { getMfaStatus, verifyTotpCode } from '@/lib/services/mfa.service';
-import { Mail, Lock, Loader2, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import { Mail, Lock, Loader2, Eye, EyeOff, ShieldCheck, KeyRound, Layers, FileCheck2, Sparkles } from 'lucide-react';
 
 function LoginForm() {
   const router = useRouter();
@@ -116,188 +116,295 @@ function LoginForm() {
   };
 
   return (
-    <div
-      className="min-h-screen w-full flex flex-col items-center justify-center relative bg-cover bg-center bg-no-repeat py-10"
-      style={{ backgroundImage: "url('/login-bg.jpg')" }}
-    >
-      <div className="absolute inset-0 bg-slate-900/70 backdrop-blur-[3px]"></div>
+    <div className="min-h-screen w-full flex flex-col lg:flex-row bg-[#070b14]">
+      {/* LEFT PANEL (55%): ARCHITECTURAL LUXURY BRAND SHOWCASE */}
+      <div
+        className="relative hidden lg:flex lg:w-[55%] flex-col justify-between p-12 xl:p-16 bg-cover bg-center overflow-hidden border-r border-amber-400/20"
+        style={{ backgroundImage: "url('/login-bg.jpg')" }}
+      >
+        <div className="absolute inset-0 bg-gradient-to-br from-[#070b14]/95 via-[#0b1222]/85 to-[#1a1610]/80" />
+        <div className="absolute inset-0 luxury-grid-overlay opacity-70" />
+        <div className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-amber-400/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-indigo-500/15 blur-3xl" />
 
-      <div className="relative z-10 w-full max-w-md px-4 flex flex-col items-center">
-        <div className="flex flex-col items-center mb-8 text-center animate-fade-in-down">
-          <img
-            src="/logo-divisi-infrastruktur.png"
-            alt="Logo Divisi Infrastruktur"
-            className="w-36 h-36 object-contain mb-4 drop-shadow-[0_10px_20px_rgba(0,0,0,0.5)]"
-          />
-          <h1 className="text-3xl font-extrabold text-white tracking-tight">
-            InfraControl <span className="text-indigo-400">PRO</span>
+        {/* TOP CORPORATE CREST */}
+        <div className="relative z-10 flex items-center gap-4">
+          <div className="w-14 h-14 rounded-2xl bg-white/10 backdrop-blur-md border border-amber-300/30 p-2 flex items-center justify-center shadow-xl">
+            <img
+              src="/logo-divisi-infrastruktur.png"
+              alt="Logo Divisi Infrastruktur"
+              className="w-full h-full object-contain drop-shadow-lg"
+            />
+          </div>
+          <div>
+            <p className="text-[10px] font-extrabold tracking-[0.30em] uppercase text-amber-300">
+              Divisi Infrastruktur
+            </p>
+            <h2 className="text-xl font-black text-white tracking-tight">
+              InfraControl <span className="text-amber-300">PRO</span>
+            </h2>
+          </div>
+        </div>
+
+        {/* CENTER EDITORIAL STATEMENT */}
+        <div className="relative z-10 max-w-xl space-y-6 my-auto">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-amber-300/25 backdrop-blur-md text-[11px] font-extrabold uppercase tracking-[0.2em] text-amber-200">
+            <Sparkles size={12} className="text-amber-300" />
+            Enterprise Construction ERP
+          </div>
+
+          <h1 className="text-4xl xl:text-[42px] font-extrabold text-white leading-[1.15] tracking-tight">
+            Kendali Proyek Infrastruktur{' '}
+            <span className="bg-clip-text text-transparent bg-gradient-to-r from-amber-200 via-yellow-300 to-amber-400">
+              Presisi &amp; Terintegrasi.
+            </span>
           </h1>
-          <p className="text-xs font-semibold text-slate-300 tracking-[0.2em] uppercase mt-2">
-            Divisi Infrastruktur
+
+          <p className="text-sm xl:text-base text-slate-300 leading-relaxed">
+            Platform kendali proyek tingkat direksi dengan Critical Path Method (CPM), Earned Value Management (EVM),
+            proteksi anggaran 3-lapisan, dan pelaporan akuntansi PSAK 115 / 207 secara waktu nyata.
           </p>
+
+          {/* 3 EXECUTIVE TRUST PILLARS */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+            <div className="p-4 rounded-2xl bg-white/5 backdrop-blur-md border border-white/10">
+              <KeyRound size={18} className="text-amber-300 mb-2" />
+              <p className="text-xs font-extrabold text-white">Hybrid RBAC &amp; 2FA</p>
+              <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                Proteksi AAL2 TOTP &amp; isolasi akses lintas proyek.
+              </p>
+            </div>
+            <div className="p-4 rounded-2xl bg-white/5 backdrop-blur-md border border-white/10">
+              <Layers size={18} className="text-amber-300 mb-2" />
+              <p className="text-xs font-extrabold text-white">Hard-Stop RAB</p>
+              <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                Kunci pagu Available, Committed &amp; Actual atomik.
+              </p>
+            </div>
+            <div className="p-4 rounded-2xl bg-white/5 backdrop-blur-md border border-white/10">
+              <FileCheck2 size={18} className="text-amber-300 mb-2" />
+              <p className="text-xs font-extrabold text-white">Immutable Audit</p>
+              <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                Jejak audit permanen &amp; Signed URL 10 menit.
+              </p>
+            </div>
+          </div>
         </div>
 
-        <div className="w-full bg-white/95 backdrop-blur-md rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] border border-white/20 p-8 sm:p-10">
-          {mfaFactorId ? (
-            <form onSubmit={handleVerifyMfa} className="space-y-5">
-              <div className="text-center space-y-1">
-                <div className="w-12 h-12 mx-auto rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mb-2">
-                  <ShieldCheck size={24} />
-                </div>
-                <h2 className="text-lg font-bold text-slate-800">Verifikasi 2FA (Authenticator)</h2>
-                <p className="text-xs text-slate-500">
-                  Masukkan 6 digit kode OTP dari aplikasi Authenticator Anda untuk melanjutkan.
-                </p>
-              </div>
+        {/* BOTTOM FOOTER */}
+        <div className="relative z-10 flex items-center justify-between text-[11px] text-slate-400 border-t border-white/10 pt-5">
+          <span>© 2026 PT. InfraControl PRO — Divisi Infrastruktur</span>
+          <span className="font-mono text-amber-300/80 uppercase tracking-widest text-[10px]">
+            ISO • PUPR • PSAK Ready
+          </span>
+        </div>
+      </div>
 
-              {errorMsg && (
-                <div className="bg-red-50 text-red-600 p-3 rounded-lg text-sm border border-red-200 text-center font-medium">
-                  {errorMsg}
-                </div>
-              )}
+      {/* RIGHT PANEL (45%): EXECUTIVE AUTHENTICATION SURFACE */}
+      <div className="flex-1 lg:w-[45%] min-h-screen flex flex-col justify-center items-center p-6 sm:p-10 xl:p-14 bg-gradient-to-b from-slate-50 via-white to-slate-100 relative">
+        <div className="w-full max-w-md">
+          {/* MOBILE CORPORATE CREST (< lg) */}
+          <div className="flex lg:hidden flex-col items-center mb-7 text-center">
+            <div className="w-16 h-16 rounded-2xl bg-slate-950 border border-amber-400/35 p-2.5 flex items-center justify-center shadow-lg mb-3">
+              <img
+                src="/logo-divisi-infrastruktur.png"
+                alt="Logo Divisi Infrastruktur"
+                className="w-full h-full object-contain"
+              />
+            </div>
+            <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+              InfraControl <span className="text-amber-600">PRO</span>
+            </h1>
+            <p className="text-[10px] font-extrabold text-slate-500 tracking-[0.25em] uppercase mt-1">
+              Divisi Infrastruktur
+            </p>
+          </div>
 
-              <div>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  required
-                  autoFocus
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="000000"
-                  className="w-full px-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-center font-mono text-2xl tracking-[0.45em] focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
-                />
-              </div>
+          {/* AUTH CARD */}
+          <div className="bg-white rounded-3xl shadow-modal border border-slate-200/90 overflow-hidden">
+            <div className="h-1.5 w-full bg-gradient-to-r from-[#090d16] via-[#b48a2c] to-[#090d16]" />
 
-              <button
-                type="submit"
-                disabled={verifyingOtp || otpCode.length !== 6}
-                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-indigo-500/30 transition-all flex items-center justify-center gap-2 disabled:bg-indigo-400"
-              >
-                {verifyingOtp ? <Loader2 className="animate-spin" size={20} /> : 'Verifikasi & Masuk'}
-              </button>
-
-              <button
-                type="button"
-                onClick={async () => {
-                  await supabase.auth.signOut();
-                  setMfaFactorId(null);
-                  setOtpCode('');
-                }}
-                className="w-full text-xs font-bold text-slate-500 hover:text-slate-800 py-1"
-              >
-                Kembali ke Halaman Login
-              </button>
-            </form>
-          ) : (
-            <>
-              <form onSubmit={handleLogin} className="space-y-5">
-                {errorMsg && (
-                  <div className="bg-red-50 text-red-600 p-3 rounded-lg text-sm border border-red-200 text-center font-medium animate-pulse">
-                    {errorMsg}
+            <div className="p-7 sm:p-9">
+              {mfaFactorId ? (
+                <form onSubmit={handleVerifyMfa} className="space-y-5">
+                  <div className="text-center space-y-1.5">
+                    <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mb-2">
+                      <ShieldCheck size={24} />
+                    </div>
+                    <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
+                      Verifikasi 2FA (Authenticator)
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Masukkan 6 digit kode OTP dari aplikasi Authenticator Anda untuk melanjutkan.
+                    </p>
                   </div>
-                )}
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
-                    Alamat Email
-                  </label>
-                  <div className="relative">
-                    <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
+                  {errorMsg && (
+                    <div className="bg-rose-50 text-rose-700 p-3 rounded-xl text-xs border border-rose-200 text-center font-bold">
+                      {errorMsg}
+                    </div>
+                  )}
+
+                  <div>
                     <input
-                      type="email"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
                       required
-                      autoComplete="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="w-full pl-12 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"
-                      placeholder="nama@perusahaan.com"
+                      autoFocus
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="000000"
+                      className="w-full px-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-center font-mono text-2xl tracking-[0.45em] focus:bg-white focus:ring-2 focus:ring-amber-500/30 focus:border-amber-600 outline-none"
                     />
                   </div>
-                </div>
 
-                <div>
-                  <div className="flex justify-between items-center mb-2">
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide">
-                      Password
-                    </label>
-                    <a href="#" className="text-xs font-bold text-indigo-600 hover:text-indigo-800 transition-colors">
-                      Lupa Password?
-                    </a>
+                  <button
+                    type="submit"
+                    disabled={verifyingOtp || otpCode.length !== 6}
+                    className="w-full bg-gradient-to-r from-[#090d16] via-[#1c2539] to-[#090d16] hover:brightness-110 text-amber-200 border border-amber-400/30 font-extrabold py-3.5 rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    {verifyingOtp ? <Loader2 className="animate-spin" size={20} /> : 'Verifikasi & Masuk'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await supabase.auth.signOut();
+                      setMfaFactorId(null);
+                      setOtpCode('');
+                    }}
+                    className="w-full text-xs font-bold text-slate-500 hover:text-slate-800 py-1"
+                  >
+                    Kembali ke Halaman Login
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <div className="mb-6">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-extrabold uppercase tracking-[0.18em] text-slate-600 mb-2.5">
+                      <Lock size={10} className="text-amber-600" /> Portal Autentikasi Resmi
+                    </span>
+                    <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+                      Masuk ke Ruang Kerja
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Gunakan akun korporasi terotorisasi untuk mengakses proyek Anda.
+                    </p>
                   </div>
-                  <div className="relative">
-                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      autoComplete="current-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="w-full pl-12 pr-12 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"
-                      placeholder="••••••••"
-                    />
+
+                  <form onSubmit={handleLogin} className="space-y-4">
+                    {errorMsg && (
+                      <div className="bg-rose-50 text-rose-700 p-3 rounded-xl text-xs border border-rose-200 text-center font-bold">
+                        {errorMsg}
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-[11px] font-extrabold text-slate-600 mb-1.5 uppercase tracking-wider">
+                        Alamat Email Korporasi
+                      </label>
+                      <div className="relative">
+                        <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                        <input
+                          type="email"
+                          required
+                          autoComplete="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          className="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-amber-500/25 focus:border-slate-900 outline-none transition-all"
+                          placeholder="nama@perusahaan.com"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between items-center mb-1.5">
+                        <label className="block text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">
+                          Kata Sandi
+                        </label>
+                        <span className="text-[11px] font-semibold text-slate-400">
+                          Hubungi Admin IT untuk reset
+                        </span>
+                      </div>
+                      <div className="relative">
+                        <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          autoComplete="current-password"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          className="w-full pl-11 pr-11 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-amber-500/25 focus:border-slate-900 outline-none transition-all"
+                          placeholder="••••••••"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(!showPassword)}
+                          aria-label="Tampilkan atau sembunyikan kata sandi"
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                        >
+                          {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                        </button>
+                      </div>
+                    </div>
+
                     <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      type="submit"
+                      disabled={loading}
+                      className="w-full bg-gradient-to-r from-[#090d16] via-[#1b2438] to-[#090d16] hover:brightness-110 text-amber-200 border border-amber-400/35 font-extrabold py-3.5 rounded-xl shadow-[0_10px_24px_-8px_rgba(9,13,22,0.55)] transition-all flex items-center justify-center gap-2 disabled:opacity-60"
                     >
-                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                      {loading ? <Loader2 className="animate-spin" size={19} /> : 'Masuk ke Sistem'}
                     </button>
+                  </form>
+
+                  <div className="my-5 flex items-center justify-center gap-3">
+                    <div className="h-px bg-slate-200 flex-1" />
+                    <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-[0.2em]">
+                      Atau Masuk Dengan
+                    </span>
+                    <div className="h-px bg-slate-200 flex-1" />
                   </div>
-                </div>
 
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-indigo-500/30 transition-all flex items-center justify-center gap-2 disabled:bg-indigo-400"
-                >
-                  {loading ? <Loader2 className="animate-spin" size={20} /> : 'Masuk ke Sistem'}
-                </button>
-              </form>
+                  <button
+                    type="button"
+                    onClick={handleGoogleLogin}
+                    disabled={googleLoading}
+                    className="w-full bg-white border border-slate-300 hover:bg-slate-50 hover:border-slate-400 text-slate-800 font-bold py-3 rounded-xl shadow-sm transition-all flex items-center justify-center gap-3 disabled:opacity-50 text-sm"
+                  >
+                    {googleLoading ? (
+                      <Loader2 className="animate-spin text-slate-400" size={18} />
+                    ) : (
+                      <>
+                        <svg className="w-4 h-4" viewBox="0 0 24 24">
+                          <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
+                          <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
+                          <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
+                          <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
+                        </svg>
+                        Google Workspace / SSO
+                      </>
+                    )}
+                  </button>
 
-              <div className="mt-6 flex items-center justify-center gap-4">
-                <div className="h-px bg-slate-200 flex-1"></div>
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Atau Masuk Dengan</span>
-                <div className="h-px bg-slate-200 flex-1"></div>
-              </div>
+                  <div className="mt-6 text-center bg-slate-50 border border-slate-200/80 p-3 rounded-xl">
+                    <p className="text-[11px] text-slate-500 font-medium leading-relaxed">
+                      Akses terbatas bagi personel terotorisasi. Aktivitas masuk tercatat otomatis pada{' '}
+                      <strong className="text-slate-700">Immutable Audit Log</strong>.
+                    </p>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
 
-              <button
-                onClick={handleGoogleLogin}
-                disabled={googleLoading}
-                className="mt-6 w-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold py-3 rounded-xl shadow-sm transition-all flex items-center justify-center gap-3 disabled:opacity-50"
-              >
-                {googleLoading ? (
-                  <Loader2 className="animate-spin text-slate-400" size={20} />
-                ) : (
-                  <>
-                    <svg className="w-5 h-5" viewBox="0 0 24 24">
-                      <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
-                      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
-                      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
-                      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
-                    </svg>
-                    Google Workspace / SSO
-                  </>
-                )}
-              </button>
-
-              <div className="mt-8 text-center bg-slate-50 border border-slate-200 p-3 rounded-xl">
-                <p className="text-[10px] text-slate-500 font-medium leading-relaxed">
-                  Akses terbatas untuk personel terotorisasi.<br />
-                  Mengalami kendala masuk? Hubungi <strong className="text-slate-800">Administrator IT Sistem</strong>.
-                </p>
-              </div>
-            </>
-          )}
-        </div>
-
-        <div className="mt-6 text-center text-[10px] text-slate-400 font-medium space-x-3">
-          <span>Kebijakan Privasi</span>
-          <span>|</span>
-          <span>Syarat &amp; Ketentuan</span>
-          <span>|</span>
-          <span>© 2026 PT. InfraControl PRO</span>
+          <div className="mt-6 text-center text-[11px] text-slate-400 font-medium space-x-3">
+            <span>Kebijakan Privasi</span>
+            <span>•</span>
+            <span>Syarat &amp; Ketentuan</span>
+            <span>•</span>
+            <span>© 2026 InfraControl PRO</span>
+          </div>
         </div>
       </div>
     </div>
@@ -308,8 +415,8 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen w-full flex items-center justify-center bg-slate-900 text-white">
-          <Loader2 className="animate-spin text-indigo-500" size={40} />
+        <div className="min-h-screen w-full flex items-center justify-center bg-[#070b14] text-amber-200">
+          <Loader2 className="animate-spin text-amber-400" size={38} />
         </div>
       }
     >

@@ -1,4 +1,6 @@
 import {
+  EXECUTIVE_THEMES,
+  DEFAULT_EXECUTIVE_THEME_ID,
   getContrastRatio,
   getAutoContrastColor,
   getAutoGradientContrast,
@@ -6,7 +8,26 @@ import {
   buildCustomGradientTheme,
 } from '@/lib/utils/theme-contrast';
 
-describe('Enterprise Adaptive Gradient & WCAG Auto Font Contrast Engine', () => {
+describe('Enterprise Luxury Metallic & WCAG Auto Font Contrast Engine', () => {
+  test('memiliki 3 tema Luxury Metallic flagship dengan kontras AAA tinggi dan aksen metalik', () => {
+    const luxuryThemes = EXECUTIVE_THEMES.filter((t) => t.tier === 'luxury');
+    expect(luxuryThemes.length).toBe(3);
+    expect(DEFAULT_EXECUTIVE_THEME_ID).toBe('obsidian-gold');
+
+    const obsidianGold = resolveExecutiveTheme('obsidian-gold');
+    expect(obsidianGold.preset.metallicAccent).toBe('#e2be67');
+    expect(obsidianGold.contrast.textColor).toBe('#ffffff');
+    expect(obsidianGold.contrast.contrastRatio).toBeGreaterThanOrEqual(15.0);
+
+    const titanium = resolveExecutiveTheme('midnight-titanium');
+    expect(titanium.contrast.textColor).toBe('#ffffff');
+    expect(titanium.contrast.contrastRatio).toBeGreaterThanOrEqual(14.0);
+
+    const velvet = resolveExecutiveTheme('imperial-velvet');
+    expect(velvet.contrast.textColor).toBe('#ffffff');
+    expect(velvet.contrast.contrastRatio).toBeGreaterThanOrEqual(10.0);
+  });
+
   test('memilih teks putih (#ffffff) otomatis untuk degradasi gelap (Executive Indigo & Sovereign Emerald)', () => {
     const indigo = resolveExecutiveTheme('indigo');
     expect(indigo.contrast.textColor).toBe('#ffffff');
