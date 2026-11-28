@@ -236,10 +236,14 @@ export default function RisksPage() {
 
       {/* MODAL FORM RISIKO */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-scale-in">
-            <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
-              <h2 className="text-lg font-bold text-slate-800">{editingRisk ? '✏️ Edit Risiko' : '🚨 Identifikasi Risiko Baru'}</h2>
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md animate-in fade-in duration-150" onClick={() => setIsModalOpen(false)}>
+          <div className="bg-white rounded-2xl shadow-modal border border-slate-200/90 w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="h-1.5 w-full bg-executive-gradient" />
+            <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/70">
+              <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                {editingRisk ? <Edit size={18} className="text-indigo-600" /> : <ShieldAlert size={18} className="text-rose-600" />}
+                {editingRisk ? 'Edit Risiko Proyek' : 'Identifikasi Risiko Baru'}
+              </h2>
               <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-700"><X size={20}/></button>
             </div>
             <form onSubmit={handleSave} className="p-6 space-y-4">

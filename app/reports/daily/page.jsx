@@ -4,6 +4,7 @@ import { supabase } from '../../../lib/supabase';
 import LoadingSpinner from '../../../components/LoadingSpinner';
 import { useProject } from '../../../context/ProjectContext';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
+import { Printer, Trash2 } from 'lucide-react';
 
 export default function DailyReportPage() {
   const { activeProjectId } = useProject();
@@ -55,8 +56,8 @@ export default function DailyReportPage() {
             className="border p-1 text-sm rounded" 
           />
         </div>
-        <button onClick={() => window.print()} className="bg-blue-600 text-white px-4 py-2 rounded font-bold shadow hover:bg-blue-700">
-          🖨️ Cetak PDF
+        <button onClick={() => window.print()} className="btn-executive-gradient px-4 py-2 rounded-xl font-bold text-sm inline-flex items-center gap-2">
+          <Printer size={16} /> Cetak PDF
         </button>
       </div>
 
@@ -113,7 +114,7 @@ export default function DailyReportPage() {
                 <td className="border border-black p-1 text-center">1</td>
                 <td className="border border-black p-1"></td>
                 <td className="border border-black p-1 text-center">1</td>
-                <td className="border border-black p-1 text-center print:hidden text-red-500 cursor-pointer">🗑️</td>
+                <td className="border border-black p-1 text-center print:hidden text-rose-500 hover:text-rose-700 cursor-pointer"><Trash2 size={14} className="inline" /></td>
               </tr>
             </tbody>
           </table>
@@ -141,7 +142,7 @@ export default function DailyReportPage() {
                 <td className="border border-black p-1"></td>
                 <td className="border border-black p-1 text-center">Operasi</td>
                 <td className="border border-black p-1 text-center">1</td>
-                <td className="border border-black p-1 text-center print:hidden text-red-500 cursor-pointer">🗑️</td>
+                <td className="border border-black p-1 text-center print:hidden text-rose-500 hover:text-rose-700 cursor-pointer"><Trash2 size={14} className="inline" /></td>
               </tr>
             </tbody>
           </table>
@@ -169,7 +170,7 @@ export default function DailyReportPage() {
                 <td className="border border-black p-1"></td>
                 <td className="border border-black p-1 text-center">0</td>
                 <td className="border border-black p-1 text-center">0</td>
-                <td className="border border-black p-1 text-center print:hidden text-red-500 cursor-pointer">🗑️</td>
+                <td className="border border-black p-1 text-center print:hidden text-rose-500 hover:text-rose-700 cursor-pointer"><Trash2 size={14} className="inline" /></td>
               </tr>
             </tbody>
           </table>
@@ -195,7 +196,7 @@ export default function DailyReportPage() {
                 <td className="border border-black p-1">[1.1] Mobilisasi Alat</td>
                 <td className="border border-black p-1 text-center">LS</td>
                 <td className="border border-black p-1 text-center">0,5</td>
-                <td className="border border-black p-1 text-center print:hidden text-red-500 cursor-pointer">🗑️</td>
+                <td className="border border-black p-1 text-center print:hidden text-rose-500 hover:text-rose-700 cursor-pointer"><Trash2 size={14} className="inline" /></td>
               </tr>
             </tbody>
           </table>

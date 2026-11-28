@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { useProject } from '../../context/ProjectContext';
-import { CheckCircle2, AlertTriangle, Loader2, Link as LinkIcon, Users } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, Loader2, Link as LinkIcon, Users, Folder, FileText } from 'lucide-react';
 
 export default function AssignmentsPage() {
   const { activeProjectId } = useProject();
@@ -174,7 +174,7 @@ export default function AssignmentsPage() {
                   <tr key={t.id} className={`hover:bg-slate-50 ${isSummary ? 'bg-slate-50/50 font-bold' : ''}`}>
                     <td className="p-3 font-mono text-slate-600">{t.wbs_code}</td>
                     <td className="p-3 text-slate-800 flex items-center gap-2">
-                       {isSummary ? '📁' : '📄'} {t.name}
+                       {isSummary ? <Folder size={15} className="text-amber-500 shrink-0" /> : <FileText size={15} className="text-slate-400 shrink-0" />} <span>{t.name}</span>
                     </td>
                     <td className="p-3 text-center">
                       {isSummary ? (
