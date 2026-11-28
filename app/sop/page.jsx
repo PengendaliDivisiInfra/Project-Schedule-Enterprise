@@ -21,36 +21,41 @@ export default function SOPPage() {
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
-      {/* HEADER */}
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex items-center gap-4">
-        <div className="p-4 bg-indigo-100 text-indigo-700 rounded-xl">
-          <BookOpen size={32} />
-        </div>
-        <div>
-          <h1 className="text-2xl font-bold text-slate-800">SOP & Panduan Alur Input Harian</h1>
-          <p className="text-slate-500 mt-1">Standar Operasional Prosedur untuk menjamin akurasi Laporan Laba Rugi (PSAK 115) & Arus Kas (PSAK 207).</p>
+      {/* EXECUTIVE HERO HEADER */}
+      <div className="executive-hero p-5 md:p-6">
+        <div className="relative z-10 flex items-center gap-4">
+          <div className="p-3.5 rounded-2xl badge-auto-contrast shrink-0">
+            <BookOpen size={26} />
+          </div>
+          <div>
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+              Standard Operating Procedure
+            </span>
+            <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+              SOP &amp; Panduan Operasional Proyek
+            </h1>
+            <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+              Standar Operasional Prosedur untuk menjamin akurasi Laba Rugi (PSAK 115), Arus Kas (PSAK 207), dan kepatuhan audit.
+            </p>
+          </div>
         </div>
       </div>
 
-      {/* TABS NAVIGATION */}
-      <div className="flex overflow-x-auto gap-2 border-b border-slate-200 pb-px">
+      {/* EXECUTIVE SEGMENTED TABS */}
+      <div className="executive-tabs-shell custom-scrollbar">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
-            className={`flex items-center gap-2 px-5 py-3 font-bold text-sm rounded-t-lg transition-colors whitespace-nowrap ${
-              activeTab === tab.id 
-                ? 'bg-indigo-50 text-indigo-700 border-b-2 border-indigo-600' 
-                : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
-            }`}
+            className={`executive-tab-item ${activeTab === tab.id ? 'executive-tab-active' : ''}`}
           >
-            <tab.icon size={18} /> {tab.label}
+            <tab.icon size={16} /> {tab.label}
           </button>
         ))}
       </div>
 
       {/* CONTENT AREA */}
-      <div className="bg-white p-8 rounded-b-2xl rounded-tr-2xl shadow-sm border border-slate-200 min-h-[500px]">
+      <div className="card-executive p-6 md:p-8 rounded-2xl min-h-[500px]">
         
         {activeTab === 'prinsip' && (
           <div className="space-y-6 animate-fade-in">

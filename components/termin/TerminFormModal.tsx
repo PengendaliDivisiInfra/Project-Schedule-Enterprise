@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Sparkles, Loader2 } from 'lucide-react';
 import { useRole } from '@/lib/hooks/useRole';
 import { useCOA } from '@/lib/hooks/useCOA';
@@ -48,6 +48,15 @@ export function TerminFormModal({
     bakp_date: new Date().toISOString().split('T')[0],
     notes: '',
   });
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
 
   if (!isOpen) return null;
 
@@ -114,8 +123,10 @@ export function TerminFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md animate-in fade-in duration-150 overflow-y-auto" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-modal border border-slate-200/90 w-full max-w-lg max-h-[90vh] overflow-y-auto overflow-hidden animate-in zoom-in-95 duration-200 my-auto" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="h-1.5 w-full bg-executive-gradient" />
+        <div className="p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-bold text-slate-800">Buat Draft Termin (BAKP)</h2>
           <button
@@ -192,6 +203,7 @@ export function TerminFormModal({
             </button>
           </div>
         </form>
+      </div>
       </div>
     </div>
   );

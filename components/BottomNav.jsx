@@ -18,7 +18,7 @@ export default function BottomNav() {
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-50 md:hidden print:hidden">
-      <div className="bg-white/95 backdrop-blur-xl border-t border-slate-200 px-3 pb-safe pt-2 shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.06)]">
+      <div className="bg-white/95 backdrop-blur-xl border-t border-slate-200 px-3 pb-safe pt-2 shadow-[0_-10px_40px_-10px_rgba(15,23,42,0.12)]">
         <div className="flex items-center justify-between max-w-md mx-auto">
           {menuItems.map((item) => {
             const isActive = pathname === item.path || (item.path !== '/' && pathname.startsWith(item.path));
@@ -27,17 +27,20 @@ export default function BottomNav() {
               <Link
                 key={item.name}
                 href={item.path}
-                className={`flex flex-col items-center justify-center w-16 h-14 gap-1 rounded-xl transition-all duration-200 ${
-                  isActive ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-600'
-                }`}
+                className="flex flex-col items-center justify-center w-16 h-14 gap-1 rounded-xl transition-all duration-200 text-slate-400 hover:text-slate-700"
+                style={isActive ? { color: 'var(--brand-accent)' } : undefined}
               >
-                <div className={`relative p-1.5 rounded-full transition-all ${isActive ? 'bg-indigo-50' : 'bg-transparent'}`}>
-                  <item.icon size={21} className={isActive ? 'stroke-[2.5px]' : 'stroke-2'} />
-                  {isActive && (
-                    <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 bg-indigo-600 rounded-full"></span>
-                  )}
+                <div
+                  className={`relative p-1.5 rounded-xl transition-all ${
+                    isActive ? 'bg-executive-gradient shadow-sm' : 'bg-transparent'
+                  }`}
+                >
+                  <item.icon size={20} className={isActive ? 'stroke-[2.5px]' : 'stroke-2'} />
                 </div>
-                <span className={`text-[10px] font-bold ${isActive ? 'text-indigo-700' : 'text-slate-500'}`}>
+                <span
+                  className={`text-[10px] font-bold ${isActive ? '' : 'text-slate-500'}`}
+                  style={isActive ? { color: 'var(--brand-accent)' } : undefined}
+                >
                   {item.name}
                 </span>
               </Link>

@@ -38,6 +38,15 @@ export default function COAModal({ isOpen, onClose, initialData, onSuccess }: Pr
       });
     }
   }, [initialData, isOpen]);
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
 
   if (!isOpen) return null;
 
@@ -61,8 +70,10 @@ export default function COAModal({ isOpen, onClose, initialData, onSuccess }: Pr
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-6">
+    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md animate-in fade-in duration-150 overflow-y-auto" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-modal border border-slate-200/90 w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200 my-auto" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="h-1.5 w-full bg-executive-gradient" />
+        <div className="p-6">
         <h2 className="text-lg font-bold mb-4">{initialData ? 'Edit Akun' : 'Tambah Akun Baru'}</h2>
         
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -110,6 +121,7 @@ export default function COAModal({ isOpen, onClose, initialData, onSuccess }: Pr
             </button>
           </div>
         </form>
+      </div>
       </div>
     </div>
   );

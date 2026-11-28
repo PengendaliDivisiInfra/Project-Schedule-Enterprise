@@ -127,17 +127,32 @@ export default function RisksPage() {
 
       <div className="max-w-6xl mx-auto space-y-6">
         
-        {/* HEADER */}
-        <div className="bg-white p-5 rounded-lg shadow-sm border border-slate-200 flex justify-between items-center">
-          <div>
-            <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-              <ShieldAlert className="text-red-600" /> Project Risk Register
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">Identifikasi risiko, penilaian dampak, dan rencana mitigasi.</p>
+        {/* EXECUTIVE HERO HEADER */}
+        <div className="executive-hero p-5 md:p-6">
+          <div className="relative z-10 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+                <ShieldAlert size={24} />
+              </div>
+              <div>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                  Enterprise Risk Governance
+                </span>
+                <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                  Project Risk Register
+                </h1>
+                <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                  Identifikasi risiko operasional &amp; finansial, matriks dampak 3x3, dan rencana mitigasi terukur.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={handleOpenAdd}
+              className="px-4 py-2.5 rounded-xl font-extrabold text-xs md:text-sm badge-auto-contrast hover:opacity-90 transition-all flex items-center gap-2 shrink-0"
+            >
+              <Plus size={16} /> Identifikasi Risiko Baru
+            </button>
           </div>
-          <button onClick={handleOpenAdd} className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-bold text-sm shadow transition-colors flex items-center gap-2">
-            <Plus size={16} /> Identifikasi Risiko Baru
-          </button>
         </div>
 
         {/* MATRIKS RISIKO 3x3 */}

@@ -257,14 +257,24 @@ export default function GanttPage() {
   if (loading) return <LoadingSpinner text="Memuat Gantt Workspace..." />;
 
   return (
-    <div className="w-full min-h-screen bg-slate-50 p-6 md:p-8">
+    <div className="w-full min-h-screen">
       <div className="max-w-[1920px] mx-auto space-y-6 animate-in fade-in duration-300">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2 tracking-tight">
-              <BarChart3 className="text-indigo-600 w-7 h-7" /> Interactive Gantt Workspace
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">Jadwal proyek interaktif dengan mesin CPM & EVM terintegrasi.</p>
+        <div className="executive-hero p-5 md:p-6">
+          <div className="relative z-10 flex items-start gap-3.5">
+            <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+              <BarChart3 className="w-6 h-6" />
+            </div>
+            <div>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                Master Schedule • Critical Path Engine
+              </span>
+              <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                Interactive Gantt Workspace
+              </h1>
+              <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                Jadwal proyek interaktif berstandar MS Project dengan mesin Critical Path Method (CPM) &amp; EVM terintegrasi.
+              </p>
+            </div>
           </div>
         </div>
 

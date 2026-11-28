@@ -10,6 +10,7 @@ import {
   softDeleteBalanceSheetSnapshot 
 } from '@/lib/services/balance-sheet.service';
 import { resolveProjectBranding, buildEnterpriseSignatureHtml } from '@/lib/utils/print-branding';
+import LoadingSpinner from '@/components/LoadingSpinner';
 
 export default function BalanceSheetPage() {
   const params = useParams();
@@ -347,7 +348,7 @@ export default function BalanceSheetPage() {
     }
   };
 
-  if (loading && !data) return <div className="p-10 text-center font-bold text-slate-500">Memuat Neraca Proyek...</div>;
+  if (loading && !data) return <LoadingSpinner text="Menyusun Neraca Proyek (Balance Sheet)..." />;
   if (!data) return <div className="p-10 text-center text-red-500">Gagal memuat data.</div>;
 
   return (

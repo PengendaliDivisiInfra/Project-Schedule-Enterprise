@@ -128,12 +128,8 @@ export default function MaterialsPage() {
   const formatRp = (num) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(num || 0);
   const formatNum = (num) => new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(num || 0);
 
-  const tabClass = (isActive) => 
-    `flex items-center gap-2 px-5 py-3 text-sm font-bold transition-all border-b-2 whitespace-nowrap rounded-t-xl ${
-      isActive 
-        ? 'border-blue-600 text-blue-700 bg-blue-50/80 shadow-[inset_0_-2px_0_0_#2563eb]' 
-        : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50'
-    }`;
+  const tabClass = (isActive) =>
+    `executive-tab-item ${isActive ? 'executive-tab-active' : ''}`;
 
   const ThWithInfo = ({ title, tooltip, className = "" }) => (
     <th className={`p-4 font-bold border-b border-slate-300 sticky top-0 bg-slate-50 z-10 ${className}`}>
@@ -144,36 +140,48 @@ export default function MaterialsPage() {
   );
 
   return (
-    <div className="p-6 md:p-8 bg-slate-50 min-h-screen">
+    <div className="w-full min-h-screen">
       <div className="w-full max-w-[1920px] mx-auto animate-in fade-in duration-300">
         
-        {/* HEADER SECTION */}
-        <div className="flex flex-col md:flex-row md:justify-between md:items-end gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-extrabold text-slate-800 flex items-center gap-2 tracking-tight">
-              <Package className="text-blue-600 w-7 h-7" /> Material Management
-            </h1>
-            <p className="text-sm text-slate-500 mt-1 font-medium">Kelola Kebutuhan Material, Pantau Stok Gudang, dan Proses Pengadaan (PO).</p>
-          </div>
-          
-          {activeTab === 'plan' && (
-            <div className="relative group w-full md:w-80">
-              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-500 transition-colors" />
-              <input 
-                type="text" 
-                placeholder="Cari material atau pekerjaan..." 
-                value={searchTerm} 
-                onChange={(e) => setSearchTerm(e.target.value)} 
-                className="pl-10 pr-4 py-2.5 border border-slate-200 rounded-xl text-sm w-full shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all bg-white font-medium" 
-              />
+        {/* EXECUTIVE HERO HEADER */}
+        <div className="executive-hero p-5 md:p-6 mb-5">
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+                <Package className="w-6 h-6" />
+              </div>
+              <div>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                  Supply Chain &amp; 3-Way Match
+                </span>
+                <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                  Material &amp; Supply Chain Management
+                </h1>
+                <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                  Kelola Requirement Plan AHSP, Purchase Request, PO, 3-Way Matching, Multi-Gudang, dan Stock Opname.
+                </p>
+              </div>
             </div>
-          )}
+
+            {activeTab === 'plan' && (
+              <div className="relative group w-full lg:w-80 shrink-0">
+                <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 transition-colors" />
+                <input
+                  type="text"
+                  placeholder="Cari material atau pekerjaan..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="pl-10 pr-4 py-2.5 border border-white/30 rounded-xl text-sm w-full shadow-sm focus:outline-none focus:ring-2 focus:ring-white/40 transition-all bg-white text-slate-800 placeholder:text-slate-400 font-medium"
+                />
+              </div>
+            )}
+          </div>
         </div>
 
         {activeTab !== 'sop' && <MaterialFlowGuide />}
 
         {/* NAVIGATION TABS */}
-        <div className="flex gap-2 border-b border-slate-200 mb-6 overflow-x-auto pb-px">
+        <div className="executive-tabs-shell custom-scrollbar mb-6">
           <button onClick={() => { setActiveTab('plan'); setSearchTerm(''); }} className={tabClass(activeTab === 'plan')}>
             <ClipboardList className="w-4 h-4" /> Requirement Plan
           </button>

@@ -226,13 +226,11 @@ export default function ResourcesPage() {
   const filteredResources = resources.filter(r => r.name?.toLowerCase().includes(searchTerm.toLowerCase()) || r.role?.toLowerCase().includes(searchTerm.toLowerCase()));
   const filteredPlan = planData.filter(p => p.task_name?.toLowerCase().includes(searchTerm.toLowerCase()) || p.resource_type?.toLowerCase().includes(searchTerm.toLowerCase()));
 
-  const tabClass = (isActive) => 
-    `flex items-center gap-2 px-5 py-3 text-sm font-bold transition-all border-b-2 whitespace-nowrap rounded-t-xl ${
-      isActive ? 'border-indigo-600 text-indigo-700 bg-indigo-50/80 shadow-[inset_0_-2px_0_0_#4f46e5]' : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50'
-    }`;
+  const tabClass = (isActive) =>
+    `executive-tab-item ${isActive ? 'executive-tab-active' : ''}`;
 
   return (
-    <div className="p-6 md:p-8 bg-slate-50 min-h-screen relative w-full">
+    <div className="w-full min-h-screen relative">
       {toast.show && (
         <div className={`fixed top-6 right-6 z-[9999] flex items-center gap-3 px-6 py-3 rounded-xl shadow-xl text-white font-bold animate-in slide-in-from-top-4 fade-in ${toast.type === 'success' ? 'bg-emerald-600' : 'bg-rose-600'}`}>
           {toast.type === 'success' ? <CheckCircle className="w-5 h-5" /> : <XCircle className="w-5 h-5" />}
@@ -241,15 +239,27 @@ export default function ResourcesPage() {
       )}
 
       <div className="w-full max-w-[1920px] mx-auto">
-        <div className="mb-6">
-          <h1 className="text-2xl font-extrabold text-slate-800 flex items-center gap-2 tracking-tight">
-            <Users className="text-indigo-600 w-7 h-7" /> Resource Management
-          </h1>
-          <p className="text-sm text-slate-500 mt-1 font-medium">Kelola Master Data dan Kalkulasi Kebutuhan Resource berdasarkan AHSP & Sisa Volume.</p>
+        <div className="executive-hero p-5 md:p-6 mb-5">
+          <div className="relative z-10 flex items-start gap-3.5">
+            <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+              <Users className="w-6 h-6" />
+            </div>
+            <div>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                Resource Planning &amp; Leveling
+              </span>
+              <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                Resource &amp; Workload Management
+              </h1>
+              <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                Kelola Master Data, Kalkulasi Kebutuhan Resource berbasis AHSP, serta Histogram Beban Kerja.
+              </p>
+            </div>
+          </div>
         </div>
 
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-slate-200 mb-6 gap-4">
-          <div className="flex gap-2 overflow-x-auto w-full md:w-auto pb-px">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-5 gap-4">
+          <div className="executive-tabs-shell custom-scrollbar w-full md:w-auto">
             <button onClick={() => { setActiveTab('master'); setSearchTerm(''); }} className={tabClass(activeTab === 'master')}>
               <Users className="w-4 h-4" /> Master Data
             </button>

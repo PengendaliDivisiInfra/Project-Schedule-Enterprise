@@ -392,23 +392,41 @@ export default function TasksPage() {
 
       <div className="max-w-[1920px] mx-auto px-0 space-y-6 animate-in fade-in duration-300">
         
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2 tracking-tight">
-              <ListTree className="text-indigo-600 w-7 h-7" /> Manajemen Tugas (CPM & EVM)
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">Ketik Volume Realisasi untuk mengupdate Progres secara otomatis.</p>
-          </div>
-          <div className="flex items-center gap-3 w-full md:w-auto">
-            <button onClick={() => setShowCPM(!showCPM)} className={`flex-1 md:flex-none justify-center flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors shadow-sm ${showCPM ? 'bg-indigo-50 border-indigo-200 text-indigo-700' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'}`}>
-              {showCPM ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              {showCPM ? 'Sembunyikan CPM' : 'Tampilkan CPM'}
-            </button>
-            {canEdit && (
-              <button onClick={() => openModal()} className="flex-1 md:flex-none justify-center bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 shadow-lg shadow-indigo-500/20 transition-all">
-                <Plus className="w-4 h-4" /> Tambah Tugas
+        <div className="executive-hero p-5 md:p-6">
+          <div className="relative z-10 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+                <ListTree className="w-6 h-6" />
+              </div>
+              <div>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                  Work Breakdown Structure • CPM &amp; EVM
+                </span>
+                <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                  Manajemen Tugas (WBS, CPM &amp; EVM)
+                </h1>
+                <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                  Ketik Volume Realisasi untuk memperbarui progres berbobot, jalur kritis CPM, dan deviasi jadwal secara otomatis.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5 w-full lg:w-auto">
+              <button
+                onClick={() => setShowCPM(!showCPM)}
+                className="flex-1 lg:flex-none justify-center flex items-center gap-2 px-4 py-2.5 rounded-xl font-extrabold text-xs md:text-sm transition-all badge-auto-contrast hover:opacity-90"
+              >
+                {showCPM ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                {showCPM ? 'Sembunyikan CPM' : 'Tampilkan CPM'}
               </button>
-            )}
+              {canEdit && (
+                <button
+                  onClick={() => openModal()}
+                  className="flex-1 lg:flex-none justify-center px-5 py-2.5 rounded-xl font-extrabold text-xs md:text-sm bg-white text-slate-900 hover:bg-slate-100 shadow-md flex items-center gap-2 transition-all"
+                >
+                  <Plus className="w-4 h-4" /> Tambah Tugas
+                </button>
+              )}
+            </div>
           </div>
         </div>
 

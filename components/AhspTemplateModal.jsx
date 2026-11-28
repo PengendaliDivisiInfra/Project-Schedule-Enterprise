@@ -13,6 +13,15 @@ export default function AhspTemplateModal({ isOpen, onClose, onSave, initialData
       setFormData({ name: '', unit: '' });
     }
   }, [initialData, isOpen, isEdit]);
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
 
   if (!isOpen) return null;
 
@@ -29,8 +38,10 @@ export default function AhspTemplateModal({ isOpen, onClose, onSave, initialData
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
+    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md animate-in fade-in duration-150 overflow-y-auto" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-modal border border-slate-200/90 w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200 my-auto" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="h-1.5 w-full bg-executive-gradient" />
+        <div className="p-6">
         {/* Judul dinamis berdasarkan prop isEdit */}
         <h2 className="text-xl font-bold mb-4">{isEdit ? 'Edit Katalog AHSP' : 'Buat Katalog AHSP Baru'}</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -49,6 +60,7 @@ export default function AhspTemplateModal({ isOpen, onClose, onSave, initialData
             </button>
           </div>
         </form>
+      </div>
       </div>
     </div>
   );

@@ -192,7 +192,7 @@ export default function QhsePage() {
   if (loading) return <LoadingSpinner text="Memuat Data QHSE..." />;
 
   return (
-    <div className="p-6 bg-slate-50 min-h-screen relative">
+    <div className="w-full min-h-screen relative">
       
       {/* TOAST */}
       {toast && (
@@ -203,20 +203,36 @@ export default function QhsePage() {
 
       <div className="max-w-6xl mx-auto space-y-4">
         
-        {/* HEADER & TABS */}
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-200 flex flex-col md:flex-row justify-between items-center gap-4">
-          <div>
-            <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-              <ShieldCheck className="text-blue-600" /> Quality, Health, Safety & Environment (QHSE)
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">Pusat kendali mutu pekerjaan dan keselamatan kerja lapangan.</p>
+        {/* EXECUTIVE HERO HEADER & SEGMENTED TABS */}
+        <div className="executive-hero p-5 md:p-6">
+          <div className="relative z-10 flex items-start gap-3.5">
+            <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+              <ShieldCheck size={24} />
+            </div>
+            <div>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                ISO 9001 &amp; SMK3 Governance
+              </span>
+              <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                Quality, Health, Safety &amp; Environment (QHSE)
+              </h1>
+              <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                Pusat kendali mutu inspeksi QA/QC, pelaporan K3L lapangan, dan gerbang kepatuhan JSA &amp; Work Permit.
+              </p>
+            </div>
           </div>
-          
-          <div className="flex bg-slate-100 p-1 rounded-lg">
-            <button onClick={() => setActiveTab('qc')} className={`px-4 py-2 text-sm font-bold rounded-md transition-all ${activeTab === 'qc' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>QA/QC (Mutu)</button>
-            <button onClick={() => setActiveTab('hse')} className={`px-4 py-2 text-sm font-bold rounded-md transition-all ${activeTab === 'hse' ? 'bg-white text-amber-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>HSE (K3L)</button>
-            <button onClick={() => setActiveTab('permits')} className={`px-4 py-2 text-sm font-bold rounded-md transition-all ${activeTab === 'permits' ? 'bg-white text-rose-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>JSA &amp; Work Permit Gate</button>
-          </div>
+        </div>
+
+        <div className="executive-tabs-shell custom-scrollbar">
+          <button onClick={() => setActiveTab('qc')} className={`executive-tab-item ${activeTab === 'qc' ? 'executive-tab-active' : ''}`}>
+            <ShieldCheck size={16} /> QA/QC (Inspeksi Mutu)
+          </button>
+          <button onClick={() => setActiveTab('hse')} className={`executive-tab-item ${activeTab === 'hse' ? 'executive-tab-active' : ''}`}>
+            <HardHat size={16} /> HSE (Laporan K3L)
+          </button>
+          <button onClick={() => setActiveTab('permits')} className={`executive-tab-item ${activeTab === 'permits' ? 'executive-tab-active' : ''}`}>
+            <AlertTriangle size={16} /> JSA &amp; Work Permit Gate
+          </button>
         </div>
 
         {/* TAB CONTENT: QA/QC */}

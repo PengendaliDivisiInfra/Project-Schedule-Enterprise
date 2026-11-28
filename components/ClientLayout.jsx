@@ -96,7 +96,7 @@ export default function ClientLayout({ children }) {
   }, [currentUser?.id, currentUser?.full_name, currentUser?.global_role, currentUser?.role]);
 
   return (
-    <div className="flex h-screen bg-slate-50 overflow-hidden font-sans">
+    <div className="flex h-screen executive-canvas overflow-hidden font-sans">
       <TopLoader />
 
       <Sidebar
@@ -117,7 +117,7 @@ export default function ClientLayout({ children }) {
           openSearch={() => setIsSearchOpen(true)}
           onlineUsers={onlineUsers}
         />
-        <main className="flex-1 overflow-auto bg-slate-50 p-6 print:p-0">
+        <main className="flex-1 overflow-auto executive-canvas p-4 md:p-6 print:p-0 print:bg-white">
           {children}
         </main>
       </div>

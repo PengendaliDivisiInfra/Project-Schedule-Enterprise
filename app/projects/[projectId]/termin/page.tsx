@@ -116,31 +116,44 @@ export default function TerminPage() {
   const retentionBalance = totalRetentionHeld - totalRetentionReleased;
   const totalCashReceived = receipts.filter(r => !r.voided_at).reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
 
-  const tabClass = (isActive: boolean) => 
-    `flex items-center gap-2 px-5 py-3 text-sm font-bold transition-all border-b-2 whitespace-nowrap rounded-t-xl ${
-      isActive 
-        ? 'border-blue-600 text-blue-700 bg-blue-50/80 shadow-[inset_0_-2px_0_0_#2563eb]' 
-        : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50'
-    }`;
+  const tabClass = (isActive: boolean) =>
+    `executive-tab-item ${isActive ? 'executive-tab-active' : ''}`;
 
   return (
-    <div className="p-6 w-full space-y-6 bg-slate-50 min-h-screen">
+    <div className="w-full space-y-5 min-h-screen">
       {toast && (
         <div className={`fixed top-6 right-6 z-[9999] px-6 py-3 rounded-xl shadow-xl text-white font-bold animate-in slide-in-from-top-4 fade-in flex items-center gap-2 ${toast.type === 'success' ? 'bg-emerald-600' : 'bg-rose-600'}`}>
           <CheckCircle size={18} /> {toast.msg}
         </div>
       )}
 
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-800 flex items-center gap-2 tracking-tight"><Landmark className="text-indigo-600" /> Termin & Progress Klien</h1>
-          <p className="text-sm text-slate-500 mt-1 font-medium">Kelola rencana penagihan dan penerimaan kas dari instansi.</p>
+      <div className="executive-hero p-5 md:p-6">
+        <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+              <Landmark size={24} />
+            </div>
+            <div>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                Progress Billing &amp; Guarantees
+              </span>
+              <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                Termin, BAKP &amp; Bank Garansi Klien
+              </h1>
+              <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                Kelola rencana termin SP2D, penerimaan kas masuk, pencairan retensi, dan jatuh tempo Bank Garansi.
+              </p>
+            </div>
+          </div>
+          {can('TERMIN_CREATE') && contract && (
+            <button
+              onClick={() => setIsTerminModalOpen(true)}
+              className="px-4 py-2.5 rounded-xl flex items-center gap-2 badge-auto-contrast hover:opacity-90 font-extrabold text-xs md:text-sm transition-all shrink-0"
+            >
+              <Plus size={18} /> Tambah Rencana Termin
+            </button>
+          )}
         </div>
-        {can('TERMIN_CREATE') && contract && (
-          <button onClick={() => setIsTerminModalOpen(true)} className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl flex items-center gap-2 font-bold text-sm shadow-md transition-all">
-            <Plus size={18} /> Tambah Rencana Termin
-          </button>
-        )}
       </div>
 
       {loading ? (
@@ -202,7 +215,7 @@ export default function TerminPage() {
           })()}
 
           {/* TABS */}
-          <div className="flex gap-2 border-b border-slate-200 mt-6 overflow-x-auto pb-px">
+          <div className="executive-tabs-shell custom-scrollbar mt-4">
             <button onClick={() => setActiveTab('rencana')} className={tabClass(activeTab === 'rencana')}>1. Rencana Termin & SP2D</button>
             <button onClick={() => setActiveTab('kas')} className={tabClass(activeTab === 'kas')}>2. Penerimaan Kas</button>
             <button onClick={() => setActiveTab('retensi')} className={tabClass(activeTab === 'retensi')}>3. Pencairan Retensi</button>

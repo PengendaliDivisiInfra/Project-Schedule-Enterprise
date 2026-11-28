@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import LoadingSpinner from '@/components/LoadingSpinner';
 import {
   FileDiff,
   Lock,
@@ -183,26 +184,31 @@ export default function ChangeOrdersPage() {
   }
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <Loader2 className="animate-spin text-indigo-600" size={36} />
-      </div>
-    );
+    return <LoadingSpinner text="Memuat Addendum / CCO & Versi RAB..." />;
   }
 
   return (
-    <div className="p-6 bg-slate-50 min-h-screen">
+    <div className="w-full min-h-screen">
       <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-              <FileDiff className="text-indigo-600" /> Addendum / CCO &amp; Versi RAB Terkunci
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">
-              Kunci <b>RAB Baseline (Versi 0)</b>, kelola <b>Contract Change Order (CCO)</b> menjadi Versi 1, 2, dst., serta pantau <b>Pekerjaan Tambah Tanpa Addendum</b>.
-            </p>
-          </div>
+        {/* Executive Hero Header */}
+        <div className="executive-hero p-5 md:p-6">
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+                <FileDiff size={24} />
+              </div>
+              <div>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                  Contract &amp; Baseline Control
+                </span>
+                <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                  Addendum / CCO &amp; Versi RAB Terkunci
+                </h1>
+                <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                  Kunci RAB Baseline (v0), sahkan Contract Change Order (v1..n), dan pantau Pekerjaan Tambah Tanpa Addendum.
+                </p>
+              </div>
+            </div>
           <div className="flex flex-wrap gap-2">
             {!hasBaselineV0 && canApprove && (
               <button
@@ -226,6 +232,7 @@ export default function ChangeOrdersPage() {
             >
               <Plus className="w-4 h-4" /> Ajukan CCO / Addendum
             </button>
+          </div>
           </div>
         </div>
 

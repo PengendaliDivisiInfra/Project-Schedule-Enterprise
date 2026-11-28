@@ -11,6 +11,7 @@ import { terbilang } from '@/lib/utils/terbilang';
 import { SignatureSettings } from '@/components/shared/SignatureSettings';
 import { SignatureItem } from '@/lib/types/subcon';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
+import LoadingSpinner from '@/components/LoadingSpinner';
 
 
 interface CoaItem {
@@ -267,7 +268,7 @@ export function KwitansiView({ projectId, projectData, spks, showToast }: { proj
 
   const fRp = (val: number) => new Intl.NumberFormat('id-ID').format(val);
 
-  if (loadingCOA) return <div className="p-10 text-center font-bold text-slate-500">Memuat Master COA...</div>;
+  if (loadingCOA) return <LoadingSpinner text="Memuat Master COA & Modul Kwitansi..." />;
 
   return (
     <div className="space-y-6">

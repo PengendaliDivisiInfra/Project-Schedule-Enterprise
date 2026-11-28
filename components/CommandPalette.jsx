@@ -120,14 +120,15 @@ export default function CommandPalette({ isOpen, setIsOpen, activeProjectId: pro
 
   return (
     <div
-      className="fixed inset-0 z-[9999] flex items-start justify-center pt-[14vh] bg-slate-900/40 backdrop-blur-sm animate-fade-in"
+      className="fixed inset-0 z-[9999] flex items-start justify-center pt-[14vh] bg-slate-950/60 backdrop-blur-md animate-in fade-in duration-150"
       onClick={() => setIsOpen(false)}
     >
       <div
-        className="bg-white w-full max-w-xl rounded-xl shadow-2xl overflow-hidden animate-scale-in border border-slate-200"
+        className="bg-white w-full max-w-xl rounded-2xl shadow-modal overflow-hidden animate-in zoom-in-95 duration-150 border border-slate-200"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center px-4 border-b border-slate-100 bg-slate-50/50">
+        <div className="h-1.5 w-full bg-executive-gradient" />
+        <div className="flex items-center px-4 border-b border-slate-100 bg-slate-50/60">
           <Search size={20} className="text-slate-400" />
           <input
             ref={inputRef}
@@ -164,13 +165,13 @@ export default function CommandPalette({ isOpen, setIsOpen, activeProjectId: pro
                   onClick={() => handleSelect(item)}
                   onMouseEnter={() => setSelectedIndex(index)}
                   className={`w-full flex items-center justify-between px-3 py-3 rounded-lg text-left transition-colors ${
-                    isSelected ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-700 hover:bg-slate-100'
+                    isSelected ? 'bg-executive-gradient shadow-md' : 'text-slate-700 hover:bg-slate-100'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
                       className={`p-1.5 rounded-md shrink-0 ${
-                        isSelected ? 'bg-indigo-500 text-white' : 'bg-slate-100 text-slate-500'
+                        isSelected ? 'badge-auto-contrast' : 'bg-slate-100 text-slate-500'
                       }`}
                     >
                       <Icon size={16} />
@@ -179,7 +180,7 @@ export default function CommandPalette({ isOpen, setIsOpen, activeProjectId: pro
                   </div>
                   <span
                     className={`text-[10px] uppercase font-bold px-2 py-1 rounded shrink-0 ml-2 ${
-                      isSelected ? 'bg-indigo-700 text-indigo-100' : 'bg-slate-100 text-slate-400'
+                      isSelected ? 'badge-auto-contrast' : 'bg-slate-100 text-slate-400'
                     }`}
                   >
                     {item.type}

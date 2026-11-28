@@ -263,16 +263,12 @@ export default function SubcontractorsPage() {
 
   const guide = getGuideContent();
   const tabClass = (isActive: boolean) =>
-    `py-3 px-4 border-b-2 font-bold text-sm flex items-center gap-2 whitespace-nowrap transition-all rounded-t-xl ${
-      isActive
-        ? 'border-indigo-600 text-indigo-700 bg-indigo-50/50'
-        : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50'
-    }`;
+    `executive-tab-item ${isActive ? 'executive-tab-active' : ''}`;
   const actionBtnClass =
     'p-1.5 rounded-lg border transition-colors flex items-center justify-center';
 
   return (
-    <div className="p-6 w-full space-y-6 relative bg-slate-50 min-h-screen">
+    <div className="w-full space-y-5 relative min-h-screen">
       {toast && (
         <div
           className={`fixed top-6 right-6 z-[9999] px-6 py-3 rounded-xl shadow-xl text-white font-bold animate-in slide-in-from-top-4 fade-in flex items-center gap-2 ${
@@ -283,43 +279,53 @@ export default function SubcontractorsPage() {
         </div>
       )}
 
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-800 flex items-center gap-2 tracking-tight">
-            <Users className="text-indigo-600" /> Subcontractor Management
-          </h1>
-          <p className="text-sm text-slate-500 mt-1 font-medium">
-            Kelola Vendor, SPK, Pembayaran, dan Dokumen Opname.
-          </p>
-        </div>
+      <div className="executive-hero p-5 md:p-6">
+        <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+              <Users size={24} />
+            </div>
+            <div>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                Subcontract &amp; Opname Suite
+              </span>
+              <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                Manajemen Subkontraktor &amp; SPK
+              </h1>
+              <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                Kelola Vendor Mandor, SPK Legal, Progres BPUTK, BAOP, BAPP, Kasbon, Kwitansi, dan Payment Center.
+              </p>
+            </div>
+          </div>
 
-        {activeTab === 'master' && can('SUBCON_CREATE') && (
-          <button
-            onClick={() => {
-              setEditingSubcon(null);
-              setIsSubconModalOpen(true);
-            }}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl flex items-center gap-2 shadow-md shadow-indigo-500/20 font-bold text-sm transition-all"
-          >
-            <Plus size={18} /> Tambah Vendor
-          </button>
-        )}
-        {activeTab === 'spk' && can('SUBCON_CREATE') && (
-          <button
-            onClick={() => {
-              setEditingSPK(null);
-              setIsSPKModalOpen(true);
-            }}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl flex items-center gap-2 shadow-md shadow-indigo-500/20 font-bold text-sm transition-all"
-          >
-            <Plus size={18} /> Buat SPK
-          </button>
-        )}
+          {activeTab === 'master' && can('SUBCON_CREATE') && (
+            <button
+              onClick={() => {
+                setEditingSubcon(null);
+                setIsSubconModalOpen(true);
+              }}
+              className="px-4 py-2.5 rounded-xl flex items-center gap-2 badge-auto-contrast hover:opacity-90 font-extrabold text-xs md:text-sm transition-all shrink-0"
+            >
+              <Plus size={18} /> Tambah Vendor
+            </button>
+          )}
+          {activeTab === 'spk' && can('SUBCON_CREATE') && (
+            <button
+              onClick={() => {
+                setEditingSPK(null);
+                setIsSPKModalOpen(true);
+              }}
+              className="px-4 py-2.5 rounded-xl flex items-center gap-2 badge-auto-contrast hover:opacity-90 font-extrabold text-xs md:text-sm transition-all shrink-0"
+            >
+              <Plus size={18} /> Buat SPK
+            </button>
+          )}
+        </div>
       </div>
 
       <WorkflowStepper currentStep={getStepFromTab(activeTab)} />
 
-      <div className="flex gap-2 border-b border-slate-200 mt-2 overflow-x-auto pb-px">
+      <div className="executive-tabs-shell custom-scrollbar mt-2">
         <button
           onClick={() => setActiveTab('master')}
           className={tabClass(activeTab === 'master')}

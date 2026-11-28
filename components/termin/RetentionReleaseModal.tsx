@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { ClientContract } from '@/lib/types/termin';
 import { releaseRetention } from '@/lib/services/retention.service';
 
@@ -22,6 +22,15 @@ export function RetentionReleaseModal({ isOpen, onClose, contract, onSuccess, sh
     bank_name: '',
     notes: '',
   });
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
 
   if (!isOpen) return null;
 
@@ -44,8 +53,10 @@ export function RetentionReleaseModal({ isOpen, onClose, contract, onSuccess, sh
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-6">
+    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md animate-in fade-in duration-150 overflow-y-auto" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-modal border border-slate-200/90 w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200 my-auto" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="h-1.5 w-full bg-executive-gradient" />
+        <div className="p-6">
         <h2 className="text-xl font-bold mb-4">Cairkan Dana Retensi</h2>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -77,6 +88,7 @@ export function RetentionReleaseModal({ isOpen, onClose, contract, onSuccess, sh
             </button>
           </div>
         </form>
+      </div>
       </div>
     </div>
   );

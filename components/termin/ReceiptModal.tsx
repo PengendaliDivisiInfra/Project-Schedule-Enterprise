@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { ClientInvoiceSummary } from '@/lib/types/termin';
 import { recordReceipt } from '@/lib/services/cash-in.service';
 import { MoneyText } from '@/components/ui/MoneyText';
@@ -23,6 +23,15 @@ export function ReceiptModal({ isOpen, onClose, invoice, onSuccess, showToast }:
     reference_no: '',
     notes: '',
   });
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
 
   if (!isOpen || !invoice) return null;
 
@@ -50,8 +59,10 @@ export function ReceiptModal({ isOpen, onClose, invoice, onSuccess, showToast }:
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-6">
+    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md animate-in fade-in duration-150 overflow-y-auto" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-modal border border-slate-200/90 w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200 my-auto" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="h-1.5 w-full bg-executive-gradient" />
+        <div className="p-6">
         <h2 className="text-xl font-bold mb-2">Catat Penerimaan Kas</h2>
         <div className="bg-slate-50 p-3 rounded mb-4 text-sm flex justify-between">
           <span>Sisa Tagihan (Outstanding):</span>
@@ -94,6 +105,7 @@ export function ReceiptModal({ isOpen, onClose, invoice, onSuccess, showToast }:
             </button>
           </div>
         </form>
+      </div>
       </div>
     </div>
   );

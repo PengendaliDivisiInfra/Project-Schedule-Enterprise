@@ -299,3 +299,87 @@ textarea:focus-visible {
   background: var(--brand-gradient) !important;
   box-shadow: 0 0 12px var(--brand-glow) !important;
 }
+/* =========================================
+   6. EXECUTIVE DESIGN SYSTEM UNIFICATION
+   (Hero Headers, Segmented Tabs, Modals, Tables)
+   ========================================= */
+.executive-hero {
+  position: relative;
+  overflow: hidden;
+  background-image: var(--brand-gradient);
+  color: var(--brand-on-primary);
+  border-radius: 1.25rem;
+  box-shadow: 0 12px 32px -12px var(--brand-glow), 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.executive-hero::before {
+  content: '';
+  position: absolute;
+  top: -3.5rem;
+  right: -3.5rem;
+  width: 14rem;
+  height: 14rem;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.12);
+  filter: blur(36px);
+  pointer-events: none;
+}
+
+.executive-tabs-shell {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px -4px rgba(15, 23, 42, 0.06);
+  overflow-x: auto;
+}
+
+.executive-tab-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 1rem;
+  border-radius: 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #475569;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  border: 1px solid transparent;
+}
+
+.executive-tab-item:hover {
+  color: #0f172a;
+  background: #f1f5f9;
+}
+
+.executive-tab-active {
+  background-image: var(--brand-gradient);
+  color: var(--brand-on-primary) !important;
+  box-shadow: 0 6px 18px -5px var(--brand-glow);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.executive-tab-active:hover {
+  background-image: var(--brand-gradient);
+  color: var(--brand-on-primary) !important;
+  filter: brightness(1.05);
+}
+
+/* Global Polish for Legacy Modal Overlays */
+.executive-modal-backdrop {
+  background-color: rgba(2, 6, 23, 0.6);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.executive-modal-panel {
+  background: #ffffff;
+  border-radius: 1.25rem;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  box-shadow: 0 24px 64px -16px rgba(15, 23, 42, 0.35), 0 0 0 1px rgba(15, 23, 42, 0.05);
+  overflow: hidden;
+}
