@@ -9,7 +9,7 @@ import {
   getBalanceSheetHistory, 
   softDeleteBalanceSheetSnapshot 
 } from '@/lib/services/balance-sheet.service';
-import { resolveProjectBranding, buildEnterpriseSignatureHtml } from '@/lib/utils/print-branding';
+import { resolveProjectBranding, buildEnterpriseSignatureHtml, buildQrAuthenticityStampHtml } from '@/lib/utils/print-branding';
 import LoadingSpinner from '@/components/LoadingSpinner';
 
 export default function BalanceSheetPage() {
@@ -311,6 +311,14 @@ export default function BalanceSheetPage() {
                   { roleLabel: 'Diperiksa Oleh,', name: signatures.pmName, subtitle: signatures.pmTitle || 'Project Manager' },
                   { roleLabel: 'Disetujui Oleh,', name: signatures.kadivName, subtitle: signatures.kadivTitle || 'KaDiv Infra' },
                 ], { spaceHeightPx: 64, marginTopPx: 20 })}
+
+                ${buildQrAuthenticityStampHtml({
+                  docType: 'NERACA PROYEK',
+                  docNumber,
+                  companyName: branding.companyName,
+                  projectName: branding.projectName,
+                  issuedAt: printTime,
+                })}
 
                 <div class="footer-meta">
                   <table style="width: 100%;">

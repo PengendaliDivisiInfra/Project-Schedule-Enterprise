@@ -11,6 +11,7 @@ import { terbilang } from '@/lib/utils/terbilang';
 import { SignatureSettings } from '@/components/shared/SignatureSettings';
 import { SignatureItem } from '@/lib/types/subcon';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
+import { PrintAuthenticityStamp } from '@/components/ui/PrintAuthenticityStamp';
 import LoadingSpinner from '@/components/LoadingSpinner';
 
 
@@ -539,6 +540,14 @@ export function KwitansiView({ projectId, projectData, spks, showToast }: { proj
                   </tbody>
                 </table>
               </div>
+
+              <PrintAuthenticityStamp
+                docType="KWITANSI"
+                docNumber={form.receipt_number || 'KWITANSI'}
+                companyName={branding.companyName}
+                projectName={branding.projectName}
+                amountLabel={String(Math.round(totalNet || 0))}
+              />
 
             </div>
           </div>

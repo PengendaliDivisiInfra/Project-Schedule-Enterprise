@@ -469,3 +469,139 @@ textarea:focus-visible {
   height: 1px;
   background: linear-gradient(90deg, transparent 0%, var(--brand-metallic-border) 50%, transparent 100%);
 }
+/* =========================================
+   9. BOARDROOM DARK MODE (C-SUITE PRESENTATION)
+   Toggleable via Header — Strictly Screen Only (Print Always Crisp White)
+   ========================================= */
+@media screen {
+  html.boardroom-dark body {
+    background-color: #060a13 !important;
+    color: #e2e8f0 !important;
+  }
+
+  html.boardroom-dark .executive-canvas {
+    background-color: #060a13 !important;
+    background-image:
+      radial-gradient(at 0% 0%, var(--brand-soft-bg) 0px, transparent 48%),
+      radial-gradient(at 100% 0%, rgba(15, 23, 42, 0.85) 0px, transparent 45%) !important;
+  }
+
+  html.boardroom-dark header {
+    background-color: rgba(9, 13, 22, 0.92) !important;
+    border-bottom-color: rgba(148, 163, 184, 0.14) !important;
+    color: #f1f5f9 !important;
+  }
+
+  html.boardroom-dark .card-executive,
+  html.boardroom-dark .card-luxury,
+  html.boardroom-dark .executive-tabs-shell,
+  html.boardroom-dark .executive-modal-panel {
+    background: linear-gradient(180deg, #0f172a 0%, #0b1220 100%) !important;
+    border-color: rgba(148, 163, 184, 0.16) !important;
+    color: #e2e8f0 !important;
+    box-shadow: 0 12px 32px -14px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.03) inset !important;
+  }
+
+  html.boardroom-dark .card-luxury:hover,
+  html.boardroom-dark .card-executive:hover {
+    border-color: var(--brand-metallic-border) !important;
+  }
+
+  /* Elevate standard content cards & tables while protecting explicit print sheets */
+  html.boardroom-dark main .bg-white:not(.print-container):not(#print-area):not([id*="print-area"]),
+  html.boardroom-dark header .bg-white,
+  html.boardroom-dark [role="dialog"].bg-white,
+  html.boardroom-dark [role="dialog"] .bg-white {
+    background-color: #0f172a !important;
+    color: #e2e8f0 !important;
+  }
+
+  html.boardroom-dark main .bg-slate-50:not(.print-container):not(#print-area),
+  html.boardroom-dark main .bg-slate-50\/50:not(.print-container),
+  html.boardroom-dark main .bg-slate-50\/70:not(.print-container),
+  html.boardroom-dark main .bg-slate-50\/80:not(.print-container),
+  html.boardroom-dark main .bg-slate-50\/90:not(.print-container),
+  html.boardroom-dark header .bg-slate-50\/90,
+  html.boardroom-dark header .bg-slate-100\/70,
+  html.boardroom-dark main .bg-slate-100:not(.print-container) {
+    background-color: #162033 !important;
+  }
+
+  html.boardroom-dark main .border-slate-100,
+  html.boardroom-dark main .border-slate-200,
+  html.boardroom-dark main .border-slate-200\/80,
+  html.boardroom-dark main .border-slate-200\/90,
+  html.boardroom-dark main .border-slate-300,
+  html.boardroom-dark header .border-slate-100,
+  html.boardroom-dark header .border-slate-200,
+  html.boardroom-dark header .border-slate-200\/85,
+  html.boardroom-dark header .border-slate-200\/90,
+  html.boardroom-dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+    border-color: rgba(148, 163, 184, 0.16) !important;
+  }
+
+  html.boardroom-dark main .text-slate-900:not(.print-container *):not(#print-area *),
+  html.boardroom-dark main .text-slate-800:not(.print-container *):not(#print-area *),
+  html.boardroom-dark header .text-slate-900,
+  html.boardroom-dark header .text-slate-800,
+  html.boardroom-dark [role="dialog"] .text-slate-900,
+  html.boardroom-dark [role="dialog"] .text-slate-800 {
+    color: #f8fafc !important;
+  }
+
+  html.boardroom-dark main .text-slate-700:not(.print-container *):not(#print-area *),
+  html.boardroom-dark header .text-slate-700,
+  html.boardroom-dark [role="dialog"] .text-slate-700 {
+    color: #cbd5e1 !important;
+  }
+
+  html.boardroom-dark main .text-slate-600:not(.print-container *):not(#print-area *),
+  html.boardroom-dark main .text-slate-500:not(.print-container *):not(#print-area *),
+  html.boardroom-dark header .text-slate-600,
+  html.boardroom-dark header .text-slate-500,
+  html.boardroom-dark [role="dialog"] .text-slate-600,
+  html.boardroom-dark [role="dialog"] .text-slate-500 {
+    color: #94a3b8 !important;
+  }
+
+  html.boardroom-dark .executive-tab-item:not(.executive-tab-active) {
+    color: #94a3b8 !important;
+  }
+  html.boardroom-dark .executive-tab-item:not(.executive-tab-active):hover {
+    color: #f8fafc !important;
+    background-color: rgba(255, 255, 255, 0.06) !important;
+  }
+
+  html.boardroom-dark input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+  html.boardroom-dark select,
+  html.boardroom-dark textarea {
+    background-color: #0b1220 !important;
+    color: #f1f5f9 !important;
+    border-color: rgba(148, 163, 184, 0.24) !important;
+  }
+
+  html.boardroom-dark .hover\:bg-slate-50:hover,
+  html.boardroom-dark .hover\:bg-slate-100:hover {
+    background-color: rgba(255, 255, 255, 0.06) !important;
+  }
+
+  html.boardroom-dark .enterprise-shimmer {
+    background: linear-gradient(
+      90deg,
+      #111827 25%,
+      #1e293b 37%,
+      #0f172a 50%,
+      #1e293b 63%,
+      #111827 75%
+    );
+    background-size: 200% 100%;
+  }
+
+  /* Keep explicit paper previews readable as paper even in dark mode */
+  html.boardroom-dark .print-container,
+  html.boardroom-dark #print-area,
+  html.boardroom-dark [id*="print-area"] {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+  }
+}

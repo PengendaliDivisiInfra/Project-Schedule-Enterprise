@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Printer, FileText, Settings, Loader2 } from 'lucide-react';
 import { hitungSAK } from '@/lib/utils/sak-calculator';
 import { SignatureSettings } from '@/components/shared/SignatureSettings';
-import { resolveProjectBranding, buildEnterpriseSignatureHtml, escapePrintHtml } from '@/lib/utils/print-branding';
+import { resolveProjectBranding, buildEnterpriseSignatureHtml, buildQrAuthenticityStampHtml, escapePrintHtml } from '@/lib/utils/print-branding';
 import { supabase } from '@/lib/supabase';
 import { terbilang } from '@/lib/utils/terbilang';
 
@@ -265,6 +265,14 @@ export default function InvoicePrintView({ projectId, projectData, bappData, sho
                   { spaceHeightPx: 64, marginTopPx: 10 }
                 )}
               </div>
+
+              ${buildQrAuthenticityStampHtml({
+                docType: 'INVOICE',
+                docNumber: form.invoiceNumber,
+                companyName: branding.companyName,
+                projectName: branding.projectName,
+                amountLabel: String(totalTagihan || 0),
+              })}
 
             </div>
           </body>

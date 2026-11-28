@@ -1,6 +1,8 @@
 import {
   EXECUTIVE_THEMES,
   DEFAULT_EXECUTIVE_THEME_ID,
+  BOARDROOM_SURFACE_STORAGE_KEY,
+  applySurfaceModeToDom,
   getContrastRatio,
   getAutoContrastColor,
   getAutoGradientContrast,
@@ -59,5 +61,11 @@ describe('Enterprise Luxury Metallic & WCAG Auto Font Contrast Engine', () => {
     const contrast = getAutoGradientContrast([custom.from, custom.via, custom.to]);
     expect(contrast.contrastRatio).toBeGreaterThanOrEqual(4.5);
     expect(getContrastRatio('#ffffff', '#000000')).toBe(21);
+  });
+
+  test('applySurfaceModeToDom mendukung toggle Boardroom Dark Mode & Executive Light Mode dengan aman', () => {
+    expect(BOARDROOM_SURFACE_STORAGE_KEY).toBe('infracontrol_surface_mode_v1');
+    expect(applySurfaceModeToDom('dark')).toBe('dark');
+    expect(applySurfaceModeToDom('light')).toBe('light');
   });
 });

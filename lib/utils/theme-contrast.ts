@@ -29,6 +29,9 @@ export interface AutoContrastPalette {
 export const EXECUTIVE_THEME_STORAGE_KEY = 'infracontrol_executive_theme_v1';
 export const EXECUTIVE_CUSTOM_HEX_STORAGE_KEY = 'infracontrol_custom_brand_hex_v1';
 export const DEFAULT_EXECUTIVE_THEME_ID = 'obsidian-gold';
+export const BOARDROOM_SURFACE_STORAGE_KEY = 'infracontrol_surface_mode_v1';
+
+export type SurfaceMode = 'light' | 'dark';
 
 export const EXECUTIVE_THEMES: ExecutiveThemePreset[] = [
   // === LUXURY METALLIC COLLECTION (BOARDROOM & C-SUITE) ===
@@ -325,4 +328,38 @@ export function applyExecutiveThemeToDom(themeId: string, customHex?: string): {
     } catch {}
   }
   return resolved;
+}
+/**
+ * Menerapkan mode permukaan antarmuka ('light' Executive Ivory atau 'dark' Boardroom Midnight).
+ * Mode cetak (@media print) selalu dipaksa tetap kertas putih bersih.
+ */
+export function applySurfaceModeToDom(mode: SurfaceMode): SurfaceMode {
+  const safeMode: SurfaceMode = mode === 'dark' ? 'dark' : 'light';
+  if (typeof document !== 'undefined') {
+    const root = document.documentElement;
+    if (safeMode === 'dark') {
+      root.classList.add('boardroom-dark', 'dark');
+    } else {
+      root.classList.remove('boardroom-dark', 'dark');
+    }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', safeMode === 'dark' ? '#070b14' : '#0f172a');
+    }
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(BOARDROOM_SURFACE_STORAGE_KEY, safeMode);
+    } catch {}
+  }
+  return safeMode;
+}
+
+export function getStoredSurfaceMode(): SurfaceMode {
+  if (typeof window === 'undefined') return 'light';
+  try {
+    return localStorage.getItem(BOARDROOM_SURFACE_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
 }

@@ -15,6 +15,7 @@ import { BAPPData, SignatureItem } from '@/lib/types/subcon';
 import { MoneyText } from '@/components/ui/MoneyText';
 import { SignatureSettings } from '@/components/shared/SignatureSettings';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
+import { PrintAuthenticityStamp } from '@/components/ui/PrintAuthenticityStamp';
 import { supabase } from '@/lib/supabase';
 
 interface BAPPViewProps {
@@ -1028,6 +1029,13 @@ export function BAPPView({ projectId, spks, showToast, onSuccess }: BAPPViewProp
                   </tr>
                 </tbody>
               </table>
+
+              <PrintAuthenticityStamp
+                docType="BAPP SUBKON"
+                docNumber={form.nomorBAPP || 'BAPP'}
+                companyName={resolveProjectBranding(data.contract.projects).companyName}
+                projectName={data.contract.projects?.name || ''}
+              />
             </div>
           </div>
 

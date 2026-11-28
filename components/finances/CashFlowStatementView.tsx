@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
-import { resolveProjectBranding, buildEnterpriseSignatureHtml, escapePrintHtml } from '@/lib/utils/print-branding';
+import { resolveProjectBranding, buildEnterpriseSignatureHtml, buildQrAuthenticityStampHtml, escapePrintHtml } from '@/lib/utils/print-branding';
 import { Printer, FileText, Loader2, Calendar, Settings, Info } from 'lucide-react';
 
 interface CashFlowCategory {
@@ -407,6 +407,15 @@ export default function CashFlowStatementView({ projectId }: { projectId: string
                     { spaceHeightPx: 64, marginTopPx: 14 }
                   )}
                 </div>
+
+                ${buildQrAuthenticityStampHtml({
+                  docType: 'ARUS KAS PSAK207',
+                  docNumber,
+                  companyName: branding.companyName,
+                  projectName: branding.projectName,
+                  issuedAt: printTime,
+                  amountLabel: String(data?.saldoAkhir || 0),
+                })}
 
                 <div class="footer-meta">
                   <table>

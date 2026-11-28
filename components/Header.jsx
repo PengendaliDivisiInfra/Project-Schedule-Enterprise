@@ -15,6 +15,8 @@ import {
   ShieldCheck,
   Sparkles,
   Crown,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import { useProject } from '../context/ProjectContext';
 import { useRole } from '@/lib/hooks/useRole';
@@ -33,6 +35,8 @@ import {
   EXECUTIVE_CUSTOM_HEX_STORAGE_KEY,
   applyExecutiveThemeToDom,
   getAutoGradientContrast,
+  applySurfaceModeToDom,
+  getStoredSurfaceMode,
 } from '@/lib/utils/theme-contrast';
 
 export default function Header({ toggleSidebar, currentUser, openSearch }) {
@@ -45,7 +49,8 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
   const [isThemeOpen, setIsThemeOpen] = useState(false);
   const [activeThemeId, setActiveThemeId] = useState(DEFAULT_EXECUTIVE_THEME_ID);
   const [customHex, setCustomHex] = useState('#4f46e5');
-  const [contrastInfo, setContrastInfo] = useState({ textColor: '#ffffff', contrastRatio: 7.4 });
+  const [contrastInfo, setContrastInfo] = useState({ textColor: '#ffffff', contrastRatio: 17.59 });
+  const [surfaceMode, setSurfaceMode] = useState('light');
 
   // Live Enterprise Notification Center State
   const [isNotifOpen, setIsNotifOpen] = useState(false);
@@ -74,6 +79,8 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
       setCustomHex(savedHex);
       const res = applyExecutiveThemeToDom(savedId, savedHex);
       setContrastInfo(res.contrast);
+      const savedSurface = getStoredSurfaceMode();
+      setSurfaceMode(applySurfaceModeToDom(savedSurface));
     } catch {
       const res = applyExecutiveThemeToDom(DEFAULT_EXECUTIVE_THEME_ID);
       setContrastInfo(res.contrast);
@@ -265,6 +272,23 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
     selectProject(proj.id, proj.role);
     setIsDropdownOpen(false);
     window.location.href = '/dashboard';
+  };
+
+  const handleToggleSurfaceMode = () => {
+    const next = surfaceMode === 'dark' ? 'light' : 'dark';
+    setSurfaceMode(applySurfaceModeToDom(next));
+    window.dispatchEvent(
+      new CustomEvent('app-toast', {
+        detail: {
+          type: 'info',
+          title: next === 'dark' ? 'Boardroom Dark Mode Aktif' : 'Executive Light Mode Aktif',
+          message:
+            next === 'dark'
+              ? 'Permukaan Midnight Obsidian diaktifkan untuk presentasi direksi & kenyamanan layar malam.'
+              : 'Permukaan Executive Ivory Paper diaktifkan untuk operasional harian.',
+        },
+      })
+    );
   };
 
   const handleChooseTheme = (themeId, hexOverride) => {
@@ -464,6 +488,21 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
           <kbd className="text-[10px] font-mono font-bold bg-white text-slate-500 border border-slate-200 px-1.5 py-0.5 rounded shadow-sm">
             Ctrl K
           </kbd>
+        </button>
+
+        {/* BOARDROOM DARK / EXECUTIVE LIGHT SURFACE TOGGLE */}
+        <button
+          type="button"
+          onClick={handleToggleSurfaceMode}
+          title={surfaceMode === 'dark' ? 'Beralih ke Executive Light Mode' : 'Aktifkan Boardroom Dark Mode'}
+          aria-label="Ganti mode tampilan Boardroom Dark / Executive Light"
+          className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-full transition-all flex items-center justify-center"
+        >
+          {surfaceMode === 'dark' ? (
+            <Sun size={18} className="text-amber-400" />
+          ) : (
+            <Moon size={17} />
+          )}
         </button>
 
         {/* EXECUTIVE GRADIENT THEME & AUTO FONT CONTRAST SWITCHER */}
