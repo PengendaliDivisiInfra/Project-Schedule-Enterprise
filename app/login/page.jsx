@@ -120,18 +120,15 @@ function LoginForm() {
       className="min-h-screen w-full relative flex flex-col lg:flex-row bg-cover bg-center bg-no-repeat overflow-hidden bg-[#070b14]"
       style={{ backgroundImage: "url('/login-bg.jpg')" }}
     >
-      {/* FULL-SCREEN CINEMATIC OBSIDIAN VIGNETTE & ARCHITECTURAL GRID */}
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#070b14]/85 via-[#0b1222]/65 to-[#070b14]/80" />
-      <div className="pointer-events-none absolute inset-0 luxury-grid-overlay opacity-50" />
-      <div className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-amber-400/15 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-indigo-500/15 blur-3xl" />
+      {/* DIRECTIONAL VIGNETTE: gelap elegan di kiri (area form), bening di kanan agar Logo Background tampil utuh */}
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#070b14]/90 via-[#070b14]/45 to-transparent" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#070b14]/80 via-transparent to-[#070b14]/35" />
 
-      {/* LEFT PANEL (55%): ARCHITECTURAL LUXURY BRAND SHOWCASE */}
-      <div className="relative z-10 hidden lg:flex lg:w-[55%] flex-col justify-between p-12 xl:p-16 border-r border-white/10">
-
-        {/* TOP CORPORATE CREST */}
-        <div className="relative z-10 flex items-center gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-white/10 backdrop-blur-md border border-amber-300/30 p-2 flex items-center justify-center shadow-xl">
+      {/* LEFT PANEL (44%): EXECUTIVE AUTHENTICATION FORM (Di atas ruang gelap kiri background) */}
+      <div className="relative z-10 w-full lg:w-[44%] xl:w-[42%] min-h-screen flex flex-col justify-between p-6 sm:p-10 xl:p-12 border-b lg:border-b-0 lg:border-r border-white/10">
+        {/* TOP BRAND HEADER */}
+        <div className="flex items-center gap-3.5">
+          <div className="w-12 h-12 rounded-2xl bg-white/10 backdrop-blur-md border border-amber-300/35 p-2 flex items-center justify-center shadow-xl shrink-0">
             <img
               src="/logo-divisi-infrastruktur.png"
               alt="Logo Divisi Infrastruktur"
@@ -139,91 +136,18 @@ function LoginForm() {
             />
           </div>
           <div>
-            <p className="text-[10px] font-extrabold tracking-[0.30em] uppercase text-amber-300">
+            <p className="text-[10px] font-extrabold tracking-[0.28em] uppercase text-amber-300">
               Divisi Infrastruktur
             </p>
-            <h2 className="text-xl font-black text-white tracking-tight">
-              InfraControl <span className="text-amber-300">PRO</span>
-            </h2>
-          </div>
-        </div>
-
-        {/* CENTER EDITORIAL STATEMENT */}
-        <div className="relative z-10 max-w-xl space-y-6 my-auto">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-amber-300/25 backdrop-blur-md text-[11px] font-extrabold uppercase tracking-[0.2em] text-amber-200">
-            <Sparkles size={12} className="text-amber-300" />
-            Enterprise Construction ERP
-          </div>
-
-          <h1 className="text-4xl xl:text-[42px] font-extrabold text-white leading-[1.15] tracking-tight">
-            Kendali Proyek Infrastruktur{' '}
-            <span className="bg-clip-text text-transparent bg-gradient-to-r from-amber-200 via-yellow-300 to-amber-400">
-              Presisi &amp; Terintegrasi.
-            </span>
-          </h1>
-
-          <p className="text-sm xl:text-base text-slate-300 leading-relaxed">
-            Platform kendali proyek tingkat direksi dengan Critical Path Method (CPM), Earned Value Management (EVM),
-            proteksi anggaran 3-lapisan, dan pelaporan akuntansi PSAK 115 / 207 secara waktu nyata.
-          </p>
-
-          {/* 3 EXECUTIVE TRUST PILLARS */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-            <div className="p-4 rounded-2xl bg-white/5 backdrop-blur-md border border-white/10">
-              <KeyRound size={18} className="text-amber-300 mb-2" />
-              <p className="text-xs font-extrabold text-white">Hybrid RBAC &amp; 2FA</p>
-              <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
-                Proteksi AAL2 TOTP &amp; isolasi akses lintas proyek.
-              </p>
-            </div>
-            <div className="p-4 rounded-2xl bg-white/5 backdrop-blur-md border border-white/10">
-              <Layers size={18} className="text-amber-300 mb-2" />
-              <p className="text-xs font-extrabold text-white">Hard-Stop RAB</p>
-              <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
-                Kunci pagu Available, Committed &amp; Actual atomik.
-              </p>
-            </div>
-            <div className="p-4 rounded-2xl bg-white/5 backdrop-blur-md border border-white/10">
-              <FileCheck2 size={18} className="text-amber-300 mb-2" />
-              <p className="text-xs font-extrabold text-white">Immutable Audit</p>
-              <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
-                Jejak audit permanen &amp; Signed URL 10 menit.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* BOTTOM FOOTER */}
-        <div className="relative z-10 flex items-center justify-between text-[11px] text-slate-400 border-t border-white/10 pt-5">
-          <span>© 2026 PT. InfraControl PRO — Divisi Infrastruktur</span>
-          <span className="font-mono text-amber-300/80 uppercase tracking-widest text-[10px]">
-            ISO • PUPR • PSAK Ready
-          </span>
-        </div>
-      </div>
-
-      {/* RIGHT PANEL (45%): FLOATING GLASS EXECUTIVE AUTHENTICATION */}
-      <div className="relative z-10 flex-1 lg:w-[45%] min-h-screen flex flex-col justify-center items-center p-6 sm:p-10 xl:p-14 bg-slate-950/20 backdrop-blur-[2px]">
-        <div className="w-full max-w-md">
-          {/* MOBILE CORPORATE CREST (< lg) */}
-          <div className="flex lg:hidden flex-col items-center mb-7 text-center">
-            <div className="w-16 h-16 rounded-2xl bg-white/10 backdrop-blur-md border border-amber-300/35 p-2.5 flex items-center justify-center shadow-xl mb-3">
-              <img
-                src="/logo-divisi-infrastruktur.png"
-                alt="Logo Divisi Infrastruktur"
-                className="w-full h-full object-contain"
-              />
-            </div>
-            <h1 className="text-2xl font-extrabold text-white tracking-tight">
+            <h1 className="text-lg font-black text-white tracking-tight">
               InfraControl <span className="text-amber-300">PRO</span>
             </h1>
-            <p className="text-[10px] font-extrabold text-slate-300 tracking-[0.25em] uppercase mt-1">
-              Divisi Infrastruktur
-            </p>
           </div>
+        </div>
 
-          {/* AUTH CARD */}
-          <div className="bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_24px_64px_-12px_rgba(0,0,0,0.65)] border border-white/25 overflow-hidden">
+        {/* CENTER AUTH CARD */}
+        <div className="w-full max-w-md mx-auto my-8">
+          <div className="bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_24px_64px_-12px_rgba(0,0,0,0.70)] border border-white/25 overflow-hidden">
             <div className="h-1.5 w-full bg-gradient-to-r from-[#090d16] via-[#b48a2c] to-[#090d16]" />
 
             <div className="p-7 sm:p-9">
@@ -399,13 +323,58 @@ function LoginForm() {
               )}
             </div>
           </div>
+        </div>
 
-          <div className="mt-6 text-center text-[11px] text-slate-300/90 font-medium space-x-3 drop-shadow">
-            <span>Kebijakan Privasi</span>
-            <span>•</span>
-            <span>Syarat &amp; Ketentuan</span>
-            <span>•</span>
-            <span>© 2026 InfraControl PRO</span>
+        {/* BOTTOM FOOTER LEFT */}
+        <div className="text-center lg:text-left text-[11px] text-slate-300/90 font-medium space-x-3">
+          <span>Kebijakan Privasi</span>
+          <span>•</span>
+          <span>Syarat &amp; Ketentuan</span>
+          <span>•</span>
+          <span>© 2026 InfraControl PRO</span>
+        </div>
+      </div>
+
+      {/* RIGHT SHOWCASE (56%): AREA TENGAH 100% TERBUKA AGAR LOGO BACKGROUND TAMPIL UTUH & JELAS */}
+      <div className="relative z-10 hidden lg:flex lg:w-[56%] xl:w-[58%] flex-col justify-between p-10 xl:p-14">
+        {/* TOP RIGHT BADGE */}
+        <div className="flex items-center justify-end">
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-slate-950/60 border border-amber-300/30 backdrop-blur-md text-[11px] font-extrabold uppercase tracking-[0.2em] text-amber-200 shadow-lg">
+            <Sparkles size={12} className="text-amber-300" />
+            Enterprise Construction ERP • ISO / PUPR / PSAK Ready
+          </div>
+        </div>
+
+        {/* BOTTOM TRUST PILLARS BAR (Area Y=20%-80% dibiarkan 100% bebas untuk Logo Background) */}
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-3">
+            <div className="p-3.5 rounded-2xl bg-slate-950/65 backdrop-blur-md border border-white/15">
+              <div className="flex items-center gap-2 mb-1">
+                <KeyRound size={15} className="text-amber-300 shrink-0" />
+                <p className="text-xs font-extrabold text-white">Hybrid RBAC &amp; 2FA</p>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-snug">
+                Proteksi AAL2 TOTP &amp; isolasi akses lintas proyek.
+              </p>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-slate-950/65 backdrop-blur-md border border-white/15">
+              <div className="flex items-center gap-2 mb-1">
+                <Layers size={15} className="text-amber-300 shrink-0" />
+                <p className="text-xs font-extrabold text-white">Hard-Stop RAB</p>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-snug">
+                Kunci pagu Available, Committed &amp; Actual atomik.
+              </p>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-slate-950/65 backdrop-blur-md border border-white/15">
+              <div className="flex items-center gap-2 mb-1">
+                <FileCheck2 size={15} className="text-amber-300 shrink-0" />
+                <p className="text-xs font-extrabold text-white">Immutable Audit</p>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-snug">
+                Jejak audit permanen &amp; Signed URL 10 menit.
+              </p>
+            </div>
           </div>
         </div>
       </div>
