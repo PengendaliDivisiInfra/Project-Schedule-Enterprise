@@ -116,16 +116,18 @@ function LoginForm() {
   };
 
   return (
-    <div className="min-h-screen w-full flex flex-col lg:flex-row bg-[#070b14]">
+    <div
+      className="min-h-screen w-full relative flex flex-col lg:flex-row bg-cover bg-center bg-no-repeat overflow-hidden bg-[#070b14]"
+      style={{ backgroundImage: "url('/login-bg.jpg')" }}
+    >
+      {/* FULL-SCREEN CINEMATIC OBSIDIAN VIGNETTE & ARCHITECTURAL GRID */}
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#070b14]/85 via-[#0b1222]/65 to-[#070b14]/80" />
+      <div className="pointer-events-none absolute inset-0 luxury-grid-overlay opacity-50" />
+      <div className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-amber-400/15 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-indigo-500/15 blur-3xl" />
+
       {/* LEFT PANEL (55%): ARCHITECTURAL LUXURY BRAND SHOWCASE */}
-      <div
-        className="relative hidden lg:flex lg:w-[55%] flex-col justify-between p-12 xl:p-16 bg-cover bg-center overflow-hidden border-r border-amber-400/20"
-        style={{ backgroundImage: "url('/login-bg.jpg')" }}
-      >
-        <div className="absolute inset-0 bg-gradient-to-br from-[#070b14]/95 via-[#0b1222]/85 to-[#1a1610]/80" />
-        <div className="absolute inset-0 luxury-grid-overlay opacity-70" />
-        <div className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-amber-400/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-indigo-500/15 blur-3xl" />
+      <div className="relative z-10 hidden lg:flex lg:w-[55%] flex-col justify-between p-12 xl:p-16 border-r border-white/10">
 
         {/* TOP CORPORATE CREST */}
         <div className="relative z-10 flex items-center gap-4">
@@ -200,28 +202,28 @@ function LoginForm() {
         </div>
       </div>
 
-      {/* RIGHT PANEL (45%): EXECUTIVE AUTHENTICATION SURFACE */}
-      <div className="flex-1 lg:w-[45%] min-h-screen flex flex-col justify-center items-center p-6 sm:p-10 xl:p-14 bg-gradient-to-b from-slate-50 via-white to-slate-100 relative">
+      {/* RIGHT PANEL (45%): FLOATING GLASS EXECUTIVE AUTHENTICATION */}
+      <div className="relative z-10 flex-1 lg:w-[45%] min-h-screen flex flex-col justify-center items-center p-6 sm:p-10 xl:p-14 bg-slate-950/20 backdrop-blur-[2px]">
         <div className="w-full max-w-md">
           {/* MOBILE CORPORATE CREST (< lg) */}
           <div className="flex lg:hidden flex-col items-center mb-7 text-center">
-            <div className="w-16 h-16 rounded-2xl bg-slate-950 border border-amber-400/35 p-2.5 flex items-center justify-center shadow-lg mb-3">
+            <div className="w-16 h-16 rounded-2xl bg-white/10 backdrop-blur-md border border-amber-300/35 p-2.5 flex items-center justify-center shadow-xl mb-3">
               <img
                 src="/logo-divisi-infrastruktur.png"
                 alt="Logo Divisi Infrastruktur"
                 className="w-full h-full object-contain"
               />
             </div>
-            <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
-              InfraControl <span className="text-amber-600">PRO</span>
+            <h1 className="text-2xl font-extrabold text-white tracking-tight">
+              InfraControl <span className="text-amber-300">PRO</span>
             </h1>
-            <p className="text-[10px] font-extrabold text-slate-500 tracking-[0.25em] uppercase mt-1">
+            <p className="text-[10px] font-extrabold text-slate-300 tracking-[0.25em] uppercase mt-1">
               Divisi Infrastruktur
             </p>
           </div>
 
           {/* AUTH CARD */}
-          <div className="bg-white rounded-3xl shadow-modal border border-slate-200/90 overflow-hidden">
+          <div className="bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_24px_64px_-12px_rgba(0,0,0,0.65)] border border-white/25 overflow-hidden">
             <div className="h-1.5 w-full bg-gradient-to-r from-[#090d16] via-[#b48a2c] to-[#090d16]" />
 
             <div className="p-7 sm:p-9">
@@ -398,7 +400,7 @@ function LoginForm() {
             </div>
           </div>
 
-          <div className="mt-6 text-center text-[11px] text-slate-400 font-medium space-x-3">
+          <div className="mt-6 text-center text-[11px] text-slate-300/90 font-medium space-x-3 drop-shadow">
             <span>Kebijakan Privasi</span>
             <span>•</span>
             <span>Syarat &amp; Ketentuan</span>
