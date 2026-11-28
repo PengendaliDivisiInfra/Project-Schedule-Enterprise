@@ -505,7 +505,7 @@ export default function CashFlowPage() {
   if (loading) return <LoadingSpinner text="Memuat Data Keuangan..." />;
 
   return (
-    <div className="p-6 bg-slate-50 min-h-screen relative">
+    <div className="w-full min-h-screen relative">
       
       {toast && (
         <div className={`fixed top-6 right-6 z-[9999] px-6 py-3 rounded-lg shadow-xl text-white font-bold animate-fade-in-up flex items-center gap-2 ${toast.type === 'success' ? 'bg-green-600' : 'bg-red-600'}`}>
@@ -515,18 +515,33 @@ export default function CashFlowPage() {
 
       <div className="w-full space-y-6">
         
-        <div className="bg-white p-5 rounded-lg shadow-sm border border-slate-200 flex justify-between items-center">
-          <div>
-            <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-              <Wallet className="text-indigo-600" /> Cash Flow Management
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">Pantau arus kas aktual (Approved) dan pengajuan transaksi baru.</p>
+        <div className="executive-hero p-5 md:p-6">
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+                <Wallet size={24} />
+              </div>
+              <div>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                  Treasury &amp; 3-Layer Cost Control
+                </span>
+                <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                  Arus Kas &amp; Kontrol Anggaran Proyek
+                </h1>
+                <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                  Pantau arus kas aktual (PSAK 207), 3 lapisan pagu RAB/Committed/Actual, Ring-Fenced Cashflow, dan proyeksi likuiditas.
+                </p>
+              </div>
+            </div>
+            {canAddTransaction && (
+              <button
+                onClick={() => setIsModalOpen(true)}
+                className="px-4 py-2.5 rounded-xl font-extrabold text-xs md:text-sm badge-auto-contrast hover:opacity-90 transition-all flex items-center gap-2 shrink-0"
+              >
+                <Plus size={16} /> Tambah Transaksi
+              </button>
+            )}
           </div>
-          {canAddTransaction && (
-            <button onClick={() => setIsModalOpen(true)} className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg font-bold text-sm shadow transition-colors flex items-center gap-2">
-              <Plus size={16} /> Tambah Transaksi
-            </button>
-          )}
         </div>
 
         {/* RING-FENCED CASHFLOW & UNAPPROVED WORK ALERTS */}
@@ -593,25 +608,24 @@ export default function CashFlowPage() {
           </div>
         </div>        
                 
-        <div className="flex space-x-6 mb-4 border-b border-slate-200 mt-6 overflow-x-auto">
-          <button onClick={() => setActiveTab('ledger')} className={`pb-3 font-medium transition-colors whitespace-nowrap ${activeTab === 'ledger' ? 'border-b-2 border-indigo-600 text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`}>
-            Riwayat Transaksi (Ledger)
+        <div className="executive-tabs-shell custom-scrollbar mt-4 mb-4">
+          <button onClick={() => setActiveTab('ledger')} className={`executive-tab-item ${activeTab === 'ledger' ? 'executive-tab-active' : ''}`}>
+            <Wallet size={15} /> Riwayat Transaksi (Ledger)
           </button>
-          <button onClick={() => setActiveTab('cost_control')} className={`pb-3 font-medium transition-colors whitespace-nowrap ${activeTab === 'cost_control' ? 'border-b-2 border-indigo-600 text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`}>
-            Kontrol Anggaran (Cost Control)
+          <button onClick={() => setActiveTab('cost_control')} className={`executive-tab-item ${activeTab === 'cost_control' ? 'executive-tab-active' : ''}`}>
+            <ShieldCheck size={15} /> Kontrol Anggaran 3-Layer
           </button>
-          <button onClick={() => setActiveTab('health')} className={`pb-3 font-medium transition-colors whitespace-nowrap flex items-center gap-2 ${activeTab === 'health' ? 'border-b-2 border-indigo-600 text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`}>
-            <Activity size={16} /> Dashboard Health
+          <button onClick={() => setActiveTab('health')} className={`executive-tab-item ${activeTab === 'health' ? 'executive-tab-active' : ''}`}>
+            <Activity size={15} /> Dashboard Health
           </button>
-          <button onClick={() => setActiveTab('aging')} className={`pb-3 font-medium transition-colors whitespace-nowrap flex items-center gap-2 ${activeTab === 'aging' ? 'border-b-2 border-indigo-600 text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`}>
-            <FileText size={16} /> Aging & Liabilitas
+          <button onClick={() => setActiveTab('aging')} className={`executive-tab-item ${activeTab === 'aging' ? 'executive-tab-active' : ''}`}>
+            <FileText size={15} /> Aging &amp; Liabilitas
           </button>
-          {/* TAB BARU: CASH FLOW FORECAST */}
-          <button onClick={() => setActiveTab('forecast')} className={`pb-3 font-medium transition-colors whitespace-nowrap flex items-center gap-2 ${activeTab === 'forecast' ? 'border-b-2 border-indigo-600 text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`}>
-            <TrendingUp size={16} /> Cash Flow Forecast
+          <button onClick={() => setActiveTab('forecast')} className={`executive-tab-item ${activeTab === 'forecast' ? 'executive-tab-active' : ''}`}>
+            <TrendingUp size={15} /> Cash Flow Forecast
           </button>
-          <button onClick={() => setActiveTab('cash_flow_statement')} className={`pb-3 font-medium transition-colors whitespace-nowrap flex items-center gap-2 ${activeTab === 'cash_flow_statement' ? 'border-b-2 border-indigo-600 text-indigo-600' : 'text-slate-500 hover:text-slate-700'}`}>
-            <FileText size={16} /> Laporan Arus Kas
+          <button onClick={() => setActiveTab('cash_flow_statement')} className={`executive-tab-item ${activeTab === 'cash_flow_statement' ? 'executive-tab-active' : ''}`}>
+            <FileText size={15} /> Laporan Arus Kas
           </button>
         </div>
 

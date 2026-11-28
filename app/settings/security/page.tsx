@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import LoadingSpinner from '@/components/LoadingSpinner';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -134,25 +135,30 @@ export default function SecuritySettingsPage() {
   };
 
   if (loading || roleLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <Loader2 className="animate-spin text-indigo-600" size={36} />
-      </div>
-    );
+    return <LoadingSpinner text="Memuat Konfigurasi Keamanan & 2FA TOTP..." />;
   }
 
   return (
-    <div className="p-6 bg-slate-50 min-h-screen">
+    <div className="w-full min-h-screen">
       <div className="max-w-3xl mx-auto space-y-6">
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-              <KeyRound className="text-indigo-600" /> Keamanan Akun &amp; 2FA (TOTP)
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">
-              Autentikasi dua faktor (Google Authenticator / Microsoft Authenticator) untuk melindungi persetujuan keuangan &amp; pengadaan.
-            </p>
-          </div>
+        <div className="executive-hero p-5 md:p-6">
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+                <KeyRound size={24} />
+              </div>
+              <div>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                  Zero-Trust Approver Protection
+                </span>
+                <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                  Keamanan Akun &amp; 2FA (TOTP)
+                </h1>
+                <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                  Autentikasi dua faktor (Google/Microsoft Authenticator) untuk persetujuan keuangan dan pengadaan berisiko tinggi.
+                </p>
+              </div>
+            </div>
           <span
             className={`px-3 py-1.5 rounded-full text-xs font-bold uppercase shrink-0 ${
               mfa?.hasTotp
@@ -162,6 +168,7 @@ export default function SecuritySettingsPage() {
           >
             {mfa?.hasTotp ? '2FA Aktif (AAL2)' : 'Belum Aktif (AAL1)'}
           </span>
+          </div>
         </div>
 
         {/* Ringkasan Hybrid RBAC */}

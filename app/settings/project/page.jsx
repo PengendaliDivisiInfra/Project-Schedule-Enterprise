@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../../lib/supabase';
 import { useProject } from '../../../context/ProjectContext';
+import LoadingSpinner from '../../../components/LoadingSpinner';
 import { useRole } from '@/lib/hooks/useRole';
 import { recordAuditEvent } from '@/lib/services/logs.service';
 import {
@@ -197,15 +198,11 @@ export default function ProjectSettingsPage() {
     );
   }
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="animate-spin text-indigo-600" size={40} />
-      </div>
-    );
+    return <LoadingSpinner text="Memuat Pengaturan & Proteksi Proyek..." />;
   }
 
   return (
-    <div className="p-6 bg-slate-50 min-h-screen relative">
+    <div className="w-full min-h-screen relative">
       {/* TOAST NOTIFICATION */}
       {toast && (
         <div
@@ -219,13 +216,23 @@ export default function ProjectSettingsPage() {
       )}
 
       <div className="max-w-4xl mx-auto space-y-6">
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
-          <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-            <Building2 className="text-indigo-600" /> Pengaturan Proyek (Standar PUPR &amp; Enterprise)
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Kelola informasi legalitas, administrasi, pihak proyek, serta kebijakan proteksi anggaran &amp; arus kas mandiri.
-          </p>
+        <div className="executive-hero p-5 md:p-6">
+          <div className="relative z-10 flex items-start gap-3.5">
+            <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+              <Building2 size={24} />
+            </div>
+            <div>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                Project Branding &amp; Enterprise Guard
+              </span>
+              <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                Pengaturan Proyek (Standar PUPR &amp; Enterprise)
+              </h1>
+              <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                Kelola logo &amp; kop surat otomatis, data legalitas proyek, serta proteksi Hard-Stop RAB &amp; Ring-Fenced Cashflow.
+              </p>
+            </div>
+          </div>
         </div>
 
         <form onSubmit={handleSave} className="space-y-6">

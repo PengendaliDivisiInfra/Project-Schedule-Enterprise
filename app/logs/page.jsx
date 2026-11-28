@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useProject } from '../../context/ProjectContext';
+import LoadingSpinner from '../../components/LoadingSpinner';
+import { SkeletonLoader } from '@/components/ui/SkeletonLoader';
 import { useRole } from '@/lib/hooks/useRole';
 import { listAuditLogs } from '@/lib/services/logs.service';
 import { ShieldAlert, Search, Info, X, Clock, User, Database, FileJson, Loader2, Lock, Globe } from 'lucide-react';
@@ -80,11 +82,7 @@ export default function AuditLogsPage() {
   };
 
   if (loadingRole) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-slate-50">
-        <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
-      </div>
-    );
+    return <LoadingSpinner text="Memverifikasi hak akses Immutable Audit Logs..." />;
   }
 
   if (!canViewLogs) {
@@ -100,31 +98,36 @@ export default function AuditLogsPage() {
   }
 
   return (
-    <div className="p-6 bg-slate-50 min-h-screen">
+    <div className="w-full min-h-screen">
       <div className="max-w-7xl mx-auto space-y-6">
-        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-                <ShieldAlert className="text-indigo-600" /> Immutable Audit Logs
-              </h1>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-indigo-50 text-indigo-700 border border-indigo-200">
-                <Lock size={11} /> INSERT ONLY
-              </span>
+        <div className="executive-hero p-5 md:p-6">
+          <div className="relative z-10 flex flex-col lg:flex-row lg:justify-between lg:items-center gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+                <ShieldAlert size={24} />
+              </div>
+              <div>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                  <Lock size={10} /> INSERT ONLY • ANTI-TAMPERING
+                </span>
+                <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                  Immutable Audit Logs
+                </h1>
+                <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                  Jejak audit permanen untuk seluruh perubahan data, persetujuan, IP Address, dan snapshot peran pengguna.
+                </p>
+              </div>
             </div>
-            <p className="text-sm text-slate-500 mt-1">
-              Jejak audit permanen untuk seluruh perubahan data, persetujuan, IP Address, dan snapshot peran pengguna.
-            </p>
-          </div>
-          <div className="relative">
+            <div className="relative shrink-0">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               placeholder="Cari user, tabel, aksi, atau IP..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-9 pr-4 py-2 border border-slate-200 rounded-lg text-sm w-72 focus:ring-2 focus:ring-indigo-500 outline-none shadow-sm bg-white"
+              className="pl-9 pr-4 py-2.5 border border-white/30 rounded-xl text-sm w-full sm:w-80 bg-white text-slate-800 placeholder:text-slate-400 focus:ring-2 focus:ring-white/40 outline-none shadow-sm"
             />
+          </div>
           </div>
         </div>
 
@@ -143,8 +146,8 @@ export default function AuditLogsPage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan="6" className="p-8 text-center text-slate-500">
-                    <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2" /> Memuat data log...
+                  <td colSpan="6" className="p-0">
+                    <SkeletonLoader rows={6} cols={6} />
                   </td>
                 </tr>
               ) : filteredLogs.length === 0 ? (

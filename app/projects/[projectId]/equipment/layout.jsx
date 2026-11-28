@@ -20,33 +20,46 @@ export default function EquipmentLayout({ children, params }) {
   ];
 
   return (
-    <div className="w-full min-h-screen bg-slate-100 flex flex-col">
-      <div className="bg-white border-b border-slate-200 px-6 pt-6 shadow-sm z-10 print:hidden">
-        <div className="max-w-7xl mx-auto">
-          <h1 className="text-2xl font-bold text-slate-800 mb-1">Manajemen Alat & BBM</h1>
-          <p className="text-sm text-slate-500 mb-4">Kontrol operasional alat sewa, konsumsi BBM, dan timesheet lapangan.</p>
-          
-          <div className="flex gap-6 border-b border-slate-200 overflow-x-auto custom-scrollbar">
-            {tabs.map((tab) => {
-              const isActive = pathname === tab.href;
-              const Icon = tab.icon;
-              return (
-                <Link
-                  key={tab.name}
-                  href={tab.href}
-                  className={`flex items-center gap-2 pb-3 px-1 text-sm font-bold transition-colors border-b-2 whitespace-nowrap ${
-                    isActive ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
-                  }`}
-                >
-                  <Icon size={18} />
-                  {tab.name}
-                </Link>
-              );
-            })}
+    <div className="w-full min-h-screen flex flex-col">
+      <div className="max-w-7xl mx-auto w-full space-y-4 print:hidden">
+        <div className="executive-hero p-5 md:p-6">
+          <div className="relative z-10 flex items-center gap-3.5">
+            <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+              <Truck size={24} />
+            </div>
+            <div>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                Fleet &amp; Fuel Operations
+              </span>
+              <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                Manajemen Alat Berat &amp; BBM
+              </h1>
+              <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                Kontrol kontrak sewa, akrual harian, serah terima QR aset, konsumsi BBM, timesheet, dan rekonsiliasi BAR.
+              </p>
+            </div>
           </div>
         </div>
+
+        <div className="executive-tabs-shell custom-scrollbar">
+          {tabs.map((tab) => {
+            const isActive = pathname === tab.href;
+            const Icon = tab.icon;
+            return (
+              <Link
+                key={tab.name}
+                href={tab.href}
+                className={`executive-tab-item ${isActive ? 'executive-tab-active' : ''}`}
+              >
+                <Icon size={16} />
+                {tab.name}
+              </Link>
+            );
+          })}
+        </div>
       </div>
-      <div className="flex-1 max-w-7xl mx-auto w-full p-6">
+
+      <div className="flex-1 max-w-7xl mx-auto w-full pt-5">
         {children}
       </div>
     </div>

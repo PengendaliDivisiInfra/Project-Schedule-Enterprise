@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
+import LoadingSpinner from '@/components/LoadingSpinner';
 import { ArrowLeft, Printer, History, CheckCircle2, Loader2, FileSpreadsheet, Settings, AlertTriangle, Scale, Trash2 } from 'lucide-react';
 
 export default function ProfitLossPage() {
@@ -313,7 +314,7 @@ export default function ProfitLossPage() {
   const branding = resolveProjectBranding(project);
   const logoUrl = branding.logoUrl;
 
-  if (loading) return <div className="p-10 text-center font-bold text-slate-500">Memuat Laporan...</div>;
+  if (loading) return <LoadingSpinner text="Menyusun Laporan Laba Rugi (Strict Accrual)..." />;
   if (!project) return <div className="p-10 text-center text-red-500">Proyek tidak ditemukan.</div>;
 
   return (

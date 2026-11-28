@@ -27,12 +27,23 @@ export default function TaskModal({ isOpen, onClose, onSave, initialData }) {
       setFormData({ wbs_code: '', name: '', start_date: '', end_date: '', duration: 1, progress_percent: 0, cost: 0, summary: 'No', predecessors: '', task_mode: 'Auto Scheduled', smart_target: 0 });
     }
   }, [initialData, isOpen]);
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 overflow-y-auto pt-10 pb-10">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl p-6">
+    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md animate-in fade-in duration-150 overflow-y-auto" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-modal border border-slate-200/90 w-full max-w-2xl overflow-hidden animate-in zoom-in-95 duration-200 my-auto" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="h-1.5 w-full bg-executive-gradient" />
+        <div className="p-6">
         <h2 className="text-xl font-bold mb-4">{initialData ? 'Edit Task' : 'Tambah Task Baru'}</h2>
         <form onSubmit={(e) => { e.preventDefault(); onSave(formData); }} className="space-y-4">
           
@@ -110,6 +121,7 @@ export default function TaskModal({ isOpen, onClose, onSave, initialData }) {
             <button type="submit" className="px-4 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700">Simpan Task</button>
           </div>
         </form>
+      </div>
       </div>
     </div>
   );

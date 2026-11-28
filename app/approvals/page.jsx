@@ -178,29 +178,39 @@ export default function ApprovalsPage() {
       )}
 
       <div className="max-w-6xl mx-auto space-y-6">
-        <div className="bg-white p-5 rounded-lg shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-              <ShieldCheck className="text-indigo-600" /> Dasbor Persetujuan (Approver)
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">
-              Tinjau dan setujui pengajuan kas untuk proyek aktif (tercatat otomatis di Immutable Audit Log).
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            {canApprove && (
-              <Link
-                href="/settings/approval-matrix"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100"
-              >
-                <GitBranch size={14} /> Matriks Approval
-              </Link>
-            )}
-            {!canApprove && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                <Lock size={14} /> Mode Lihat Saja (Khusus Approver)
-              </span>
-            )}
+        <div className="executive-hero p-5 md:p-6">
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+                <ShieldCheck size={24} />
+              </div>
+              <div>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                  2FA TOTP Protected Governance
+                </span>
+                <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                  Dasbor Persetujuan (Approver Center)
+                </h1>
+                <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                  Tinjau dan sahkan pengajuan kas berjenjang (tercatat permanen di Immutable Audit Log).
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {canApprove && (
+                <Link
+                  href="/settings/approval-matrix"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold badge-auto-contrast hover:opacity-90 transition-all"
+                >
+                  <GitBranch size={14} /> Matriks Approval
+                </Link>
+              )}
+              {!canApprove && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold badge-auto-contrast">
+                  <Lock size={14} /> Mode Lihat Saja (Khusus Approver)
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -310,8 +320,10 @@ export default function ApprovalsPage() {
 
       {/* MODAL VERIFIKASI 2FA TOTP APPROVER */}
       {mfaModalOpen && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-          <form onSubmit={handleVerifyMfaAndProceed} className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden p-6 space-y-4">
+        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md animate-in fade-in duration-150">
+          <form onSubmit={handleVerifyMfaAndProceed} className="bg-white rounded-2xl shadow-modal border border-slate-200/90 w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="h-1.5 w-full bg-executive-gradient" />
+            <div className="p-6 space-y-4">
             <div className="text-center">
               <div className="w-12 h-12 mx-auto rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center mb-3">
                 <KeyRound size={22} />
@@ -350,6 +362,7 @@ export default function ApprovalsPage() {
               >
                 {verifyingMfa ? <Loader2 className="animate-spin" size={16} /> : 'Verifikasi'}
               </button>
+            </div>
             </div>
           </form>
         </div>

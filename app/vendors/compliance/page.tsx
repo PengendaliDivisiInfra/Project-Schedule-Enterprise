@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { SkeletonLoader } from '@/components/ui/SkeletonLoader';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -226,18 +227,27 @@ export default function VendorCompliancePage() {
   ).length;
 
   return (
-    <div className="p-6 bg-slate-50 min-h-screen">
+    <div className="w-full min-h-screen">
       <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-              <Building2 className="text-indigo-600" /> Centralized Vendor Compliance &amp; Scorecard
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">
-              Database vendor terpusat lintas proyek. Vendor berstatus <b>Blacklist</b> atau <b>PKP/Legal Kedaluwarsa</b> otomatis terblokir dari pembuatan PO/SPK di seluruh akun PM.
-            </p>
-          </div>
+        {/* Executive Hero Header */}
+        <div className="executive-hero p-5 md:p-6">
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+                <Building2 size={24} />
+              </div>
+              <div>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                  Procurement Governance &amp; Blacklist Guard
+                </span>
+                <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                  Centralized Vendor Compliance &amp; Scorecard
+                </h1>
+                <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                  Database vendor terpusat lintas proyek dengan proteksi Blacklist, PKP/Legal Expiry Guard, dan evaluasi performa.
+                </p>
+              </div>
+            </div>
           <div className="flex flex-wrap gap-2">
             {canManageCompliance && (
               <button
@@ -253,6 +263,7 @@ export default function VendorCompliancePage() {
             >
               <Award className="w-4 h-4" /> Input Scorecard Evaluasi
             </button>
+          </div>
           </div>
         </div>
 
@@ -274,20 +285,16 @@ export default function VendorCompliancePage() {
 
         {/* Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex gap-2">
+          <div className="executive-tabs-shell custom-scrollbar">
             <button
               onClick={() => setTab('master')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
-                tab === 'master' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white border text-slate-600'
-              }`}
+              className={`executive-tab-item ${tab === 'master' ? 'executive-tab-active' : ''}`}
             >
               <ShieldCheck className="w-4 h-4" /> 1. Master Vendor &amp; Blacklist
             </button>
             <button
               onClick={() => setTab('scorecard')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
-                tab === 'scorecard' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white border text-slate-600'
-              }`}
+              className={`executive-tab-item ${tab === 'scorecard' ? 'executive-tab-active' : ''}`}
             >
               <Award className="w-4 h-4" /> 2. Riwayat Performance Scorecard ({scorecards.length})
             </button>
@@ -307,8 +314,8 @@ export default function VendorCompliancePage() {
         </div>
 
         {loading ? (
-          <div className="bg-white p-12 rounded-2xl border text-center text-slate-500">
-            <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-indigo-600" /> Memuat data vendor...
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <SkeletonLoader rows={6} cols={6} />
           </div>
         ) : tab === 'master' ? (
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">

@@ -66,7 +66,7 @@ export default function ToastListener() {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed top-5 right-5 z-[10000] flex flex-col gap-2.5 pointer-events-none max-w-[calc(100vw-2.5rem)]">
+    <div className="fixed bottom-20 md:bottom-5 right-5 z-[10000] flex flex-col gap-2.5 pointer-events-none max-w-[calc(100vw-2.5rem)]">
       {toasts.map((t) => {
         const theme = TOAST_THEMES[t.type] || TOAST_THEMES.info;
         const IconComp = theme.Icon;

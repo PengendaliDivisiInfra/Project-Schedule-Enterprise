@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import LoadingSpinner from '@/components/LoadingSpinner';
 import {
   GitBranch,
   Plus,
@@ -207,25 +208,30 @@ export default function ApprovalMatrixPage() {
   };
 
   if (loading || roleLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <Loader2 className="animate-spin text-indigo-600" size={36} />
-      </div>
-    );
+    return <LoadingSpinner text="Memuat Matriks Persetujuan Dinamis..." />;
   }
 
   return (
-    <div className="p-6 bg-slate-50 min-h-screen">
+    <div className="w-full min-h-screen">
       <div className="max-w-7xl mx-auto space-y-6">
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-              <GitBranch className="text-indigo-600" /> Dynamic Approval Matrix
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">
-              Konfigurasi aturan persetujuan berjenjang di database (<code>approval_rules</code>) berdasarkan jenis dokumen, kategori biaya, dan rentang nominal.
-            </p>
-          </div>
+        <div className="executive-hero p-5 md:p-6">
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+                <GitBranch size={24} />
+              </div>
+              <div>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                  Tiered Authorization Rules
+                </span>
+                <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                  Dynamic Approval Matrix
+                </h1>
+                <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                  Konfigurasi aturan persetujuan berjenjang (<code>approval_rules</code>) berdasarkan dokumen, kategori biaya, dan nominal.
+                </p>
+              </div>
+            </div>
           {canManageMatrix ? (
             <button
               onClick={openCreateModal}
@@ -238,6 +244,7 @@ export default function ApprovalMatrixPage() {
               <Lock size={14} /> Mode Baca Saja
             </span>
           )}
+          </div>
         </div>
 
         <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
