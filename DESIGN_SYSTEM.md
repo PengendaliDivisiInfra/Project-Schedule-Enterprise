@@ -26,7 +26,15 @@ Font dimuat aman lintas lingkungan CI/CD via `<link>` di `app/layout.jsx` dan di
 
 Seluruh degradasi korporasi dikelola terpusat oleh `lib/utils/theme-contrast.ts` (teruji di `__tests__/theme-contrast.test.js`). Warna teks di atas latar degradasi dihitung otomatis berdasarkan *W3C Relative Luminance* dan rasio kontras terhadap `#FFFFFF` vs `#0F172A`.
 
-### 5 Preset Tema Degradasi Eksekutif + Custom Brand Hex
+### Koleksi Tema Luxury Metallic (Flagship) & Executive Gradients + Custom Brand Hex
+
+| ID Tema | Kategori | Stop Degradasi (`135deg`) | Aksen Metalik | Auto Warna Font | Rasio WCAG |
+| :--- | :--- | :--- | :---: | :---: | :---: |
+| `obsidian-gold` *(Default)* | Luxury Metallic | `#090d16` -> `#141c2f` -> `#26221a` | `#e2be67` (Champagne Gold) | `#ffffff` | **17.59 : 1** (AAA) |
+| `midnight-titanium` | Luxury Metallic | `#0b1120` -> `#1e293b` -> `#334155` | `#7dd3fc` (Platinum Ice) | `#ffffff` | **14.60 : 1** (AAA) |
+| `imperial-velvet` | Luxury Metallic | `#042322` -> `#064e3b` -> `#0f5c54` | `#e5c158` (Velvet Gold) | `#ffffff` | **11.05 : 1** (AAA) |
+
+#### Preset Executive Gradients Tambahan
 
 | ID Tema | Nama Preset | Stop Degradasi (`135deg`) | Auto Warna Font (`--brand-on-primary`) | Rasio Kontras WCAG |
 | :--- | :--- | :--- | :---: | :---: |
@@ -48,6 +56,8 @@ Seluruh degradasi korporasi dikelola terpusat oleh `lib/utils/theme-contrast.ts`
 ```css
 --brand-gradient          /* linear-gradient(135deg, from, via, to) */
 --brand-accent            /* Warna solid aksen untuk teks/ikon */
+--brand-metallic-accent   /* Aksen metalik (Champagne Gold / Titanium / Velvet Gold) */
+--brand-metallic-border   /* Garis hairline metalik 1px pada Hero, Crest, & Card Hover */
 --brand-soft-bg           /* Latar lembut 8-12% opacity */
 --brand-soft-border       /* Garis tepi halus 24-30% opacity */
 --brand-glow              /* Bayangan bercahaya lembut di bawah tombol/hero */

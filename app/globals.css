@@ -231,18 +231,20 @@ textarea:focus-visible {
    5. ENTERPRISE ADAPTIVE GRADIENT & AUTO FONT CONTRAST TOKENS
    ========================================= */
 :root {
-  --brand-from: #312e81;
-  --brand-via: #4f46e5;
-  --brand-to: #0284c7;
-  --brand-gradient: linear-gradient(135deg, #312e81 0%, #4f46e5 52%, #0284c7 100%);
-  --brand-accent: #4f46e5;
-  --brand-soft-bg: rgba(79, 70, 229, 0.08);
-  --brand-soft-border: rgba(79, 70, 229, 0.24);
-  --brand-glow: rgba(79, 70, 229, 0.45);
+  --brand-from: #090d16;
+  --brand-via: #141c2f;
+  --brand-to: #26221a;
+  --brand-gradient: linear-gradient(135deg, #090d16 0%, #141c2f 52%, #26221a 100%);
+  --brand-accent: #b48a2c;
+  --brand-metallic-accent: #e2be67;
+  --brand-metallic-border: rgba(226, 190, 103, 0.36);
+  --brand-soft-bg: rgba(180, 138, 44, 0.10);
+  --brand-soft-border: rgba(180, 138, 44, 0.30);
+  --brand-glow: rgba(212, 175, 55, 0.32);
   --brand-on-primary: #ffffff;
-  --brand-on-primary-muted: rgba(255, 255, 255, 0.82);
-  --brand-badge-bg: rgba(255, 255, 255, 0.16);
-  --brand-badge-border: rgba(255, 255, 255, 0.26);
+  --brand-on-primary-muted: rgba(248, 250, 252, 0.80);
+  --brand-badge-bg: rgba(255, 255, 255, 0.12);
+  --brand-badge-border: rgba(255, 255, 255, 0.22);
 }
 
 .bg-executive-gradient {
@@ -412,4 +414,58 @@ textarea:focus-visible {
     animation: none !important;
     transform: none !important;
   }
+}
+/* =========================================
+   8. QUIET LUXURY METALLIC & ARCHITECTURAL SURFACES
+   ========================================= */
+.executive-hero {
+  border: 1px solid var(--brand-metallic-border);
+}
+
+.executive-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 32px 32px;
+  pointer-events: none;
+  opacity: 0.55;
+}
+
+.luxury-grid-overlay {
+  background-image:
+    linear-gradient(rgba(226, 190, 103, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(226, 190, 103, 0.06) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+.card-luxury {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #ffffff 0%, #fafbfc 100%);
+  border: 1px solid rgba(203, 213, 225, 0.75);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    0 12px 32px -14px rgba(15, 23, 42, 0.10);
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.card-luxury:hover {
+  transform: translateY(-2px);
+  border-color: var(--brand-metallic-border);
+  box-shadow:
+    0 4px 12px rgba(15, 23, 42, 0.06),
+    0 20px 38px -16px rgba(15, 23, 42, 0.16);
+}
+
+.luxury-crest-ring {
+  border: 1px solid var(--brand-metallic-border);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08) inset, 0 8px 20px -6px var(--brand-glow);
+}
+
+.luxury-hairline {
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, var(--brand-metallic-border) 50%, transparent 100%);
 }

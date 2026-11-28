@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   ShieldCheck,
   Sparkles,
+  Crown,
 } from 'lucide-react';
 import { useProject } from '../context/ProjectContext';
 import { useRole } from '@/lib/hooks/useRole';
@@ -27,6 +28,7 @@ import {
 } from '../lib/services/sync-service';
 import {
   EXECUTIVE_THEMES,
+  DEFAULT_EXECUTIVE_THEME_ID,
   EXECUTIVE_THEME_STORAGE_KEY,
   EXECUTIVE_CUSTOM_HEX_STORAGE_KEY,
   applyExecutiveThemeToDom,
@@ -34,14 +36,14 @@ import {
 } from '@/lib/utils/theme-contrast';
 
 export default function Header({ toggleSidebar, currentUser, openSearch }) {
-  const { activeProjectId, selectProject } = useProject();
+  const { activeProjectId, activeProject: ctxActiveProject, projects: ctxProjects, selectProject } = useProject();
   const { globalRole, projectRole, role } = useRole(activeProjectId || undefined);
   const [projects, setProjects] = useState([]);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
   // Adaptive Executive Theme State
   const [isThemeOpen, setIsThemeOpen] = useState(false);
-  const [activeThemeId, setActiveThemeId] = useState('indigo');
+  const [activeThemeId, setActiveThemeId] = useState(DEFAULT_EXECUTIVE_THEME_ID);
   const [customHex, setCustomHex] = useState('#4f46e5');
   const [contrastInfo, setContrastInfo] = useState({ textColor: '#ffffff', contrastRatio: 7.4 });
 
@@ -66,14 +68,14 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      const savedId = localStorage.getItem(EXECUTIVE_THEME_STORAGE_KEY) || 'indigo';
+      const savedId = localStorage.getItem(EXECUTIVE_THEME_STORAGE_KEY) || DEFAULT_EXECUTIVE_THEME_ID;
       const savedHex = localStorage.getItem(EXECUTIVE_CUSTOM_HEX_STORAGE_KEY) || '#4f46e5';
       setActiveThemeId(savedId);
       setCustomHex(savedHex);
       const res = applyExecutiveThemeToDom(savedId, savedHex);
       setContrastInfo(res.contrast);
     } catch {
-      const res = applyExecutiveThemeToDom('indigo');
+      const res = applyExecutiveThemeToDom(DEFAULT_EXECUTIVE_THEME_ID);
       setContrastInfo(res.contrast);
     }
   }, []);
@@ -139,20 +141,34 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
         data: { user },
       } = await supabase.auth.getUser();
       if (user) {
-        const { data } = await supabase
+        let res = await supabase
           .from('project_members')
-          .select('role, projects(id, name)')
+          .select('role, projects(id, name, company_name, logo_url)')
           .eq('user_id', user.id);
 
-        if (data) {
-          const formatted = data
-            .filter((i) => i.projects)
-            .map((i) => ({
-              id: i.projects.id,
-              name: i.projects.name,
-              role: i.role,
-            }));
-          setProjects(formatted);
+        if (res.error) {
+          res = await supabase
+            .from('project_members')
+            .select('role, projects(id, name)')
+            .eq('user_id', user.id);
+        }
+
+        if (res.data) {
+          const uniqueMap = new Map();
+          res.data
+            .filter((i) => i.projects?.id)
+            .forEach((i) => {
+              if (!uniqueMap.has(i.projects.id)) {
+                uniqueMap.set(i.projects.id, {
+                  id: i.projects.id,
+                  name: i.projects.name,
+                  company_name: i.projects.company_name || '',
+                  logo_url: i.projects.logo_url || '',
+                  role: i.role,
+                });
+              }
+            });
+          setProjects(Array.from(uniqueMap.values()));
         }
       }
     };
@@ -221,7 +237,10 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
     };
   }, [activeProjectId]);
 
-  const activeProject = projects.find((p) => p.id === activeProjectId);
+  const resolvedProjects = projects.length > 0 ? projects : (ctxProjects || []);
+  const activeProject = resolvedProjects.find((p) => p.id === activeProjectId) || ctxActiveProject || null;
+  const luxuryThemes = EXECUTIVE_THEMES.filter((t) => t.tier === 'luxury');
+  const executiveThemes = EXECUTIVE_THEMES.filter((t) => t.tier !== 'luxury');
   const displayName =
     currentUser?.full_name ||
     currentUser?.user_metadata?.full_name ||
@@ -315,17 +334,32 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
             className="flex items-center gap-2.5 px-3.5 py-2 bg-slate-50/90 hover:bg-white border border-slate-200/85 hover:border-slate-300 rounded-full transition-all group shadow-sm"
           >
             <div
-              className="relative p-1.5 rounded-full transition-colors"
-              style={{ backgroundColor: 'var(--brand-soft-bg)', color: 'var(--brand-accent)' }}
+              className="relative w-7 h-7 rounded-full flex items-center justify-center overflow-hidden shrink-0 border"
+              style={{
+                backgroundColor: activeProject?.logo_url ? '#ffffff' : 'var(--brand-soft-bg)',
+                borderColor: 'var(--brand-soft-border)',
+                color: 'var(--brand-accent)',
+              }}
             >
-              <Building2 size={14} />
+              {activeProject?.logo_url ? (
+                <img src={activeProject.logo_url} alt={activeProject.company_name || activeProject.name} className="w-5 h-5 object-contain" />
+              ) : (
+                <Building2 size={14} />
+              )}
               {activeProject && (
-                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-emerald-500 rounded-full ring-2 ring-white" />
+                <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 bg-emerald-500 rounded-full ring-2 ring-white" />
               )}
             </div>
-            <span className="text-sm font-bold text-slate-800 max-w-[210px] truncate">
-              {activeProject ? activeProject.name : 'Pilih Proyek'}
-            </span>
+            <div className="text-left min-w-0">
+              <div className="text-xs sm:text-sm font-extrabold text-slate-900 max-w-[190px] sm:max-w-[230px] truncate leading-tight">
+                {activeProject ? activeProject.name : 'Pilih Proyek'}
+              </div>
+              {activeProject?.company_name && (
+                <div className="text-[10px] font-bold text-slate-400 max-w-[190px] sm:max-w-[230px] truncate leading-tight">
+                  {activeProject.company_name}
+                </div>
+              )}
+            </div>
             <ChevronDown
               size={14}
               className={`text-slate-400 transition-transform duration-200 ${isDropdownOpen ? 'rotate-180' : ''}`}
@@ -346,28 +380,38 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
                 </Link>
               </div>
               <div className="max-h-64 overflow-y-auto p-1.5">
-                {projects.length === 0 ? (
+                {resolvedProjects.length === 0 ? (
                   <p className="text-xs text-slate-500 px-3 py-4 text-center italic">Belum ada proyek yang diikuti.</p>
                 ) : (
-                  projects.map((proj) => (
+                  resolvedProjects.map((proj) => (
                     <button
                       key={proj.id}
                       onClick={() => handleSelectProject(proj)}
-                      className={`w-full text-left px-3 py-2.5 rounded-xl transition-all flex flex-col mb-1 border ${
+                      className={`w-full text-left px-3 py-2.5 rounded-xl transition-all flex items-center gap-2.5 mb-1 border ${
                         activeProjectId === proj.id
                           ? 'bg-slate-900/5 border-slate-200'
                           : 'border-transparent hover:bg-slate-50'
                       }`}
                     >
-                      <span
-                        className="font-bold text-sm truncate"
-                        style={activeProjectId === proj.id ? { color: 'var(--brand-accent)' } : { color: '#334155' }}
-                      >
-                        {proj.name}
-                      </span>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mt-0.5">
-                        Role: {proj.role}
-                      </span>
+                      <div className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden p-1">
+                        {proj.logo_url ? (
+                          <img src={proj.logo_url} alt={proj.name} className="w-full h-full object-contain" />
+                        ) : (
+                          <Building2 size={14} className="text-slate-400" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div
+                          className="font-bold text-xs sm:text-sm truncate"
+                          style={activeProjectId === proj.id ? { color: 'var(--brand-accent)' } : { color: '#1e293b' }}
+                        >
+                          {proj.name}
+                        </div>
+                        <div className="text-[10px] font-semibold text-slate-400 truncate mt-0.5">
+                          {proj.company_name ? `${proj.company_name} • ` : ''}
+                          <span className="uppercase">{proj.role}</span>
+                        </div>
+                      </div>
                     </button>
                   ))
                 )}
@@ -442,50 +486,99 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
           </button>
 
           {isThemeOpen && (
-            <div className="absolute right-0 mt-3 w-80 bg-white backdrop-blur-xl rounded-2xl shadow-modal border border-slate-200/90 p-4 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
-              <div className="flex items-center justify-between mb-3">
+            <div className="absolute right-0 mt-3 w-[340px] max-h-[82vh] overflow-y-auto bg-white rounded-2xl shadow-modal border border-slate-200/90 p-4 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+              <div className="flex items-center justify-between mb-3 pb-2.5 border-b border-slate-100">
                 <div>
-                  <p className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                    <Sparkles size={13} style={{ color: 'var(--brand-accent)' }} /> Tema Degradasi Eksekutif
+                  <p className="text-xs font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                    <Crown size={13} style={{ color: 'var(--brand-accent)' }} /> Koleksi Tema Luxury &amp; Eksekutif
                   </p>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Auto Warna Font aktif (WCAG {contrastInfo.contrastRatio}:1)
+                    Auto Warna Font aktif • Kontras WCAG <span className="font-mono font-bold text-slate-700">{contrastInfo.contrastRatio}:1</span>
                   </p>
                 </div>
               </div>
 
-              <div className="space-y-1.5 mb-3">
-                {EXECUTIVE_THEMES.map((t) => {
-                  const previewContrast = getAutoGradientContrast([t.from, t.via, t.to]);
-                  const selected = activeThemeId === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => handleChooseTheme(t.id)}
-                      className={`w-full flex items-center justify-between p-2 rounded-xl border transition-all text-left ${
-                        selected ? 'border-slate-900 bg-slate-50 shadow-sm' : 'border-slate-100 hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className="w-9 h-7 rounded-lg flex items-center justify-center text-[10px] font-extrabold shadow-sm shrink-0"
-                          style={{
-                            backgroundImage: `linear-gradient(135deg, ${t.from} 0%, ${t.via} 52%, ${t.to} 100%)`,
-                            color: previewContrast.textColor,
-                          }}
-                        >
-                          Aa
-                        </span>
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-slate-800 truncate">{t.name}</div>
-                          <div className="text-[10px] text-slate-500 truncate">{t.subtitle}</div>
+              {/* LUXURY METALLIC COLLECTION */}
+              <div className="mb-3">
+                <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-amber-700 mb-1.5 flex items-center gap-1">
+                  <Sparkles size={11} /> Luxury Metallic Collection
+                </p>
+                <div className="space-y-1.5">
+                  {luxuryThemes.map((t) => {
+                    const previewContrast = getAutoGradientContrast([t.from, t.via, t.to]);
+                    const selected = activeThemeId === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => handleChooseTheme(t.id)}
+                        className={`w-full flex items-center justify-between p-2 rounded-xl border transition-all text-left ${
+                          selected ? 'border-slate-900 bg-amber-50/40 shadow-sm' : 'border-slate-100 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className="w-10 h-7 rounded-lg flex items-center justify-center text-[10px] font-extrabold shadow-sm shrink-0 border"
+                            style={{
+                              backgroundImage: `linear-gradient(135deg, ${t.from} 0%, ${t.via} 52%, ${t.to} 100%)`,
+                              color: previewContrast.textColor,
+                              borderColor: t.metallicBorder,
+                            }}
+                          >
+                            <span style={{ color: t.metallicAccent }}>Aa</span>
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-slate-900 truncate flex items-center gap-1.5">
+                              {t.name}
+                            </div>
+                            <div className="text-[10px] text-slate-500 truncate">{t.subtitle}</div>
+                          </div>
                         </div>
-                      </div>
-                      {selected && <Check size={15} className="text-slate-900 shrink-0" />}
-                    </button>
-                  );
-                })}
+                        {selected && <Check size={15} className="text-slate-900 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* EXECUTIVE GRADIENT COLLECTION */}
+              <div className="mb-3">
+                <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-slate-400 mb-1.5">
+                  Executive Gradients
+                </p>
+                <div className="space-y-1.5">
+                  {executiveThemes.map((t) => {
+                    const previewContrast = getAutoGradientContrast([t.from, t.via, t.to]);
+                    const selected = activeThemeId === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => handleChooseTheme(t.id)}
+                        className={`w-full flex items-center justify-between p-2 rounded-xl border transition-all text-left ${
+                          selected ? 'border-slate-900 bg-slate-50 shadow-sm' : 'border-slate-100 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className="w-10 h-7 rounded-lg flex items-center justify-center text-[10px] font-extrabold shadow-sm shrink-0"
+                            style={{
+                              backgroundImage: `linear-gradient(135deg, ${t.from} 0%, ${t.via} 52%, ${t.to} 100%)`,
+                              color: previewContrast.textColor,
+                            }}
+                          >
+                            Aa
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-800 truncate">{t.name}</div>
+                            <div className="text-[10px] text-slate-500 truncate">{t.subtitle}</div>
+                          </div>
+                        </div>
+                        {selected && <Check size={15} className="text-slate-900 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
