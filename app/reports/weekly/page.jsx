@@ -4,6 +4,7 @@ import { supabase } from '../../../lib/supabase';
 import LoadingSpinner from '../../../components/LoadingSpinner';
 import { useProject } from '../../../context/ProjectContext';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
+import { Printer } from 'lucide-react';
 
 export default function WeeklyReportPage() {
   const { activeProjectId } = useProject();
@@ -147,7 +148,7 @@ export default function WeeklyReportPage() {
              <div><label className="block text-xs font-bold">Mulai Minggu Lalu</label><input type="date" value={prevDateStart} onChange={e => setPrevDateStart(e.target.value)} className="border p-1 text-sm rounded" /></div>
              <div><label className="block text-xs font-bold">Selesai Minggu Lalu</label><input type="date" value={prevDateEnd} onChange={e => setPrevDateEnd(e.target.value)} className="border p-1 text-sm rounded" /></div>
           </div>
-          <button onClick={() => window.print()} className="bg-blue-600 text-white px-4 py-2 rounded font-bold shadow hover:bg-blue-700">🖨️ Cetak PDF</button>
+          <button onClick={() => window.print()} className="btn-executive-gradient px-4 py-2 rounded-xl font-bold text-sm inline-flex items-center gap-2"><Printer size={16} /> Cetak PDF</button>
         </div>
 
         <div className="print-container bg-white mx-auto p-6 shadow-xl border border-gray-300 text-[9px] text-black" style={{ width: '297mm', minHeight: '210mm' }}>

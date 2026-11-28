@@ -3,6 +3,7 @@ import { useEffect, useState, useRef } from 'react';
 import { supabase } from '../../../lib/supabase';
 import { useProject } from '../../../context/ProjectContext'; // Gunakan Context
 import LoadingSpinner from '../../../components/LoadingSpinner';
+import { CalendarDays, Save, Clock, CalendarOff, Trash2 } from 'lucide-react';
 
 export default function CalendarSettingsPage() {
   const { activeProjectId } = useProject(); // Ambil ID Proyek yang valid
@@ -162,7 +163,7 @@ export default function CalendarSettingsPage() {
         if (excError) throw excError;
       }
 
-      showToast("✅ Kalender Kerja berhasil disimpan!", "success");
+      showToast("Kalender Kerja berhasil disimpan.", "success");
       
     } catch (error) {
       console.error(error);
@@ -187,22 +188,37 @@ export default function CalendarSettingsPage() {
   if (loading) return <LoadingSpinner text="Memuat pengaturan kalender..." />;
 
   return (
-    <div className="p-6 bg-slate-50 min-h-screen">
+    <div className="w-full min-h-screen">
       <div className="max-w-4xl mx-auto space-y-6">
         
-        {/* Header */}
-        <div className="flex justify-between items-center bg-white p-4 rounded-lg shadow-sm border border-slate-200">
-          <div>
-            <h1 className="text-xl font-bold text-slate-800">📅 Konfigurasi Kalender Kerja Proyek</h1>
-            <p className="text-sm text-slate-500">Atur hari kerja mingguan dan hari libur nasional untuk menggerakkan CPM Engine secara otomatis.</p>
+        {/* Executive Hero Header */}
+        <div className="executive-hero p-5 md:p-6">
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="p-3 rounded-2xl badge-auto-contrast shrink-0">
+                <CalendarDays size={24} />
+              </div>
+              <div>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider badge-auto-contrast mb-1">
+                  CPM Scheduling Calendar
+                </span>
+                <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-auto-contrast">
+                  Konfigurasi Kalender Kerja Proyek
+                </h1>
+                <p className="text-xs md:text-sm text-auto-muted mt-0.5">
+                  Atur hari kerja mingguan dan pengecualian hari libur nasional untuk menggerakkan CPM Engine secara otomatis.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={handleSave}
+              disabled={saving}
+              className="px-5 py-2.5 rounded-xl font-extrabold text-xs md:text-sm badge-auto-contrast hover:opacity-90 transition-all inline-flex items-center gap-2 shrink-0 disabled:opacity-50"
+            >
+              <Save size={16} />
+              {saving ? 'Menyimpan...' : 'Simpan Kalender'}
+            </button>
           </div>
-          <button 
-            onClick={handleSave} 
-            disabled={saving}
-            className={`px-6 py-2 rounded-lg font-bold text-white shadow transition-colors ${saving ? 'bg-indigo-400 cursor-not-allowed' : 'bg-indigo-600 hover:bg-indigo-700'}`}
-          >
-            {saving ? 'Menyimpan...' : '💾 Simpan Kalender'}
-          </button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -210,7 +226,7 @@ export default function CalendarSettingsPage() {
           {/* Hari Kerja Mingguan */}
           <div className="bg-white p-6 rounded-lg shadow-sm border border-slate-200">
             <h2 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
-              <span className="text-indigo-500">🕒</span> Hari Kerja Mingguan
+              <Clock size={18} className="text-indigo-600 shrink-0" /> Hari Kerja Mingguan
             </h2>
             <p className="text-xs text-slate-500 mb-4">Pilih hari apa saja dalam seminggu di mana aktivitas pekerjaan lapangan legal dilaksanakan.</p>
             
@@ -235,7 +251,7 @@ export default function CalendarSettingsPage() {
           {/* Hari Libur / Exceptions */}
           <div className="bg-white p-6 rounded-lg shadow-sm border border-slate-200">
             <h2 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
-              <span className="text-red-500">🚫</span> Pengecualian Hari Libur (Holidays)
+              <CalendarOff size={18} className="text-rose-600 shrink-0" /> Pengecualian Hari Libur (Holidays)
             </h2>
             
             <div className="flex gap-2 mb-4">
@@ -282,7 +298,7 @@ export default function CalendarSettingsPage() {
                         </td>
                         <td className="p-3 text-slate-500">{h.description}</td>
                         <td className="p-3 text-center">
-                          <button onClick={() => handleRemoveHoliday(h.exception_date)} className="text-red-500 hover:text-red-700 font-bold p-1">🗑️</button>
+                          <button onClick={() => handleRemoveHoliday(h.exception_date)} className="text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg p-1.5 transition-colors inline-flex items-center justify-center" title="Hapus hari libur"><Trash2 size={15} /></button>
                         </td>
                       </tr>
                     ))
