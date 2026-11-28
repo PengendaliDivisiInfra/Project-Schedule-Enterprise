@@ -173,7 +173,7 @@ export default function DashboardPage() {
   const CustomTooltip = ({ active, payload, label }) => {
     if (active && payload && payload.length) {
       return (
-        <div className="bg-white/96 backdrop-blur-xl p-3.5 rounded-2xl shadow-modal border border-slate-200/80 text-xs">
+        <div className="bg-white backdrop-blur-xl p-3.5 rounded-2xl shadow-modal border border-slate-200/80 text-xs">
           <p className="font-extrabold text-slate-900 mb-2 border-b border-slate-100 pb-1.5">{label}</p>
           {payload.map((entry, index) => {
             if (entry.value === null || entry.value === undefined) return null;
