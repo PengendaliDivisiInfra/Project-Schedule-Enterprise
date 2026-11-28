@@ -126,3 +126,14 @@ Seluruh degradasi korporasi dikelola terpusat oleh `lib/utils/theme-contrast.ts`
 * Seluruh dokumen cetak wajib menarik Logo, Nama Perusahaan, Alamat, dan PIC otomatis via `resolveProjectBranding(project)`—dilarang menulis mati nama perusahaan atau pejabat di template.
 * Seluruh blok tanda tangan wajib memiliki ruang tanda tangan basah/stempel **`64px`**, garis bawah nama `1.25px solid #0f172a`, dan `page-break-inside: avoid; break-inside: avoid;`.
 * Seluruh file dari *private buckets* (`ktp_documents`, `evidence`, `project-vault`) wajib dikonversi melalui **Signed URL 10 menit** (`getSignedFileUrl` / `createSignedUrl`) sebelum ditampilkan atau dicetak PDF.
+
+---
+
+## 7. Boardroom Dark Mode & QR Authenticity Stamp (Paket 2)
+
+* **Boardroom Dark Mode (`html.boardroom-dark`):**
+  * Diaktifkan/dinonaktifkan satu klik melalui tombol **Bulan/Matahari** di `Header.jsx` (default `light` untuk operasional administrasi harian; tersimpan di `localStorage` kunci `infracontrol_surface_mode_v1`).
+  * Seluruh aturan *Boardroom Dark* dibungkus dalam `@media screen` di `app/globals.css`, sedangkan area cetak (`.print-container`, `#print-area`, `@media print`) selalu dipertahankan berlatar kertas putih bersih.
+* **QR Authenticity Stamp (`lib/utils/print-branding.ts` + `components/ui/PrintAuthenticityStamp.tsx`):**
+  * Menghasilkan **QR Code ISO/IEC 18004 (SVG offline, tanpa API eksternal)** dan **Kode Verifikasi FNV-1a 8-karakter (`VER-XXXXXXXX`)** dengan payload ringkas $\le 74$ byte.
+  * Terpasang otomatis di **7 dokumen cetak resmi**: **SPK**, **BAPP**, **Kwitansi**, **Invoice**, **Laba Rugi (PSAK 115)**, **Neraca Proyek**, dan **Laporan Arus Kas (PSAK 207)**.

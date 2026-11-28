@@ -2,6 +2,7 @@ import React from 'react';
 import { terbilang } from '@/lib/utils/spk-helper';
 import { terbilang as terbilangAngka } from '@/lib/utils/terbilang';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
+import { PrintAuthenticityStamp } from '@/components/ui/PrintAuthenticityStamp';
 
 interface SPKPrintProps {
   spk: any;
@@ -1145,6 +1146,14 @@ export default function SPKPrintTemplate({
             </tr>
           </tbody>
         </table>
+
+        <PrintAuthenticityStamp
+          docType="SPK RESMI"
+          docNumber={spk.spk_number || 'SPK'}
+          companyName={branding.companyName}
+          projectName={branding.projectName}
+          amountLabel={String(Math.round(Number(spk.contract_value || 0)))}
+        />
       </div>
 
       {/* LAMPIRAN I — BILL OF QUANTITY (BOQ) */}

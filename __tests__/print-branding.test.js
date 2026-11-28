@@ -4,6 +4,9 @@ import {
   resolveStorageLogoUrl,
   buildEnterpriseSignatureHtml,
   escapePrintHtml,
+  computeDocumentFingerprint,
+  buildQrAuthenticityPayload,
+  buildQrAuthenticityStampHtml,
 } from '@/lib/utils/print-branding';
 
 describe('Enterprise Print Branding & Professional Signature Standard', () => {
@@ -53,5 +56,34 @@ describe('Enterprise Print Branding & Professional Signature Standard', () => {
     expect(html).toContain('width:50.00%');
     expect(html).toContain('Budi &lt;Admin&gt;');
     expect(escapePrintHtml('<script>')).toBe('&lt;script&gt;');
+  });
+
+  test('QR Authenticity Stamp menghasilkan kode verifikasi deterministik, payload <= 78 byte, dan SVG QR valid', () => {
+    const fp1 = computeDocumentFingerprint('SPK|001/SPK/2026|PT. Infra');
+    const fp2 = computeDocumentFingerprint('SPK|001/SPK/2026|PT. Infra');
+    expect(fp1).toMatch(/^[0-9A-F]{8}$/);
+    expect(fp1).toBe(fp2);
+
+    const qr = buildQrAuthenticityPayload({
+      docType: 'SPK RESMI',
+      docNumber: 'SP3/KL/BKP/001/XI/2026',
+      companyName: 'PT. Bangun Konstruksi Persada',
+      projectName: 'Rehabilitasi Kantong Lumpur D.I Saddang',
+      amountLabel: '604089000',
+    });
+
+    expect(qr.verificationCode).toMatch(/^VER-[0-9A-F]{8}$/);
+    expect(qr.payload.length).toBeLessThanOrEqual(78);
+    expect(qr.svg).toContain('<svg');
+    expect(qr.svg).toContain('</svg>');
+
+    const stampHtml = buildQrAuthenticityStampHtml({
+      docType: 'NERACA',
+      docNumber: 'DOC/FIN-BS/2026/11/0001',
+      companyName: 'PT. Infra <Test>',
+    });
+    expect(stampHtml).toContain('DIGITAL AUTHENTICITY STAMP');
+    expect(stampHtml).toContain('page-break-inside:avoid');
+    expect(stampHtml).toContain('PT. Infra &lt;Test&gt;');
   });
 });

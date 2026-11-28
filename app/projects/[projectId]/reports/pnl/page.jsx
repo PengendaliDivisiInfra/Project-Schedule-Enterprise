@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
+import { PrintAuthenticityStamp } from '@/components/ui/PrintAuthenticityStamp';
 import LoadingSpinner from '@/components/LoadingSpinner';
 import { ArrowLeft, Printer, History, CheckCircle2, Loader2, FileSpreadsheet, Settings, AlertTriangle, Scale, Trash2 } from 'lucide-react';
 
@@ -524,7 +525,15 @@ export default function ProfitLossPage() {
               </tbody>
             </table>
 
-            <div style={{ textAlign: 'center', fontSize: '8pt', color: '#94a3b8', marginTop: 'auto', paddingTop: '30px' }}>
+            <PrintAuthenticityStamp
+              docType="LABA RUGI PSAK115"
+              docNumber={`PNL-${String(projectId || '').slice(0, 8).toUpperCase()}`}
+              companyName={branding.companyName}
+              projectName={branding.projectName}
+              amountLabel={String(Math.round(netProfit || 0))}
+            />
+
+            <div style={{ textAlign: 'center', fontSize: '8pt', color: '#94a3b8', marginTop: 'auto', paddingTop: '12px' }}>
               Dokumen ini di-generate secara otomatis oleh Sistem InfraControl PRO (PSAK 115) pada {new Date().toLocaleString('id-ID')}
             </div>
 
