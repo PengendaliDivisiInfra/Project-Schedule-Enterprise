@@ -2,6 +2,9 @@
   "name": "promanage-construction",
   "version": "1.0.0",
   "private": true,
+  "license": "UNLICENSED",
+  "author": "PT. Bangun Konstruksi Persada — Divisi Infrastruktur",
+  "copyright": "Copyright (c) 2026 PT. Bangun Konstruksi Persada — Divisi Infrastruktur. All Rights Reserved.",
   "description": "Enterprise Construction Project Scheduling Platform - Compliance: Permen PUPR 1/2022, SE DJBK 68/2024",
   "scripts": {
     "dev": "next dev",

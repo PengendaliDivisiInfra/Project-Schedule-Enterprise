@@ -13,10 +13,11 @@
 ![Tests](https://img.shields.io/badge/Jest-13_Suites_%7C_52_Tests_PASS-0f5c54?style=for-the-badge&logo=jest&logoColor=e5c158)
 ![Compliance](https://img.shields.io/badge/Compliance-PUPR_%7C_PSAK_115%2F207_%7C_PP_35-26221a?style=for-the-badge&logoColor=e2be67)
 ![WCAG](https://img.shields.io/badge/Accessibility-WCAG_2.1_AAA-090d16?style=for-the-badge&logoColor=e2be67)
+![License](https://img.shields.io/badge/License-Proprietary_%7C_All_Rights_Reserved-881337?style=for-the-badge&logoColor=ffffff)
 
 *Platform kendali proyek konstruksi tingkat direksi yang menyatukan Penjadwalan CPM, Earned Value Management (EVM), Proteksi Anggaran 3-Lapisan, Supply Chain 3-Way Match, Akuntansi Proyek Strict Accrual, serta Full Dynamic Corporate Branding dalam satu ekosistem web & PWA offline-first.*
 
-[Design System](./DESIGN_SYSTEM.md) • [Executive Handoff](./HANDOFF.md) • [Architecture Brief](./Context%20Brief.md)
+[Design System](./DESIGN_SYSTEM.md) • [Executive Handoff](./HANDOFF.md) • [Architecture Brief](./Context%20Brief.md) • [Hak Cipta & Lisensi](./LICENSE) • [Atribusi OSS](./NOTICE)
 
 </div>
 
@@ -136,9 +137,21 @@ npm run build
 
 ---
 
+## Hak Cipta, Lisensi & Kepatuhan Pihak Ketiga
+
+**Copyright © 2026 PT. Bangun Konstruksi Persada — Divisi Infrastruktur. All Rights Reserved.**
+
+* **Status Lisensi:** **Proprietary (`UNLICENSED`)** — Seluruh kode sumber, arsitektur sistem, skema dan migrasi SQL, mesin kalkulasi, sistem desain antarmuka, template dokumen cetak, serta dokumentasi dalam repositori ini merupakan kekayaan intelektual eksklusif milik **PT. Bangun Konstruksi Persada — Divisi Infrastruktur** dan dilindungi oleh **UU No. 28 Tahun 2014 tentang Hak Cipta** serta perjanjian hak cipta internasional.
+* **Batasan Penggunaan:** Dilarang menyalin, memodifikasi, mendistribusikan, menjual, mensublisensikan, atau melakukan rekayasa balik terhadap sebagian maupun seluruh sistem tanpa izin tertulis resmi dari Pemegang Hak Cipta. Ketentuan lengkap tercantum pada berkas [`LICENSE`](./LICENSE).
+* **Atribusi Open-Source Pihak Ketiga:** Daftar lengkap pustaka pendukung berlisensi permisif (Next.js, React, Tailwind CSS, Supabase, Lucide, Recharts, Dexie, dan pustaka pendukung lainnya — MIT / ISC / Apache-2.0, tanpa dependensi GPL/AGPL) terdokumentasi secara resmi pada berkas [`NOTICE`](./NOTICE) untuk keperluan audit korporasi dan pencatatan e-Hak Cipta DJKI.
+
+---
+
 <div align="center">
 
-**InfraControl PRO — Divisi Infrastruktur**
+**InfraControl PRO — PT. Bangun Konstruksi Persada (Divisi Infrastruktur)**
 *Precision Engineering • Zero-Trust Governance • Quiet Luxury Executive Experience*
+
+`Copyright © 2026 PT. Bangun Konstruksi Persada — Divisi Infrastruktur. All Rights Reserved.`
 
 </div>

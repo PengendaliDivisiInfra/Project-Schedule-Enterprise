@@ -1,0 +1,113 @@
+THIRD-PARTY OPEN-SOURCE SOFTWARE ATTRIBUTION NOTICE
+PEMBERITAHUAN ATRIBUSI PERANGKAT LUNAK OPEN-SOURCE PIHAK KETIGA
+
+InfraControl PRO (Project Schedule Enterprise)
+Copyright (c) 2026 PT. Bangun Konstruksi Persada — Divisi Infrastruktur.
+All Rights Reserved.
+
+================================================================================
+RINGKASAN KEPATUHAN LISENSI (AUDIT & PENCATATAN DJKI)
+================================================================================
+
+Kode sumber inti, logika bisnis, skema database, desain UI/UX, template cetak,
+dan dokumentasi InfraControl PRO merupakan hak cipta tertutup (Proprietary —
+All Rights Reserved) milik PT. Bangun Konstruksi Persada — Divisi Infrastruktur.
+
+Perangkat lunak ini menggunakan pustaka open-source pihak ketiga yang seluruhnya
+menggunakan lisensi permisif (MIT, ISC, dan Apache-2.0) dan TIDAK mengandung
+dependensi copyleft ketat (GPL/AGPL) pada dependensi langsung aplikasi. Hak
+cipta masing-masing pustaka pihak ketiga tetap dimiliki oleh penciptanya.
+
+================================================================================
+1. PUSTAKA INTI (CORE FRAMEWORKS & RUNTIME DEPENDENCIES)
+================================================================================
+
+1. Next.js (v14.2.35)
+   - Lisensi   : MIT License
+   - Hak Cipta : Copyright (c) Vercel, Inc.
+   - Sumber    : https://github.com/vercel/next.js
+
+2. React & React DOM (v18.3.1)
+   - Lisensi   : MIT License
+   - Hak Cipta : Copyright (c) Meta Platforms, Inc. and affiliates.
+   - Sumber    : https://github.com/facebook/react
+
+3. Tailwind CSS (v3.4.19) & tailwindcss-animate (v1.0.7)
+   - Lisensi   : MIT License
+   - Hak Cipta : Copyright (c) Tailwind Labs, Inc.
+   - Sumber    : https://github.com/tailwindlabs/tailwindcss
+
+4. Supabase JS Client (@supabase/supabase-js v2.118.0, @supabase/ssr v0.5.2)
+   - Lisensi   : MIT License
+   - Hak Cipta : Copyright (c) Supabase, Inc.
+   - Sumber    : https://github.com/supabase/supabase-js
+
+5. Lucide React (lucide-react v0.468.0)
+   - Lisensi   : ISC License
+   - Hak Cipta : Copyright (c) for portions of Lucide are held by Cole Bemis
+                 2013-2022 as part of Feather (MIT). All other copyright (c)
+                 for Lucide are held by Lucide Contributors 2022.
+   - Sumber    : https://github.com/lucide-icons/lucide
+
+6. Recharts (v3.10.1)
+   - Lisensi   : MIT License
+   - Hak Cipta : Copyright (c) Recharts Group
+   - Sumber    : https://github.com/recharts/recharts
+
+7. Dexie.js (dexie v4.4.7)
+   - Lisensi   : Apache License 2.0 (Apache-2.0)
+   - Hak Cipta : Copyright (c) David Fahlander
+   - Sumber    : https://github.com/dexie/Dexie.js
+
+================================================================================
+2. PUSTAKA PENDUKUNG RUNTIME & UI TAMBAHAN
+================================================================================
+
+- @bluemillstudio/gantt (v0.11.1) — MIT License
+- @ducanh2912/next-pwa (v10.2.9) — MIT License
+- @tanstack/react-table (v8.21.3) — MIT License — Copyright (c) Tanner Linsley
+- chart.js (v4.6.1) & react-chartjs-2 (v5.3.1) — MIT License
+- clsx (v2.1.1) — MIT License — Copyright (c) Luke Edwards
+- tailwind-merge (v2.6.1) — MIT License — Copyright (c) Dany Castillo
+- react-resizable-panels (v4.16.0) — MIT License — Copyright (c) Brian Vaughn
+- nprogress (v0.2.0) & next-nprogress-bar (v2.4.7) — MIT License
+- zod (v3.25.76) — MIT License — Copyright (c) Colin McDonnell
+- zustand (v5.0.16) — MIT License — Copyright (c) Paul Henschel
+
+================================================================================
+3. PERKAKAS PENGEMBANGAN & PENGUJIAN (DEV / BUILD DEPENDENCIES)
+================================================================================
+
+- TypeScript (v5.9.3) — Apache License 2.0 — Copyright (c) Microsoft Corporation
+- Jest (v29.7.0) — MIT License — Copyright (c) Meta Platforms, Inc.
+- ESLint (v8.57.1) & eslint-config-next (v14.2.35) — MIT License
+- PostCSS (v8.4.49) & Autoprefixer (v10.4.20) — MIT License
+- Supabase CLI (v1.226.4) — MIT License
+
+================================================================================
+RINGKASAN TEKS LISENSI PERMISIF PIHAK KETIGA
+================================================================================
+
+--- MIT License Summary ---
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+the respective MIT-licensed software and associated documentation files, to deal
+in the software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the software, subject to inclusion of the above copyright notice and permission
+notice in all copies or substantial portions of the software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+
+--- ISC License Summary ---
+Permission to use, copy, modify, and/or distribute the respective ISC-licensed
+software for any purpose with or without fee is hereby granted, provided that
+the above copyright notice and this permission notice appear in all copies.
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
+
+--- Apache License, Version 2.0 Summary ---
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use
+the respective Apache-2.0 files except in compliance with the License. You may
+obtain a copy of the License at:
+    http://www.apache.org/licenses/LICENSE-2.0
+Unless required by applicable law or agreed to in writing, software distributed
+under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+CONDITIONS OF ANY KIND, either express or implied.
