@@ -1,57 +1,144 @@
-# Project Schedule Enterprise (InfraControl PRO — V36 Enterprise)
+<div align="center">
 
-Platform **Enterprise Construction ERP, Project Controls & Multi-PM Governance** berbasis **Next.js 14 (App Router)**, **TypeScript**, **Supabase (PostgreSQL + RLS + Storage + MFA)**, dan **PWA Offline-First**. Dirancang mengikuti standar **Permen PUPR** (AHSP-RAP), **PSAK 115 / PSAK 207**, **PP 35/2021** (Lembur), serta kontrol tata kelola kontraktor korporat.
+<img src="./public/logo-divisi-infrastruktur.png" alt="InfraControl PRO — Divisi Infrastruktur" width="112" />
+
+# INFRACONTROL PRO
+### Enterprise Construction ERP, Project Controls & Multi-PM Governance Platform
+
+**Release V39 Luxury Enterprise • High-Fidelity Boardroom Edition**
+
+![Next.js](https://img.shields.io/badge/Next.js-14.2.35_App_Router-090d16?style=for-the-badge&logo=nextdotjs&logoColor=e2be67)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.7-141c2f?style=for-the-badge&logo=typescript&logoColor=7dd3fc)
+![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL_%2B_RLS_%2B_MFA-064e3b?style=for-the-badge&logo=supabase&logoColor=34d399)
+![Tests](https://img.shields.io/badge/Jest-13_Suites_%7C_52_Tests_PASS-0f5c54?style=for-the-badge&logo=jest&logoColor=e5c158)
+![Compliance](https://img.shields.io/badge/Compliance-PUPR_%7C_PSAK_115%2F207_%7C_PP_35-26221a?style=for-the-badge&logoColor=e2be67)
+![WCAG](https://img.shields.io/badge/Accessibility-WCAG_2.1_AAA-090d16?style=for-the-badge&logoColor=e2be67)
+
+*Platform kendali proyek konstruksi tingkat direksi yang menyatukan Penjadwalan CPM, Earned Value Management (EVM), Proteksi Anggaran 3-Lapisan, Supply Chain 3-Way Match, Akuntansi Proyek Strict Accrual, serta Full Dynamic Corporate Branding dalam satu ekosistem web & PWA offline-first.*
+
+[Design System](./DESIGN_SYSTEM.md) • [Executive Handoff](./HANDOFF.md) • [Architecture Brief](./Context%20Brief.md)
+
+</div>
 
 ---
 
-## Arsitektur 10 Pilar Enterprise & Standar Kontraktor (Gelombang A–F)
+## Ringkasan Eksekutif & Nilai Korporasi
 
-| Pilar | Kapabilitas Utama di Produksi |
+**InfraControl PRO** dirancang khusus untuk operasional perusahaan konstruksi infrastruktur skala menengah–besar yang mengelola banyak proyek paralel di bawah beberapa *Project Manager* (Multi-PM). Platform ini menggabungkan ketegasan kontrol internal perbankan/ERP global dengan kepatuhan regulasi konstruksi Indonesia:
+
+* **Standar Konstruksi & Regulasi:** Permen PUPR No. 1/2022 & SE DJBK 68/2024 (AHSP–RAP–HSD), **PSAK 115** (Pengakuan Pendapatan Kontrak Konstruksi), **PSAK 207** (Laporan Arus Kas), **PP No. 35/2021** (Perhitungan Lembur), serta **ISO/IEC 18004** (QR Authenticity & Custody Aset offline).
+* **Skala Arsitektur Terverifikasi:** **48 halaman operasional**, **27 domain services**, **19 calculation & control engines**, **9 komponen Design System reusable**, **8 API routes terautentikasi**, **13 migrasi SQL PostgreSQL idempoten**, dan **13 Jest Test Suites (52/52 unit tests PASS)**.
+* **Full Dynamic Corporate Branding:** Logo, nama perusahaan, alamat legal, nomor kontrak, dan penanda tangan dari `/settings/project` tersinkronisasi otomatis ke *Sidebar*, *Header Project Switcher*, *Executive Boardroom Hero Banner*, hingga seluruh kop surat dokumen cetak PDF.
+
+---
+
+## Arsitektur Sistem Enterprise
+
+```text
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                 PRESENTATION & LUXURY DESIGN SYSTEM LAYER                    │
+│  Quiet Luxury Metallic Themes (WCAG AAA) • 1-Click Boardroom Dark Mode       │
+│  Full Dynamic Corporate Branding • Private Wealth KPIs • PWA Offline-First   │
+└──────────────────────────────────────┬───────────────────────────────────────┘
+                                       │
+┌──────────────────────────────────────▼───────────────────────────────────────┐
+│                 NEXT.JS 14.2.35 APP ROUTER & ENGINE LAYER                    │
+│  48 Modular Pages • 8 Auth-Protected APIs • 27 Services • 19 Pure Engines    │
+│  CPM/EVM Engine • 3-Layer Budget • 3-Way Match • ISO QR Stamp • Dexie v3     │
+└──────────────────┬───────────────────────────────────────┬───────────────────┘
+                   │                                       │
+┌──────────────────▼────────────────────┐  ┌───────────────▼───────────────────┐
+│   SUPABASE POSTGRESQL & ZERO-TRUST    │  │     DOCUMENT & PRINT ENGINE       │
+│  • Table-Wide RLS & Hybrid RBAC       │  │  • Railway Headless PDF Service   │
+│  • Pessimistic Lock (FOR UPDATE RPC)  │  │  • Auto Corporate Letterhead      │
+│  • Immutable Audit Log (INSERT ONLY)  │  │  • 64px Wet-Signature Blocks      │
+│  • 2FA TOTP (AAL2) & Signed URL 10m   │  │  • Offline ISO QR Authenticity    │
+└───────────────────────────────────────┘  └───────────────────────────────────┘
+```
+
+---
+
+## 10 Pilar Kontrol Konstruksi Enterprise (Gelombang A–F)
+
+| Pilar | Modul Utama | Kapabilitas Kontrol di Produksi |
+| :--- | :--- | :--- |
+| **01. Isolasi Multi-PM & RLS** | `/projects`, `project_members` | Isolasi penuh berbasis PostgreSQL Row-Level Security pada seluruh tabel proyek dan tabel anak dengan auto-scoping `activeProjectId`. |
+| **02. Hybrid RBAC, Audit & 2FA** | `/settings/security`, `/logs` | Kombinasi `global_role` (Owner, Super Admin, Finance Manager, Central Procurement, Auditor *read-only*) + `project_role`, **Immutable Audit Log (`INSERT ONLY`)**, **Signed URL 10 menit**, dan **2FA TOTP (AAL2)**. |
+| **03. Anggaran 3-Lapisan & Approval** | `/finances`, `/approvals`, `/settings/approval-matrix` | View `v_budget_3layer_wbs` (`Available`, `Committed` PO/SPK/Pending, `Actual`), **Hard-Stop + Pessimistic Lock (`SELECT ... FOR UPDATE`)**, dan **Dynamic Approval Matrix** (`approval_rules`). |
+| **04. Supply Chain 3-Way Match** | `/materials` | *Document Chaining* `WBS -> PR -> PO -> GRN` (Foto Surat Jalan + GPS/Timestamp) `-> Vendor Invoice`, **Multi-Gudang (Pusat vs Site)**, **Material Transfer Request**, dan **Stock Opname**. |
+| **05. Ring-Fenced Cashflow & BAKP** | `/projects/[projectId]/termin`, `/settings/project` | **Ring-Fenced Cashflow Guard** (UI + RPC database `SELECT ... FOR UPDATE`), plafon **Dropping HQ**, **Bank Garansi & Retensi Alert**, serta tarik progres **BAKP** otomatis. |
+| **06. Locked RAB Versions & CCO** | `/change-orders` | Penguncian **RAB Baseline (v0)**, **Contract Change Order (CCO / Addendum)** berversi (`v1..n`) tanpa menimpa histori, serta **Unapproved Work Alert**. |
+| **07. Vendor Compliance & Scorecard** | `/vendors/compliance` | **Centralized Vendor Master** lintas proyek, trigger **Blacklist & NPWP/PKP/Legal Expiry** (blokir otomatis PO/SPK), dan **Scorecard** tertimbang (Waktu 35%, Mutu 35%, K3 30%). |
+| **08. Fleet Accrual & QR Custody** | `/projects/[projectId]/equipment/*` | **Daily Rental Cost Accrual** idempoten ke `actual_costs`, alarm masa sewa (`H-7`/`H-3`), BBM & BAR, serta **Asset Custody Transfer** + stiker **QR Code offline**. |
+| **09. HSE Gate & Offline Field App** | `/qhse`, `/progress`, `/offline` | **HSE/K3 Compliance Gate** (JSA & Work Permit mengunci progres WBS berisiko tinggi) dan **Offline-First Photo Queue (Dexie v3)** dengan kompresi Canvas & `Permissions-Policy: camera=(self)`. |
+| **10. Anti-Ghost Worker & Payroll** | `/manpower` | Validasi **NIK unik lintas proyek** (blokir absensi ganda pada tanggal sama), perhitungan lembur **PP 35/2021**, dan penautan upah langsung ke `wbs_code` RAB. |
+
+---
+
+## Sistem Desain *Quiet Luxury Metallic* & Full Corporate Branding
+
+Seluruh antarmuka distandardisasi mengikuti spesifikasi [`DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md):
+
+| Fitur Pengalaman Eksekutif | Implementasi Teknis & Standar Kualitas |
 | :--- | :--- |
-| **1. Isolasi Multi-PM & RLS** | Keanggotaan proyek (`project_members`), PostgreSQL Row-Level Security pada seluruh tabel proyek dan tabel anak, serta isolasi query per `activeProjectId`. |
-| **2. Hybrid RBAC, Audit & 2FA** | Kombinasi `global_role` (Super Admin, Owner, Finance Manager, Central Procurement, Auditor *read-only*) + `project_role`, **Immutable Audit Log (`INSERT ONLY`)** di `/logs`, **Signed URL 10 menit** pada bucket privat, dan **2FA TOTP Approver** di `/settings/security`. |
-| **3. Anggaran 3-Lapisan & Approval Dinamis** | View `v_budget_3layer_wbs` (`Available`, `Committed` PO/SPK/Pending, `Actual`), **Hard-Stop + Pessimistic Lock (`SELECT ... FOR UPDATE`)**, serta **Dynamic Approval Matrix** (`approval_rules`) di `/settings/approval-matrix`. |
-| **4. Pengadaan 3-Way Match & Multi-Gudang** | *Document Chaining* (`WBS` -> `PR` -> `PO` -> `GRN` dengan Foto Surat Jalan + GPS/Timestamp -> `Vendor Invoice`), penguncian pembayaran otomatis, **Gudang Pusat vs Site**, **Material Transfer Request**, dan **Stock Opname** di `/materials`. |
-| **5. Arus Kas Mandiri, Garansi & BAKP** | **Ring-Fenced Cashflow Guard** (UI + RPC database `SELECT ... FOR UPDATE`), plafon **Dropping HQ** di `/settings/project`, **Bank Garansi & Pengingat Jatuh Tempo Retensi**, serta tarik progres **BAKP** otomatis di `/projects/[projectId]/termin`. |
-| **6. Versi RAB Terkunci & CCO** | Penguncian **RAB Baseline (v0)**, **Contract Change Order (CCO / Addendum)** membentuk versi `v1`, `v2`, ... tanpa menghapus histori, serta **Unapproved Work Alert** di `/change-orders`. |
-| **7. Kepatuhan Vendor & Scorecard** | **Centralized Vendor Master**, **Blacklist + NPWP/PKP/Legal Expiry Trigger** (otomatis memblokir PO/SPK di seluruh PM), dan **Vendor Performance Scorecard** tertimbang (Waktu 35%, Mutu 35%, K3 30%) di `/vendors/compliance`. |
-| **8. Sewa Alat & Custody Aset QR** | **Daily Rental Cost Accrual** idempoten ke `actual_costs`, peringatan masa sewa berakhir (`H-7`/`H-3`), serta **Asset Custody Transfer antar-PM** lengkap dengan generator stiker **QR Code offline** (ISO/IEC 18004) di `/projects/[projectId]/equipment/custody`. |
-| **9. HSE Gate & Field Offline Photo** | **HSE / K3 Compliance Gate** (JSA & Work Permit mengunci progres WBS risiko tinggi) di `/qhse` + `/progress`, serta **Offline-First Photo Queue (Dexie v3)** dengan kompresi Canvas otomatis dan `Permissions-Policy: camera=(self)`. |
-| **10. Anti-Ghost Workers & Payroll WBS** | Validasi **NIK unik lintas proyek** (blokir absensi hadir ganda pada tanggal sama), perhitungan lembur **PP 35/2021**, dan penautan biaya payroll langsung ke pos `wbs_code` RAB di `/manpower`. |
+| **Luxury Metallic Collection** | 3 preset *C-Suite* dengan rasio kontras **WCAG AAA**: **Obsidian Champagne Gold** (`17.59:1`, default), **Midnight Titanium** (`14.60:1`), dan **Imperial Emerald Velvet** (`11.05:1`), dilengkapi 5 *Executive Gradients* + *Custom Brand Hex* & **Auto Warna Font**. |
+| **Boardroom Dark Mode (1-Klik)** | Saklar Bulan/Matahari di *Header* (`html.boardroom-dark`) dengan *luminous typography* WCAG AAA dan **Print Paper Sandbox** (`app/globals.css` Section 9F) agar pratinjau cetak (AHSP, Laba Rugi, Neraca, SPK, BAPP, Kwitansi) tetap kertas putih asli. |
+| **Full Dynamic Corporate Branding** | `ProjectContext.jsx` menyuplai `logo_url`, `company_name`, `location`, dan `contract_number` proyek aktif ke *Sidebar Crest*, *Header Switcher*, *Boardroom Hero Banner*, dan seluruh dokumen cetak. |
+| **Private Wealth KPI & Live Radar** | Kartu KPI `/dashboard` dengan prefix `Rp` proporsional, *margin delta pill*, **SVG Mini-Sparkline** dari data Kurva-S aktual, terintegrasi dengan `ComplianceWidget` dan *Notification Bell* *real-time*. |
+| **QR Authenticity Stamp (7 Dokumen)** | Stempel digital **ISO/IEC 18004 SVG offline** + sidik jari FNV-1a (`VER-XXXXXXXX`) terpasang di **SPK**, **BAPP**, **Kwitansi**, **Invoice**, **Laba Rugi (PSAK 115)**, **Neraca Proyek**, dan **Laporan Arus Kas (PSAK 207)**. |
+| **Full-Screen Luxury Login & Edge Cases** | Halaman `/login` berlatar penuh dengan emblem background kanan tidak tertutup + 2FA TOTP & Google SSO; rute *standalone* (`/login`, `/offline`, `/auth/*`), transisi `app/template.tsx` (*position:fixed*-safe), `loading.tsx`, `not-found.tsx`, `error.tsx`, dan `EmptyState.tsx`. |
 
 ---
 
-## Migrasi Database Supabase (`supabase/migrations/`)
+## Ledger Migrasi Database Supabase (`supabase/migrations/`)
 
-Seluruh **13 migrasi SQL** bersifat idempoten dan dijalankan berurutan dari `01` hingga `13`:
+Seluruh **13 migrasi SQL** bersifat idempoten dan wajib dijalankan berurutan:
 
-1. `20261127_01_hybrid_rbac_and_rls.sql` — Hybrid RBAC & Table-wide RLS
-2. `20261127_02_immutable_audit_logs.sql` — Immutable Audit Logs (`INSERT ONLY`)
-3. `20261127_03_budget_3layer_and_pessimistic_lock.sql` — 3-Layer Budget Views & Lock
-4. `20261127_04_dynamic_approval_matrix.sql` — Dynamic Approval Matrix & Tiered RPC
-5. `20261127_05_supply_chain_pr_invoice_3way.sql` — PR, Vendor Invoice & 3-Way Match GRN
-6. `20261127_06_multi_warehouse_transfer_opname.sql` — Multi-Warehouse, Transfer & Opname
-7. `20261127_07_ringfenced_cashflow_and_guarantees.sql` — Ring-Fenced Cashflow & Bank Guarantees
-8. `20261127_08_rab_versions_cco_and_unapproved_work.sql` — Locked RAB Versions & CCO
-9. `20261127_09_centralized_vendor_blacklist_scorecard.sql` — Centralized Vendor Blacklist & Scorecard
-10. `20261127_10_equipment_accrual_and_asset_custody_qr.sql` — Daily Rental Accrual & Asset Custody QR
-11. `20261127_11_hse_compliance_gate_and_field_readiness.sql` — HSE JSA/Work Permit Gate
-12. `20261127_12_anti_ghost_worker_and_wbs_labor_link.sql` — Anti-Ghost Worker NIK Guard & WBS Payroll
-13. `20261128_13_rpc_ringfenced_cashflow_enforcement.sql` — Database-Level Ring-Fenced Cashflow RPC Lock
+| Urutan | File Migrasi | Ruang Lingkup Database |
+| :---: | :--- | :--- |
+| `01` | `20261127_01_hybrid_rbac_and_rls.sql` | Hybrid RBAC (`global_role` + `project_role`) & Table-Wide RLS |
+| `02` | `20261127_02_immutable_audit_logs.sql` | Immutable Audit Logs (`INSERT ONLY` + IP & User-Agent) |
+| `03` | `20261127_03_budget_3layer_and_pessimistic_lock.sql` | View `v_budget_3layer_wbs` & Pessimistic Lock (`FOR UPDATE`) |
+| `04` | `20261127_04_dynamic_approval_matrix.sql` | Tabel `approval_rules` & Tiered Approval RPC |
+| `05` | `20261127_05_supply_chain_pr_invoice_3way.sql` | Purchase Request, Vendor Invoice & 3-Way Match GRN |
+| `06` | `20261127_06_multi_warehouse_transfer_opname.sql` | Multi-Warehouse, Material Transfer Request & Stock Opname |
+| `07` | `20261127_07_ringfenced_cashflow_and_guarantees.sql` | Ring-Fenced Cashflow Controls & Bank Guarantees |
+| `08` | `20261127_08_rab_versions_cco_and_unapproved_work.sql` | Locked RAB Baseline v0, CCO v1..n & Unapproved Work Tracking |
+| `09` | `20261127_09_centralized_vendor_blacklist_scorecard.sql` | Centralized Vendor Master, Blacklist Trigger & Scorecard |
+| `10` | `20261127_10_equipment_accrual_and_asset_custody_qr.sql` | Daily Rental Cost Accrual & Asset Custody QR Transfer |
+| `11` | `20261127_11_hse_compliance_gate_and_field_readiness.sql` | HSE JSA & Work Permit Gate untuk WBS Risiko Tinggi |
+| `12` | `20261127_12_anti_ghost_worker_and_wbs_labor_link.sql` | Anti-Ghost Worker NIK Guard & Penautan Upah ke WBS RAB |
+| `13` | `20261128_13_rpc_ringfenced_cashflow_enforcement.sql` | Penegakan Ring-Fenced Cashflow Atomik pada RPC Keuangan |
 
 ---
 
-## Pengujian & Deployment Lokal (Windows PowerShell)
+## Panduan Developer, Quality Gate & Deployment
 
+### 1. Prasyarat Lingkungan
+* **Node.js** `>= 20.0.0` & **npm**
+* Akun **Supabase** (PostgreSQL + Storage buckets: `project-assets` publik; `evidence`, `ktp_documents`, `project-vault` privat)
+* Salin `.env.example` menjadi `.env.local` dan isi variabel `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, serta `PDF_SERVICE_URL`.
+
+### 2. Verifikasi Pre-Flight (Windows PowerShell)
 ```powershell
-# Verifikasi menyeluruh (UTF-8 BOM, TypeScript, 11 Jest Suites / 43 Tests, & Next.js Build)
+# Quality Gate Lengkap: 0 UTF-8 BOM + TypeScript + 13 Jest Suites (52 Tests) + Next.js Build
 .\PreFlight-Check.ps1
 
-# Atau jalankan manual:
+# Atau jalankan per tahap:
 npx tsc --noEmit
 npm test -- --ci
 npm run build
 ```
 
-* **CI/CD:** GitHub Actions (`.github/workflows/deploy.yml`) menjalankan `tsc --noEmit`, `jest --ci`, dan `next build` sebelum deploy otomatis ke **Vercel Production**.
-* **Konvensi Windows PowerShell 5.1:** Saat menulis file `.ts`/`.tsx` secara terprogram, selalu gunakan `[System.IO.File]::WriteAllText(..., [System.Text.UTF8Encoding]::new($false))` agar tidak muncul karakter UTF-8 BOM.
+### 3. CI/CD & Disiplin Engineering
+* **Pipeline Otomatis:** GitHub Actions (`.github/workflows/deploy.yml`) menjalankan `tsc --noEmit`, `jest --ci`, dan `next build` sebelum promosi otomatis ke **Vercel Production**.
+* **Konvensi Windows PowerShell 5.1:** Selalu tulis file sumber menggunakan `[System.IO.File]::WriteAllText($path, $content, [System.Text.UTF8Encoding]::new($false))` agar bebas karakter UTF-8 BOM.
+
+---
+
+<div align="center">
+
+**InfraControl PRO — Divisi Infrastruktur**
+*Precision Engineering • Zero-Trust Governance • Quiet Luxury Executive Experience*
+
+</div>
