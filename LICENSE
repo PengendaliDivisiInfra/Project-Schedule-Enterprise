@@ -1,0 +1,82 @@
+PROPRIETARY SOFTWARE LICENSE — ALL RIGHTS RESERVED
+LISENSI PERANGKAT LUNAK TERTUTUP — HAK CIPTA DILINDUNGI UNDANG-UNDANG
+
+Copyright (c) 2026 PT. Bangun Konstruksi Persada — Divisi Infrastruktur.
+All Rights Reserved. / Hak Cipta Dilindungi Undang-Undang.
+
+Produk / Software : InfraControl PRO (Project Schedule Enterprise)
+Pemegang Hak Cipta: PT. Bangun Konstruksi Persada — Divisi Infrastruktur
+Yurisdiksi        : Republik Indonesia (UU No. 28 Tahun 2014 tentang Hak Cipta)
+                    dan Konvensi Hak Cipta Internasional (Berne Convention)
+
+================================================================================
+KETENTUAN LISENSI (BAHASA INDONESIA)
+================================================================================
+
+1. KEPEMILIKAN HAK CIPTA
+   Seluruh kode sumber (source code), arsitektur sistem, skema dan migrasi
+   database SQL, fungsi RPC/trigger PostgreSQL, mesin kalkulasi (CPM, EVM,
+   AHSP-RAP, Akuntansi PSAK 115/207, 3-Layer Budget, Supply Chain 3-Way Match,
+   QR Authenticity), desain antarmuka pengguna (UI/UX & Design System),
+   template dokumen cetak, aset grafis, serta dokumentasi teknis dalam
+   repositori ini merupakan kekayaan intelektual eksklusif milik
+   PT. Bangun Konstruksi Persada — Divisi Infrastruktur ("Pemegang Hak Cipta").
+
+2. LARANGAN PENGGUNAAN TANPA IZIN
+   Tanpa persetujuan tertulis terlebih dahulu dari Pemegang Hak Cipta, setiap
+   pihak dilarang keras untuk:
+   a. Menyalin, menggandakan, memodifikasi, atau membuat karya turunan dari
+      sebagian maupun seluruh perangkat lunak ini;
+   b. Mendistribusikan, mempublikasikan, menyewakan, menjual, mensublisensikan,
+      atau memindahkan akses perangkat lunak ini kepada pihak ketiga;
+   c. Melakukan rekayasa balik (reverse engineering), dekompilasi, atau
+      ekstraksi logika bisnis/skema database untuk kepentingan pihak lain;
+   d. Menghapus, mengubah, atau menyembunyikan pemberitahuan hak cipta,
+      identitas merek, atau stempel verifikasi digital pada perangkat lunak
+      maupun dokumen cetak yang dihasilkannya.
+
+3. AKSES TERBATAS & KERAHASIAAN
+   Akses terhadap kode sumber dan lingkungan operasional terbatas hanya bagi
+   personel, kontraktor, atau mitra yang secara resmi diberi otorisasi oleh
+   PT. Bangun Konstruksi Persada — Divisi Infrastruktur untuk tujuan
+   operasional internal proyek dan pemeliharaan sistem.
+
+4. KOMPONEN PIHAK KETIGA (OPEN-SOURCE)
+   Perangkat lunak ini memanfaatkan beberapa pustaka open-source pihak ketiga
+   berlisensi permisif (MIT, ISC, Apache-2.0) yang tetap tunduk pada syarat
+   lisensi masing-masing pemiliknya. Daftar lengkap atribusi tercantum pada
+   berkas NOTICE di direktori utama repositori ini.
+
+================================================================================
+TERMS OF LICENSE (ENGLISH)
+================================================================================
+
+1. OWNERSHIP
+   This software, including all source code, SQL database schemas, migrations,
+   RPC functions, calculation engines, user interface designs, print templates,
+   branding assets, and technical documentation ("the Software"), is the
+   exclusive proprietary property of PT. Bangun Konstruksi Persada — Divisi
+   Infrastruktur ("Copyright Holder") and is protected under Indonesian
+   Copyright Law (Law No. 28 of 2014) and applicable international copyright
+   treaties.
+
+2. RESTRICTIONS
+   No permission is granted to any person or entity to copy, reproduce, modify,
+   merge, publish, distribute, sublicense, sell, reverse-engineer, or create
+   derivative works from any part of the Software without explicit prior
+   written authorization from the Copyright Holder.
+
+3. DISCLAIMER OF WARRANTY
+   THE SOFTWARE IS PROVIDED "AS IS", FOR AUTHORIZED INTERNAL AND ENTERPRISE
+   OPERATIONS ONLY, WITHOUT WARRANTY OF ANY KIND TO UNAUTHORIZED PARTIES.
+   IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES,
+   OR OTHER LIABILITY ARISING FROM UNAUTHORIZED USE OF THE SOFTWARE.
+
+4. THIRD-PARTY COMPONENTS
+   Permissive open-source software components included in or utilized by this
+   Software remain governed by their respective licenses as documented in the
+   accompanying NOTICE file.
+
+--------------------------------------------------------------------------------
+Kontak Resmi / Official Legal & Licensing Contact:
+PT. Bangun Konstruksi Persada — Divisi Infrastruktur
