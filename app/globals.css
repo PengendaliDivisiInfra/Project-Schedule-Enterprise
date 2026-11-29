@@ -469,9 +469,11 @@ textarea:focus-visible {
   height: 1px;
   background: linear-gradient(90deg, transparent 0%, var(--brand-metallic-border) 50%, transparent 100%);
 }
+
 /* =========================================
-   9. BOARDROOM DARK MODE (C-SUITE PRESENTATION)
-   Toggleable via Header — Strictly Screen Only (Print Always Crisp White)
+   9. BOARDROOM DARK MODE (WCAG AAA HIGH-CONTRAST)
+   Toggleable via Header — Strictly Screen Only
+   Includes Print Paper Sandbox for AHSP, P&L, SPK, BAPP, Kwitansi, etc.
    ========================================= */
 @media screen {
   html.boardroom-dark body {
@@ -487,8 +489,8 @@ textarea:focus-visible {
   }
 
   html.boardroom-dark header {
-    background-color: rgba(9, 13, 22, 0.92) !important;
-    border-bottom-color: rgba(148, 163, 184, 0.14) !important;
+    background-color: rgba(9, 13, 22, 0.94) !important;
+    border-bottom-color: rgba(148, 163, 184, 0.16) !important;
     color: #f1f5f9 !important;
   }
 
@@ -497,7 +499,7 @@ textarea:focus-visible {
   html.boardroom-dark .executive-tabs-shell,
   html.boardroom-dark .executive-modal-panel {
     background: linear-gradient(180deg, #0f172a 0%, #0b1220 100%) !important;
-    border-color: rgba(148, 163, 184, 0.16) !important;
+    border-color: rgba(148, 163, 184, 0.18) !important;
     color: #e2e8f0 !important;
     box-shadow: 0 12px 32px -14px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.03) inset !important;
   }
@@ -507,82 +509,160 @@ textarea:focus-visible {
     border-color: var(--brand-metallic-border) !important;
   }
 
-  /* Elevate standard content cards & tables while protecting explicit print sheets */
-  html.boardroom-dark main .bg-white:not(.print-container):not(#print-area):not([id*="print-area"]),
-  html.boardroom-dark header .bg-white,
-  html.boardroom-dark [role="dialog"].bg-white,
-  html.boardroom-dark [role="dialog"] .bg-white {
+  /* 9A. SURFACES: Neutral White & Slate/Gray Layers */
+  html.boardroom-dark :where(main, header, [role="dialog"], body) :is(.bg-white, .bg-white\/95, .bg-white\/90, .bg-white\/50) {
     background-color: #0f172a !important;
-    color: #e2e8f0 !important;
+    color: #f1f5f9 !important;
   }
 
-  html.boardroom-dark main .bg-slate-50:not(.print-container):not(#print-area),
-  html.boardroom-dark main .bg-slate-50\/50:not(.print-container),
-  html.boardroom-dark main .bg-slate-50\/70:not(.print-container),
-  html.boardroom-dark main .bg-slate-50\/80:not(.print-container),
-  html.boardroom-dark main .bg-slate-50\/90:not(.print-container),
-  html.boardroom-dark header .bg-slate-50\/90,
-  html.boardroom-dark header .bg-slate-100\/70,
-  html.boardroom-dark main .bg-slate-100:not(.print-container) {
-    background-color: #162033 !important;
+  html.boardroom-dark :where(main, header, [role="dialog"], body) :is(.bg-slate-50, .bg-gray-50, [class*="bg-slate-50/"], [class*="bg-gray-50/"]) {
+    background-color: #131d31 !important;
   }
 
-  html.boardroom-dark main .border-slate-100,
-  html.boardroom-dark main .border-slate-200,
-  html.boardroom-dark main .border-slate-200\/80,
-  html.boardroom-dark main .border-slate-200\/90,
-  html.boardroom-dark main .border-slate-300,
-  html.boardroom-dark header .border-slate-100,
-  html.boardroom-dark header .border-slate-200,
-  html.boardroom-dark header .border-slate-200\/85,
-  html.boardroom-dark header .border-slate-200\/90,
-  html.boardroom-dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+  html.boardroom-dark :where(main, header, [role="dialog"], body) :is(.bg-slate-100, .bg-gray-100, [class*="bg-slate-100/"]) {
+    background-color: #1a263d !important;
+  }
+
+  html.boardroom-dark :where(main, header, [role="dialog"], body) :is(.bg-slate-200, .bg-gray-200, [class*="bg-slate-200/"]) {
+    background-color: #25344f !important;
+  }
+
+  /* Keep explicit white action buttons inside dark Hero Banners crisp & legible */
+  html.boardroom-dark .executive-hero .bg-white {
+    background-color: #f8fafc !important;
+    color: #0f172a !important;
+  }
+  html.boardroom-dark .executive-hero .bg-white:hover {
+    background-color: #e2e8f0 !important;
+  }
+
+  /* 9B. PASTEL TINT SURFACES -> Deep Translucent Dark Tints */
+  html.boardroom-dark :is(.bg-blue-50, .bg-blue-100, .bg-blue-200, .bg-sky-50, [class*="bg-blue-50/"], [class*="bg-sky-50/"]) {
+    background-color: rgba(56, 189, 248, 0.14) !important;
+  }
+  html.boardroom-dark :is(.bg-indigo-50, .bg-indigo-100, .bg-indigo-200, [class*="bg-indigo-50/"]) {
+    background-color: rgba(129, 140, 248, 0.15) !important;
+  }
+  html.boardroom-dark :is(.bg-emerald-50, .bg-emerald-100, .bg-emerald-200, .bg-green-50, .bg-green-100, .bg-green-200, [class*="bg-emerald-50/"]) {
+    background-color: rgba(52, 211, 153, 0.14) !important;
+  }
+  html.boardroom-dark :is(.bg-teal-50, .bg-teal-100, .bg-cyan-50, [class*="bg-teal-50/"], [class*="bg-cyan-50/"]) {
+    background-color: rgba(45, 212, 191, 0.14) !important;
+  }
+  html.boardroom-dark :is(.bg-yellow-50, .bg-yellow-100, .bg-amber-50, .bg-amber-100, .bg-amber-200, [class*="bg-yellow-50/"], [class*="bg-amber-50/"]) {
+    background-color: rgba(251, 191, 36, 0.15) !important;
+  }
+  html.boardroom-dark :is(.bg-orange-50, .bg-orange-100, [class*="bg-orange-50/"]) {
+    background-color: rgba(251, 146, 60, 0.15) !important;
+  }
+  html.boardroom-dark :is(.bg-red-50, .bg-red-100, .bg-red-200, .bg-rose-50, .bg-rose-100, .bg-rose-200, [class*="bg-red-50/"], [class*="bg-rose-50/"], [class*="bg-rose-100/"]) {
+    background-color: rgba(251, 113, 133, 0.15) !important;
+  }
+  html.boardroom-dark :is(.bg-purple-50, .bg-purple-100, [class*="bg-purple-50/"]) {
+    background-color: rgba(192, 132, 252, 0.15) !important;
+  }
+
+  /* 9C. BORDERS & DIVIDERS */
+  html.boardroom-dark :is(
+    .border-slate-100, .border-slate-200, .border-slate-300,
+    .border-gray-100, .border-gray-200, .border-gray-300,
+    [class*="border-slate-200/"], [class*="border-slate-300/"]
+  ) {
+    border-color: rgba(148, 163, 184, 0.20) !important;
+  }
+  html.boardroom-dark :is(.border-blue-100, .border-blue-200, .border-blue-300, [class*="border-blue-200/"]) {
+    border-color: rgba(56, 189, 248, 0.30) !important;
+  }
+  html.boardroom-dark :is(.border-indigo-100, .border-indigo-200, .border-indigo-300, [class*="border-indigo-200/"]) {
+    border-color: rgba(129, 140, 248, 0.32) !important;
+  }
+  html.boardroom-dark :is(.border-emerald-100, .border-emerald-200, .border-emerald-300, .border-green-200, .border-teal-100, .border-teal-200, .border-teal-300, .border-cyan-100, .border-cyan-200, [class*="border-emerald-200/"]) {
+    border-color: rgba(52, 211, 153, 0.30) !important;
+  }
+  html.boardroom-dark :is(.border-amber-100, .border-amber-200, .border-amber-300, .border-yellow-200, .border-yellow-300, .border-orange-200, .border-orange-300, [class*="border-amber-200/"], [class*="border-orange-200/"]) {
+    border-color: rgba(251, 191, 36, 0.32) !important;
+  }
+  html.boardroom-dark :is(.border-red-100, .border-red-200, .border-red-300, .border-rose-100, .border-rose-200, .border-rose-300, [class*="border-rose-200/"]) {
+    border-color: rgba(251, 113, 133, 0.32) !important;
+  }
+  html.boardroom-dark :is(.border-purple-200) {
+    border-color: rgba(192, 132, 252, 0.32) !important;
+  }
+  html.boardroom-dark :is(.divide-slate-100, .divide-slate-200) > :not([hidden]) ~ :not([hidden]) {
     border-color: rgba(148, 163, 184, 0.16) !important;
   }
 
-  html.boardroom-dark main .text-slate-900:not(.print-container *):not(#print-area *),
-  html.boardroom-dark main .text-slate-800:not(.print-container *):not(#print-area *),
-  html.boardroom-dark header .text-slate-900,
-  html.boardroom-dark header .text-slate-800,
-  html.boardroom-dark [role="dialog"] .text-slate-900,
-  html.boardroom-dark [role="dialog"] .text-slate-800 {
+  /* 9D. HIGH-CONTRAST LUMINOUS TYPOGRAPHY (WCAG AAA >= 7:1 on #0f172a) */
+  html.boardroom-dark :is(.text-slate-950, .text-slate-900, .text-slate-800, .text-gray-900, .text-gray-800) {
     color: #f8fafc !important;
   }
-
-  html.boardroom-dark main .text-slate-700:not(.print-container *):not(#print-area *),
-  html.boardroom-dark header .text-slate-700,
-  html.boardroom-dark [role="dialog"] .text-slate-700 {
+  html.boardroom-dark :is(.text-slate-700, .text-gray-700) {
+    color: #e2e8f0 !important;
+  }
+  html.boardroom-dark :is(.text-slate-600, .text-gray-600) {
     color: #cbd5e1 !important;
   }
-
-  html.boardroom-dark main .text-slate-600:not(.print-container *):not(#print-area *),
-  html.boardroom-dark main .text-slate-500:not(.print-container *):not(#print-area *),
-  html.boardroom-dark header .text-slate-600,
-  html.boardroom-dark header .text-slate-500,
-  html.boardroom-dark [role="dialog"] .text-slate-600,
-  html.boardroom-dark [role="dialog"] .text-slate-500 {
+  html.boardroom-dark :is(.text-slate-500, .text-gray-500) {
     color: #94a3b8 !important;
   }
 
+  html.boardroom-dark :is(.text-indigo-600, .text-indigo-700, .text-indigo-800, .text-indigo-900, .text-indigo-950) {
+    color: #a5b4fc !important;
+  }
+  html.boardroom-dark :is(.text-blue-600, .text-blue-700, .text-blue-800, .text-blue-900, .text-sky-600, .text-sky-700) {
+    color: #7dd3fc !important;
+  }
+  html.boardroom-dark :is(.text-emerald-600, .text-emerald-700, .text-emerald-800, .text-emerald-900, .text-green-600, .text-green-700) {
+    color: #34d399 !important;
+  }
+  html.boardroom-dark :is(.text-teal-600, .text-teal-700, .text-teal-800, .text-cyan-600, .text-cyan-700, .text-cyan-800) {
+    color: #5eead4 !important;
+  }
+  html.boardroom-dark :is(.text-orange-600, .text-orange-700, .text-orange-900) {
+    color: #fdba74 !important;
+  }
+  html.boardroom-dark :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900, .text-yellow-600, .text-yellow-700, .text-yellow-800) {
+    color: #fcd34d !important;
+  }
+  html.boardroom-dark :is(.text-red-600, .text-red-700, .text-red-800, .text-rose-600, .text-rose-700, .text-rose-800, .text-rose-900) {
+    color: #fda4af !important;
+  }
+  html.boardroom-dark :is(.text-purple-600, .text-purple-700, .text-purple-800, .text-purple-900) {
+    color: #d8b4fe !important;
+  }
+
+  /* 9E. INTERACTIVE CONTROLS, TABS, INPUTS, CHARTS & SHIMMER */
   html.boardroom-dark .executive-tab-item:not(.executive-tab-active) {
-    color: #94a3b8 !important;
+    color: #cbd5e1 !important;
   }
   html.boardroom-dark .executive-tab-item:not(.executive-tab-active):hover {
-    color: #f8fafc !important;
-    background-color: rgba(255, 255, 255, 0.06) !important;
+    color: #ffffff !important;
+    background-color: rgba(255, 255, 255, 0.08) !important;
   }
 
   html.boardroom-dark input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
   html.boardroom-dark select,
   html.boardroom-dark textarea {
     background-color: #0b1220 !important;
-    color: #f1f5f9 !important;
-    border-color: rgba(148, 163, 184, 0.24) !important;
+    color: #f8fafc !important;
+    border-color: rgba(148, 163, 184, 0.28) !important;
+  }
+  html.boardroom-dark input::placeholder,
+  html.boardroom-dark textarea::placeholder {
+    color: #64748b !important;
   }
 
-  html.boardroom-dark .hover\:bg-slate-50:hover,
-  html.boardroom-dark .hover\:bg-slate-100:hover {
-    background-color: rgba(255, 255, 255, 0.06) !important;
+  html.boardroom-dark :is(.hover\:bg-slate-50, .hover\:bg-slate-100, .hover\:bg-slate-200, .hover\:bg-indigo-50):hover {
+    background-color: rgba(255, 255, 255, 0.07) !important;
+  }
+
+  html.boardroom-dark .recharts-cartesian-axis-tick-value,
+  html.boardroom-dark .recharts-legend-item-text {
+    fill: #cbd5e1 !important;
+    color: #cbd5e1 !important;
+  }
+  html.boardroom-dark .recharts-cartesian-grid line {
+    stroke: rgba(148, 163, 184, 0.14) !important;
   }
 
   html.boardroom-dark .enterprise-shimmer {
@@ -597,11 +677,65 @@ textarea:focus-visible {
     background-size: 200% 100%;
   }
 
-  /* Keep explicit paper previews readable as paper even in dark mode */
-  html.boardroom-dark .print-container,
-  html.boardroom-dark #print-area,
-  html.boardroom-dark [id*="print-area"] {
+  /* 9F. PRINT PAPER SANDBOX (AHSP, P&L, Neraca, SPK, BAPP, Kwitansi tetap kertas putih asli) */
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) {
     background-color: #ffffff !important;
     color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(.bg-white, .bg-white\/95) {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(.bg-slate-50, .bg-gray-50, [class*="bg-slate-50/"]) {
+    background-color: #f8fafc !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(.bg-slate-100, .bg-gray-100, [class*="bg-slate-100/"]) {
+    background-color: #f1f5f9 !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(.bg-slate-200, .bg-gray-200) {
+    background-color: #e2e8f0 !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(.bg-indigo-50, .bg-blue-50) {
+    background-color: #eef2ff !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(.bg-emerald-50, .bg-green-50) {
+    background-color: #ecfdf5 !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(.text-slate-950, .text-slate-900, .text-slate-800, .text-gray-900, .text-gray-800) {
+    color: #0f172a !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(.text-slate-700, .text-gray-700) {
+    color: #334155 !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(.text-slate-600, .text-slate-500, .text-gray-600) {
+    color: #475569 !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(.text-indigo-600, .text-indigo-700, .text-indigo-800) {
+    color: #4338ca !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(.text-blue-600, .text-blue-700, .text-blue-800) {
+    color: #1d4ed8 !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(.text-emerald-600, .text-emerald-700, .text-emerald-800, .text-green-700) {
+    color: #047857 !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(.text-red-600, .text-red-700, .text-rose-600, .text-rose-700) {
+    color: #b91c1c !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(input, select, textarea) {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #94a3b8 !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) input.bg-transparent {
+    background-color: transparent !important;
+    border-color: transparent !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(.border-slate-800, .border-black) {
+    border-color: #1e293b !important;
+  }
+  html.boardroom-dark main :is(.print-container, .a4-paper, #print-area, [id*="print-area"]) :is(.border-slate-200, .border-slate-300, .border-gray-300) {
+    border-color: #cbd5e1 !important;
   }
 }
