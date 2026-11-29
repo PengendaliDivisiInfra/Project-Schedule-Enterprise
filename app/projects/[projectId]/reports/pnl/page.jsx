@@ -530,7 +530,7 @@ export default function ProfitLossPage() {
               docNumber={`PNL-${String(projectId || '').slice(0, 8).toUpperCase()}`}
               companyName={branding.companyName}
               projectName={branding.projectName}
-              amountLabel={String(Math.round(netProfit || 0))}
+              amountLabel={String(Math.round(metrics?.netProfit || 0))}
             />
 
             <div style={{ textAlign: 'center', fontSize: '8pt', color: '#94a3b8', marginTop: 'auto', paddingTop: '12px' }}>
