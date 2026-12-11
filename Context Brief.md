@@ -1,77 +1,76 @@
-# ENTERPRISE SYSTEM CONTEXT, BRANDING & ARCHITECTURE BRIEF
-## InfraControl PRO — Project Schedule Enterprise (V39 Luxury Enterprise)
+# Context Brief — InfraControl PRO (Project Schedule Enterprise)
 
-| Metadata Brief | Spesifikasi |
-| :--- | :--- |
-| **Subjek** | System Architecture, Corporate Branding Standards & Engineering Invariants |
-| **Versi Baseline** | **V39 Luxury Enterprise** (Sinkron penuh s.d. PR #39 / Commit `29c6a35`) |
-| **Pembaruan Terakhir** | 29 November 2026 |
-| **Core Stack** | Next.js 14.2.35 (App Router) • React 18.3 • TypeScript 5.7 • Tailwind CSS 3.4 • Zustand • Recharts • TanStack Table |
-| **Backend & Storage** | Supabase (PostgreSQL + RLS + RPC `FOR UPDATE` + TOTP MFA + Private Storage) • Railway PDF Service |
-| **Offline & QA** | `@ducanh2912/next-pwa` • Dexie v3 (IndexedDB) • Jest 29 (13 Suites / 52 Tests) • GitHub Actions -> Vercel Production |
+**Versi Dokumen:** V40 Enterprise Hardened  
+**Tanggal Efektif:** 11 Desember 2026  
+**Baseline Commit:** `dfd16c7` (Branch `main` — Production Ready)  
+**Repositori:** `PengendaliDivisiInfra/Project-Schedule-Enterprise`  
+**Kode Dossier Terkait:** `README.md` | `HANDOFF.md` (`ICPRO-HO-V40-2026`)
 
 ---
 
-## 1. Identitas Merek & Prinsip Desain (*Full Corporate Branding*)
+## 1. Ringkasan Eksekutif & Tujuan Sistem
 
-**InfraControl PRO (Divisi Infrastruktur)** diposisikan sebagai **Executive Construction ERP kelas direksi** dengan bahasa visual ***Quiet Luxury Metallic***:
+**InfraControl PRO** adalah platform *Enterprise Construction ERP & Project Control* berbasis web/PWA yang dirancang untuk mengelola proyek konstruksi infrastruktur secara terintegrasi dari hulu ke hilir (*end-to-end*). Sistem ini menyatukan penjadwalan rekayasa (**WBS, CPM, EVM, S-Curve**), pengendalian biaya berbasis **AHSP PUPR**, rantai pasok (**PR → PO → GRN → 3-Way Match Invoice → Multi-Gudang**), manajemen alat berat & BBM, ketenagakerjaan & penggajian (**Manpower & Payroll**), subkontraktor (**SPK → BPUTK → BAOP → BAPP → Kasbon → Kwitansi → Payment Center**), termin klien, hingga pelaporan keuangan akrual (**Laba Rugi PSAK 115, Neraca Proyek, & Arus Kas PSAK 207**).
 
-1. **Dynamic White-Labeling by Default:** Aplikasi tidak boleh mengunci identitas perusahaan secara statis di template cetak maupun header operasional. `context/ProjectContext.jsx` memuat metadata proyek aktif (`company_name`, `contractor_name`, `logo_url`, `location`, `contract_number`, `budget_hard_stop`, `ring_fenced_cashflow`) dan mendistribusikannya ke *Sidebar*, *Header*, *Boardroom Hero Banner*, dan seluruh dokumen cetak via `lib/utils/print-branding.ts`.
-2. **Adaptive Metallic Theme & WCAG Auto Font Contrast:** Mesin tema terpusat di `lib/utils/theme-contrast.ts` menyediakan 3 tema **Luxury Metallic** (**Obsidian Champagne Gold** `17.59:1` default, **Midnight Titanium** `14.60:1`, **Imperial Emerald Velvet** `11.05:1`), 5 *Executive Gradients*, dan *Custom Brand Color Picker*. Warna teks di atas latar degradasi (`--brand-on-primary`) dihitung otomatis berdasarkan *W3C Relative Luminance*.
-3. **Dual-Surface Presentation (Executive Light & Boardroom Dark):** Pengguna dapat beralih satu klik via `Header.jsx` (`html.boardroom-dark`, tersimpan di `localStorage` kunci `infracontrol_surface_mode_v1`). Seluruh teks/angka berwarna diangkat ke *luminous contrast* WCAG AAA, sedangkan pratinjau dokumen cetak tetap diisolasi sebagai kertas putih asli.
-4. **Print-First Legal Authenticity:** Setiap dokumen resmi wajib memiliki kop surat dinamis, ruang tanda tangan basah `64px` anti-page-break, serta **Digital Authenticity Stamp** (QR Code vektor ISO/IEC 18004 offline + sidik jari FNV-1a `VER-XXXXXXXX`).
+Pada **Release V40**, seluruh aplikasi telah melewati audit menyeluruh (*end-to-end*) mencakup stabilitas UI/CRUD, presisi kalkulasi rekayasa & akuntansi, keamanan aplikasi (OWASP P0), kepatuhan regulasi Indonesia, serta pengerasan *service layer* dengan kebijakan **Zero-Regression** (100% mempertahankan UI, alur bisnis, dan skema database yang sudah berjalan normal).
 
 ---
 
-## 2. 10 Architectural & Engineering Invariants (Wajib Dipatuhi)
+## 2. Arsitektur Teknis & Metrik Terverifikasi (V40)
 
-Setiap kontribusi kode, refactoring, atau fitur baru **wajib** mematuhi 10 invarian berikut:
-
-1. **Strict Multi-Tenant Isolation:** Setiap query data proyek wajib terikat `project_id` dan tunduk pada RLS PostgreSQL (`public.has_project_access(project_id)` & `public.has_project_write_access(project_id)`). Seluruh 8 API routes wajib memverifikasi sesi dan otorisasi melalui `lib/utils/api-auth.ts`.
-2. **Soft-Void & Immutable Auditability:** Transaksi keuangan, PO, SPK, kwitansi, payroll, dan arsip tidak boleh di-*hard-delete*. Gunakan mekanisme soft-void (`voided_at`, `is_deleted`) dan catat ke `audit_logs` (`INSERT ONLY`) via `recordAuditEvent()`.
-3. **Pessimistic Concurrency Locking:** Pengajuan kas keluar, PO, penguncian RAB Baseline, pengesahan CCO, dan serah terima aset wajib diproses melalui RPC PostgreSQL dengan `SELECT ... FOR UPDATE`.
-4. **Private Storage & 10-Minute Signed URLs:** Dokumen sensitif (KTP, bukti nota, Surat Jalan GRN, Bank Garansi, JSA/Work Permit, Addendum) wajib disimpan pada bucket privat (`evidence`, `ktp_documents`, `project-vault`) dan diakses hanya via **Signed URL 10 menit** (`lib/utils/secure-storage.ts`). Bucket publik (`project-assets`) khusus untuk aset logo perusahaan.
-5. **Zero Hardcoded Print Branding & Mandatory QR Stamp:** Dilarang menulis mati nama perusahaan atau pejabat di template cetak. Wajib menggunakan `resolveProjectBranding()`, `buildEnterpriseSignatureHtml()`, serta `buildQrAuthenticityStampHtml()` / `<PrintAuthenticityStamp />`.
-6. **Zero Native Browser Dialogs & Valid Tailwind v3 Utilities:** Dilarang menggunakan `alert()`, `confirm()`, atau `prompt()`. Gunakan `ConfirmModal` dan event `app-toast` (`components/ToastListener.jsx`, tampil di pojok kanan bawah). Gunakan hanya kelas opasitas Tailwind CSS v3 yang valid (kelipatan `/5` s.d. `/95`; dilarang `/96`, `/98`, `/88`).
-7. **Boardroom Dark Mode & Print Paper Sandbox:** Setiap komponen pratinjau kertas cetak wajib membungkus area kertas dalam kelas `.print-container`, `.a4-paper`, `#print-area`, atau `[id*="print-area"]` agar terlindungi oleh **Print Paper Sandbox** (`app/globals.css` Section 9F) saat mode gelap aktif.
-8. **Standalone Shell & Fixed-Safe Page Transitions:** `components/ClientLayout.jsx` otomatis menyembunyikan *Sidebar*, *Header*, dan *BottomNav* pada rute `/login`, `/offline`, dan `/auth/*`. Transisi `app/template.tsx` (`pageSlideUpFade`) wajib tetap *pure opacity fade* tanpa properti `transform` agar tidak menjebak elemen `position: fixed`.
-9. **Windows PowerShell UTF-8 (No BOM) Discipline:** Di lingkungan Windows PowerShell 5.1, dilarang memakai `Set-Content -Encoding UTF8` untuk file sumber (`.ts`, `.tsx`, `.js`, `.jsx`, `.css`, `.md`). Wajib menggunakan `[System.IO.File]::WriteAllText(..., [System.Text.UTF8Encoding]::new($false))`.
-10. **Mandatory Pre-Flight Gate:** Tidak ada kode yang boleh di-push ke Pull Request sebelum `.\PreFlight-Check.ps1` lulus 4/4 (0 UTF-8 BOM, `tsc --noEmit`, 13/13 Jest Suites / 52/52 Tests PASS, dan `next build` sukses).
+* **Frontend & Framework:** Next.js 14.2.35 (App Router + PWA Workbox Service Worker `public/sw.js` & Dexie Offline Queue), React 18, Tailwind CSS, Zustand (`store/useProjectStore.js`).
+* **Backend & Database:** Supabase PostgreSQL dengan **14 Migrasi SQL resmi** (`supabase/migrations/20261127_01_*` s/d `20261211_14_wbs_actual_vol_and_audit_rls.sql`), Row-Level Security (RLS) ketat, dan fungsi `SECURITY DEFINER` + `SET search_path`.
+* **PDF Microservice:** Layanan terpisah (`pdf-service/index.js`) dengan proteksi DNS-Rebinding SSRF, sanitasi HTML ketat, dan otorisasi `x-pdf-secret` (`crypto.timingSafeEqual` + dukungan *fail-closed* `REQUIRE_PDF_SECRET=true`).
+* **Kualitas & Verifikasi CI/CD (`PreFlight-Check.ps1`):**
+  * **Encoding:** 100% UTF-8 tanpa BOM.
+  * **TypeScript (`npx tsc --noEmit`):** 0 error.
+  * **Unit Tests (Jest):** **13/13 Test Suites lulus — 54/54 Tests PASS**.
+  * **Production Build:** 37 halaman statis + seluruh rute dinamis & Service Worker terkompilasi bersih di Vercel Production.
+  * **Pure Engines:** 18 modul engine aktif (*dead code* `lib/cpm-calculator.js` telah dibersihkan).
 
 ---
 
-## 3. Peta Sistem Terstruktur (*Layered Codebase Map*)
+## 3. Standar Kepatuhan Regulasi & Akuntansi
 
-### A. App Router & Edge-Case Shell (`app/` — 48 Halaman + 8 API Routes)
-* **Shell, Auth & Edge Cases:** `app/layout.jsx`, `app/template.tsx`, `app/loading.tsx`, `app/not-found.tsx`, `app/error.tsx`, `app/login/page.jsx` (full-screen luxury split layout), `app/login/layout.jsx`, `app/offline/page.jsx`, `app/auth/callback/route.ts`.
-* **Executive Planning & Monitoring:** `/dashboard` (Boardroom Hero + Private Wealth KPI Sparklines + Live Compliance Radar), `/gantt` (Interactive CPM Gantt), `/tasks` (WBS + CPM/EVM inline realization), `/s-curve`, `/progress` (Offline-First Photo Queue + HSE Gate), `/risks`, `/qhse` (QA/QC, HSE Log, JSA & Work Permit Gate).
-* **Financial Accounting & Contract Controls:** `/finances` (Ledger + 2FA, 3-Layer Cost Control, Ring-Fenced Alert, Forecast, Laporan Arus Kas PSAK 207 ber-QR), `/projects/[projectId]/reports/pnl` (PSAK 115 ber-QR), `/projects/[projectId]/reports/pnl/balance-sheet` (Neraca ber-QR), `/projects/[projectId]/termin` (BAKP, Retensi, Bank Garansi), `/projects/[projectId]/termin/vault`, `/change-orders` (RAB v0 & CCO).
-* **Supply Chain, Subcontractors, Fleet & Manpower:** `/materials` (Requirement Plan, Stok, PR, PO, Vendor Invoice 3-Way Match, Multi-Gudang, Opname), `/vendors/compliance` (Blacklist & Scorecard), `/projects/[projectId]/subcontractors` & `/spk/[spkId]/print` (SPK, BPUTK, BAOP, BAPP, Kasbon, Kwitansi, Payment Center), `/projects/[projectId]/equipment/*` (Contracts, Vendors, Units, **Custody QR**, Fuel, Timesheet, BAR), `/manpower` & `/manpower/print/[payrollId]`.
-* **Engineering Catalog & Governance Settings:** `/ahsp`, `/hsd`, `/resources`, `/assignments`, `/master/crew-composition`, `/reports/daily`, `/reports/weekly`, `/projects/[projectId]/reports/master`, `/approvals`, `/settings/project`, `/settings/approval-matrix`, `/settings/security`, `/settings/calendar`, `/settings/team`, `/sop`, `/logs`.
-* **Secured API Endpoints (8/8 Authenticated):** `/api/analytics/lookahead`, `/api/analytics/scurve`, `/api/audit-log`, `/api/baselines/save`, `/api/engine/cpm`, `/api/generate-pdf`, `/api/hsd/rebuild`, `pages/api/sync.js`.
-
-### B. Design System & Reusable UI Components (`components/ui/` — 9 Komponen)
-* `EnterprisePageHeader.tsx` — Hero Header adaptif tema & *Auto Font Contrast*.
-* `EnterpriseTabs.tsx` — *Segmented Executive Tab Bar* (mendukung state button & `next/link`).
-* `EnterpriseModal.tsx` — Modal standar (`bg-slate-950/60 backdrop-blur-md`, pita degradasi atas, `shadow-modal`, tombol `Esc`).
-* `ConfirmModal.tsx` — Dialog konfirmasi kritis 4 varian (pengganti `window.confirm`).
-* `EmptyState.tsx` — Layar kosong ber-CTA dengan ikon adaptif tema.
-* `PrintAuthenticityStamp.tsx` — Komponen React stempel QR ISO/IEC 18004 untuk pratinjau & cetak JSX.
-* `SkeletonLoader.tsx`, `StatusBadge.tsx`, `MoneyText.tsx` — Shimmer tabel, *micro-pill* status, dan formatter monospasi Rupiah.
-
-### C. Core Engines & Domain Services (`lib/` — 27 Services + 19 Utils)
-* **Branding, Theme & Print Engines:** `lib/utils/theme-contrast.ts`, `lib/utils/print-branding.ts`, `lib/utils/qr-svg.ts`, `lib/utils/terbilang.ts`, `DESIGN_SYSTEM.md`.
-* **Security & Governance:** `lib/config/permissions.ts`, `lib/hooks/useRole.ts`, `lib/utils/api-auth.ts`, `lib/utils/secure-storage.ts`, `lib/services/mfa.service.ts`, `lib/services/logs.service.ts`, `lib/services/approval-rules.service.ts`.
-* **Scheduling & Cost Engineering:** `lib/cpmEngine.js`, `lib/cpm-calculator.js`, `lib/evmEngine.js`, `lib/engines/schedulingEngine.js`, `lib/utils/sak-calculator.ts`, `lib/utils/budget-control.ts`, `lib/services/budget-control.service.ts`, `lib/services/balance-sheet.service.ts`, `lib/services/cashflow-forecast.service.ts`, `lib/services/cashflow-report.service.ts`.
-* **Operations & Field Readiness:** `lib/utils/supply-chain.ts`, `lib/utils/contractor-controls.ts`, `lib/utils/vendor-equipment-controls.ts`, `lib/utils/hse-workforce-controls.ts`, `lib/utils/overtime-pp35.ts`, `lib/utils/image-compressor.ts`, `lib/db/offline-db.ts`, `lib/services/sync-service.ts`.
-
----
-
-## 4. Matriks Sinkronisasi Data & State
-
-| Layer State | Mekanisme Penyimpanan | Perilaku Online / Offline |
+| Domain | Standar / Regulasi | Implementasi di InfraControl PRO V40 |
 | :--- | :--- | :--- |
-| **Transaksi & Master Proyek** | Supabase PostgreSQL (RLS + RPC) | Online langsung ke DB; fallback cache lokal (`lib/utils/cache.js`) untuk keterbacaan dasbor saat offline. |
-| **Antrean Lapangan Offline** | IndexedDB via Dexie v3 (`lib/db/offline-db.ts`) | Progres harian + foto terkompresi masuk antrean lokal; otomatis sinkron saat event `online` (`sync-service.ts`) + tombol retry di `Header.jsx`. |
-| **Konteks Proyek & Branding** | `context/ProjectContext.jsx` + `localStorage` | Menyimpan `activeProjectId`, `userRole`, dan `cachedProjects` (termasuk `logo_url` & `company_name`). |
-| **Preferensi Tema & Mode Gelap** | `localStorage` (`infracontrol_executive_theme_v1`, `infracontrol_custom_brand_hex_v1`, `infracontrol_surface_mode_v1`) | Diterapkan instan ke `:root` CSS variables dan kelas `html.boardroom-dark` tanpa *flicker* cetak. |
+| **Akuntansi Kontrak** | **PSAK 115** | Pengakuan pendapatan *Strict Accrual* berbasis *Cost-to-Cost PoC*, pemisahan Aset/Liabilitas Kontrak (*Unbilled / Unearned*), penyelarasan `poAlat` ke HPP, dan bebas *double-deduction* pada `unearnedKasbon`. |
+| **Arus Kas & Neraca** | **PSAK 207** | Laporan Arus Kas, Proyeksi Arus Kas, Buku Besar, dan Neraca Proyek dengan validasi keseimbangan otomatis (*Assets = Liabilities + Equity*) serta pemisahan Piutang Usaha vs PPh Final Dibayar Dimuka. |
+| **Perpajakan Konstruksi** | **KUP, PP 9/2022, PMK 131/2024** | Perhitungan PPN, PPh Final Pasal 4(2) Jasa Konstruksi (`1,75% / 2,65% / 4%`) pada BAPP Subkon & BAKP Termin Klien (mendukung potongan DP proporsional), serta kesiapan keterangan DPP Nilai Lain (`11/12`). |
+| **Ketenagakerjaan** | **PP No. 35 Tahun 2021** | Perhitungan lembur otomatis membaca kalender proyek (`calendars` + `calendar_exceptions`) untuk **Hari Kerja Biasa** (`1/173`, `1,5x`/`2x`) maupun **Hari Istirahat/Libur Resmi Pasal 31** (`HOLIDAY_5D` & `HOLIDAY_6D`), dilengkapi kontrol *Anti-Ghost Worker* berbasis NIK. |
+| **Engineering & K3** | **AHSP PUPR & SMK3** | *Single Source of Truth* koefisien Tenaga (`OH`), Alat (`Jam`), dan Material (`Bahan`) dari `ahsp_details + master_hsd`, kalender hari kerja efektif (`countWorkingDays`), presisi `actual_vol NUMERIC(14,4)`, serta *HSE Permit Gate*. |
+| **Keamanan & Tata Kelola** | **Zero-Trust & OWASP** | Hybrid RBAC, 2FA TOTP (AAL2) untuk Approver, *Immutable Audit Log* terverifikasi keanggotaan proyek, *Hard-Stop RAB 3 Lapisan*, *Ring-Fenced Cashflow*, header CSP, serta proteksi anti-Open Redirect, anti-XSS, dan anti-SSRF. |
+
+---
+
+## 4. Ledger Audit & Pengerasan V40 (8 Commit Produksi)
+
+Seluruh perubahan berikut telah terverifikasi lulus `PreFlight-Check.ps1`, GitHub Actions, dan aktif di Vercel Production:
+
+1. **`c882c4d` — Core Stability & CRUD Hardening (Batch 1–4B, 52 File):**
+   * Menuntaskan error *"Terjadi Kendala Memuat Halaman"* (`TypeError: x.map is not a function`) di `store/useProjectStore.js` dengan dukungan *functional updater*, guard `Array.isArray`, normalisasi metrik EVM, dan deduplikasi Realtime.
+   * Pengerasan `try/catch/finally`, rollback optimistik, *double-submit guard*, dan *null-safety* di seluruh 49 halaman/komponen inti (WBS, Gantt, Progres, QHSE, Risiko, Laporan Harian/Mingguan/Induk, AHSP, HSD, SDM/Payroll, Material, Gudang, PO/PR/Invoice, Vendor, Alat Berat/BBM, Keuangan/COA/Termin/CCO/Approvals, P&L/Neraca, dan 5 halaman Settings).
+2. **`4a585d4` — Presisi Eksak `actual_vol` WBS:**
+   * Menyimpan volume realisasi eksak ke kolom `wbs_tasks.actual_vol` (`NUMERIC(14,4)`) bersamaan dengan `progress_percent` (`NUMERIC(5,2)`) agar input desimal tidak lagi mengalami *rounding drift* saat dimuat ulang atau menerima payload Realtime.
+3. **`95cffa1` & `c2d9626` — Sinkronisasi Sumber Daya ke AHSP PUPR:**
+   * Memperbaiki rumus kebutuhan Tenaga Kerja (`OH` tidak lagi dibagi 8), memisahkan kategori **Tenaga (`Orang`)**, **Alat (`Unit`)**, dan **Material (`Pasokan Logistik`)**, menghilangkan biaya hantu pada item selesai `100%`, menarik data langsung dari `ahsp_details + master_hsd`, serta menambahkan modal **Standar Koefisien AHSP PUPR & Rincian Komposisi Tim**.
+4. **`8f35143` — Penyelarasan Kalender Kerja Lintas Modul:**
+   * Menyeragamkan perhitungan **Sisa Hari Kerja** (`calendars` + `calendar_exceptions` via `countWorkingDays`), presisi `actual_vol`, dan rencana AHSP secara identik di halaman **Tugas (WBS)**, **Gantt**, **Sumber Daya**, **Kebutuhan Material**, dan **Laporan Induk (Preview & PDF)**.
+5. **`0511c90` — Boardroom Dark Mode Sticky Header Fix:**
+   * Menambahkan blok CSS `9B-2` di `app/globals.css` dengan latar *solid opaque* untuk `thead.sticky`, `th.sticky`, dan `td.sticky` agar baris tabel tidak tembus saat di-scroll pada mode gelap.
+6. **`d38e922` — Paket 1 (Keamanan P0 & Migrasi #14) & Paket 2 (Akuntansi & PP 35/2021):**
+   * Menutup **Open Redirect** di `app/auth/callback/route.ts`, menghapus 8 titik **Stored XSS** (`dangerouslySetInnerHTML`) di `SPKPrintTemplate.tsx`, memblokir *cross-project spoofing* di `app/api/audit-log/route.ts`, menambah **CSP Header** di `next.config.js`, memperkuat anti-SSRF DNS-Rebinding di `pdf-service/index.js`, serta mengeksekusi **Migrasi SQL #14** (`20261211_14_wbs_actual_vol_and_audit_rls.sql`) di Supabase Production.
+   * Memperbaiki bug akuntansi `poAlat` (masuk HPP), menghapus *double-deduction* `unearnedKasbon`, memisahkan `piutangPphAkhir` di Neraca, menambahkan dukungan lembur hari libur resmi **Pasal 31 PP 35/2021**, serta memperluas `computeBakpProgressBilling` untuk DP & PPh Final **PP 9/2022** (+ unit test baru hingga 54/54 PASS).
+7. **`dfd16c7` — Paket 3 (Hardening Subcon, Termin, Finance & Service Layer):**
+   * Memperbaiki pelanggaran *Rules of Hooks* kritis di `components/subcon/SPKModal.tsx`.
+   * Mengeraskan 21 komponen & modal internal Subkontraktor (BPUTK, BAOP, BAPP, Kasbon, Kwitansi, Payment Center, Addendum, PaySubcon, History), Keuangan (Forecast, Cash Flow Statement, General Ledger), dan Termin.
+   * Mengonversi 21 pemanggilan read `.single()` berisiko `PGRST116` ke `.maybeSingle()` pada 6 service inti, serta menghapus *dead code* `lib/cpm-calculator.js`.
+
+---
+
+## 5. Panduan Singkat Kontinuitas & Operasional
+
+* **Aturan Pengembangan (Zero-Regression Policy):** Setiap perubahan fitur/bug wajib melalui `.\PreFlight-Check.ps1` (UTF-8 tanpa BOM, `tsc --noEmit`, Jest 54/54, dan `next build`) sebelum di-push ke `main`.
+* **Pengelolaan Skema Database:** Seluruh perubahan kolom, index, atau policy RLS wajib dicatat sebagai file migrasi baru bernomor urut (`15`, dst.) di `supabase/migrations/` agar tidak terjadi *schema drift*.
+* **Sinkronisasi PWA di Klien Produksi:** Setelah deployment baru berstatus *Ready* di Vercel, arahkan pengguna untuk melakukan **Hard Reload (`Ctrl + Shift + R`)** bila Service Worker masih menyimpan aset versi sebelumnya.
+* **Konfigurasi Keamanan PDF Service:** Pastikan variabel lingkungan `PDF_SERVICE_SECRET` terisi identik di Vercel dan Railway (aktifkan `REQUIRE_PDF_SECRET=true` untuk mode *fail-closed* penuh).
