@@ -72,7 +72,15 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
   };
 
   const loadAll = async () => {
-    if (!projectId) return;
+    if (!projectId) {
+      setWarehouses([]);
+      setTransfers([]);
+      setOpnames([]);
+      setInventory([]);
+      setProjects([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [whData, trData, opData, invData, projRes] = await Promise.all([
@@ -82,11 +90,11 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
         getInventoryStock(projectId).catch(() => []),
         supabase.from('projects').select('id, name').order('name'),
       ]);
-      setWarehouses(whData || []);
-      setTransfers(trData || []);
-      setOpnames(opData || []);
-      setInventory(invData || []);
-      setProjects(projRes.data || []);
+      setWarehouses(Array.isArray(whData) ? whData : []);
+      setTransfers(Array.isArray(trData) ? trData : []);
+      setOpnames(Array.isArray(opData) ? opData : []);
+      setInventory(Array.isArray(invData) ? invData : []);
+      setProjects(Array.isArray(projRes.data) ? projRes.data : []);
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal memuat data Multi-Gudang.');
     } finally {
@@ -100,6 +108,7 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
 
   const handleCreateWarehouse = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     try {
       await createWarehouse({
@@ -112,7 +121,7 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
       });
       emitToast('success', 'Gudang baru berhasil ditambahkan.');
       setWhModal(false);
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal membuat gudang.');
     } finally {
@@ -122,8 +131,9 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
 
   const handleCreateTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     const invItem = inventory.find((i) => i.hsd_id === trHsdId);
-    if (!trTargetProjectId || !trHsdId || Number(trQty) <= 0) {
+    if (!trTargetProjectId || !trHsdId || !Number.isFinite(Number(trQty)) || Number(trQty) <= 0) {
       return emitToast('error', 'Lengkapi proyek tujuan, material, dan kuantitas transfer.');
     }
     setBusy(true);
@@ -139,7 +149,7 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
       });
       emitToast('success', `Material Transfer Request ${trNumber} dibuat.`);
       setTrModal(false);
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal membuat Material Transfer.');
     } finally {
@@ -148,11 +158,12 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
   };
 
   const handleExecuteTransfer = async (transferId: string) => {
+    if (busy) return;
     setBusy(true);
     try {
       await executeMaterialTransfer(transferId, projectId);
       emitToast('success', 'Transfer material berhasil dieksekusi & beban biaya antar-proyek otomatis dipindahkan!');
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal mengeksekusi transfer.');
     } finally {
@@ -181,6 +192,7 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
 
   const handleSaveOpname = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (opLines.length === 0) return emitToast('error', 'Tidak ada item stok untuk opname.');
     setBusy(true);
     try {
@@ -214,7 +226,7 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
       );
       emitToast('success', `Dokumen Stock Opname ${opNumber} berhasil disimpan.`);
       setOpModal(false);
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal menyimpan Stock Opname.');
     } finally {
@@ -223,11 +235,12 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
   };
 
   const handleApproveOpname = async (opnameId: string) => {
+    if (busy) return;
     setBusy(true);
     try {
       await approveStockOpname(opnameId, projectId);
       emitToast('success', 'Stock Opname disetujui & stok gudang telah disesuaikan ke hasil fisik!');
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal menyetujui Stock Opname.');
     } finally {
@@ -480,8 +493,8 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setWhModal(false)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600">Batal</button>
-              <button type="submit" disabled={busy} className="px-5 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold">Simpan</button>
+              <button type="button" disabled={busy} onClick={() => setWhModal(false)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600 disabled:opacity-50">Batal</button>
+              <button type="submit" disabled={busy} className="px-5 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold disabled:opacity-60">{busy ? 'Menyimpan...' : 'Simpan'}</button>
             </div>
           </form>
         </div>
@@ -539,8 +552,8 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
               <input value={trNotes} onChange={(e) => setTrNotes(e.target.value)} placeholder="cth: Sisa besi D13 dipindahkan ke proyek B" className="w-full border rounded-lg p-2 text-sm" />
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setTrModal(false)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600">Batal</button>
-              <button type="submit" disabled={busy} className="px-5 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold">Ajukan Transfer</button>
+              <button type="button" disabled={busy} onClick={() => setTrModal(false)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600 disabled:opacity-50">Batal</button>
+              <button type="submit" disabled={busy} className="px-5 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold disabled:opacity-60">{busy ? 'Memproses...' : 'Ajukan Transfer'}</button>
             </div>
           </form>
         </div>
@@ -612,8 +625,8 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
               </div>
             </div>
             <div className="px-6 py-4 border-t bg-slate-50 flex justify-end gap-2">
-              <button type="button" onClick={() => setOpModal(false)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600">Batal</button>
-              <button type="submit" disabled={busy} className="px-5 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold">Simpan Opname</button>
+              <button type="button" disabled={busy} onClick={() => setOpModal(false)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600 disabled:opacity-50">Batal</button>
+              <button type="submit" disabled={busy} className="px-5 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold disabled:opacity-60">{busy ? 'Menyimpan...' : 'Simpan Opname'}</button>
             </div>
           </form>
         </div>
@@ -621,3 +634,4 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
     </div>
   );
 }
+

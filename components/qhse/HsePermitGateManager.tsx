@@ -35,6 +35,8 @@ export function HsePermitGateManager({ projectId, showToast }: Props) {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [togglingTaskId, setTogglingTaskId] = useState<string | null>(null);
   const [permitType, setPermitType] = useState<'JSA' | 'WORK_PERMIT' | 'ZERO_ACCIDENT'>('JSA');
   const [permitNumber, setPermitNumber] = useState('');
   const [wbsCode, setWbsCode] = useState('');
@@ -77,6 +79,7 @@ export function HsePermitGateManager({ projectId, showToast }: Props) {
 
   const handleSavePermit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     if (!permitNumber.trim() || !workTitle.trim()) {
       return showToast('danger', 'Nomor dokumen dan judul pekerjaan wajib diisi.');
     }
@@ -84,13 +87,22 @@ export function HsePermitGateManager({ projectId, showToast }: Props) {
     try {
       let docPath: string | null = null;
       if (docFile) {
-        const compressed = await compressFieldPhoto(docFile, { maxDimension: 1400, quality: 0.78 });
-        const ext = compressed.file.name.split('.').pop() || 'jpg';
-        docPath = await uploadPrivateFile(
-          'evidence',
-          `${projectId}/hse_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`,
-          compressed.file
-        );
+        if (docFile.type.startsWith('image/')) {
+          const compressed = await compressFieldPhoto(docFile, { maxDimension: 1400, quality: 0.78 });
+          const ext = compressed.file.name.split('.').pop() || 'jpg';
+          docPath = await uploadPrivateFile(
+            'evidence',
+            `${projectId}/hse_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`,
+            compressed.file
+          );
+        } else {
+          const ext = docFile.name.split('.').pop() || 'pdf';
+          docPath = await uploadPrivateFile(
+            'evidence',
+            `${projectId}/hse_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`,
+            docFile
+          );
+        }
       }
 
       await createHseWorkPermit({
@@ -111,7 +123,7 @@ export function HsePermitGateManager({ projectId, showToast }: Props) {
       showToast('success', `${permitType} ${permitNumber} berhasil diterbitkan!`);
       setModalOpen(false);
       setDocFile(null);
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       showToast('danger', err?.message || 'Gagal menyimpan izin kerja HSE.');
     } finally {
@@ -119,7 +131,23 @@ export function HsePermitGateManager({ projectId, showToast }: Props) {
     }
   };
 
+  const handleRevokePermit = async (p: any) => {
+    if (revokingId) return;
+    setRevokingId(p.id);
+    try {
+      await updateHseWorkPermitStatus(p.id, projectId, 'Revoked');
+      showToast('success', `Izin kerja ${p.permit_number} dicabut (Revoked).`);
+      await loadAll();
+    } catch (err: any) {
+      showToast('danger', err?.message || `Gagal mencabut izin kerja ${p.permit_number}.`);
+    } finally {
+      setRevokingId(null);
+    }
+  };
+
   const handleToggleHighRisk = async (task: any) => {
+    if (togglingTaskId) return;
+    setTogglingTaskId(task.id);
     try {
       const next = !Boolean(task.is_high_risk);
       await toggleWbsHighRisk(task.id, projectId, next, 'Ketinggian / Galian Dalam / Alat Berat');
@@ -129,16 +157,22 @@ export function HsePermitGateManager({ projectId, showToast }: Props) {
           ? `WBS [${task.wbs_code}] dikunci dengan HSE Compliance Gate (Wajib JSA / Work Permit).`
           : `HSE High-Risk Gate untuk WBS [${task.wbs_code}] dinonaktifkan.`
       );
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       showToast('danger', err?.message || 'Gagal mengubah status risiko WBS.');
+    } finally {
+      setTogglingTaskId(null);
     }
   };
 
   const handleOpenDoc = async (path: string) => {
-    const url = await getSignedFileUrl('evidence', path, SIGNED_URL_EXPIRY_SECONDS);
-    if (url) window.open(url, '_blank', 'noopener,noreferrer');
-    else showToast('danger', 'Gagal membuka dokumen Signed URL.');
+    try {
+      const url = await getSignedFileUrl('evidence', path, SIGNED_URL_EXPIRY_SECONDS);
+      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+      else showToast('danger', 'Gagal membuka dokumen Signed URL.');
+    } catch (err: any) {
+      showToast('danger', err?.message || 'Gagal membuka dokumen.');
+    }
   };
 
   if (loading) {
@@ -253,14 +287,12 @@ export function HsePermitGateManager({ projectId, showToast }: Props) {
                       )}
                       {p.status === 'Active' && (
                         <button
-                          onClick={async () => {
-                            await updateHseWorkPermitStatus(p.id, projectId, 'Revoked');
-                            showToast('success', `Izin kerja ${p.permit_number} dicabut (Revoked).`);
-                            loadAll();
-                          }}
-                          className="text-rose-600 hover:bg-rose-50 px-2.5 py-1 rounded border border-rose-200 text-xs font-bold inline-flex items-center gap-1"
+                          type="button"
+                          disabled={revokingId === p.id}
+                          onClick={() => handleRevokePermit(p)}
+                          className="text-rose-600 hover:bg-rose-50 px-2.5 py-1 rounded border border-rose-200 text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
                         >
-                          <Ban className="w-3 h-3" /> Cabut
+                          {revokingId === p.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Ban className="w-3 h-3" />} Cabut
                         </button>
                       )}
                     </div>
@@ -305,13 +337,16 @@ export function HsePermitGateManager({ projectId, showToast }: Props) {
                   </td>
                   <td className="p-3 text-center">
                     <button
+                      type="button"
+                      disabled={togglingTaskId === t.id}
                       onClick={() => handleToggleHighRisk(t)}
-                      className={`px-3 py-1 rounded-lg font-bold border ${
+                      className={`px-3 py-1 rounded-lg font-bold border disabled:opacity-50 inline-flex items-center gap-1 ${
                         t.is_high_risk
                           ? 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
                           : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
                       }`}
                     >
+                      {togglingTaskId === t.id && <Loader2 className="w-3 h-3 animate-spin" />}
                       {t.is_high_risk ? 'Nonaktifkan Gate' : 'Tandai Risiko Tinggi'}
                     </button>
                   </td>
@@ -410,3 +445,4 @@ export function HsePermitGateManager({ projectId, showToast }: Props) {
     </div>
   );
 }
+

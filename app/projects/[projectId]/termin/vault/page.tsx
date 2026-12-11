@@ -32,14 +32,19 @@ export default function VaultPage() {
   };
 
   const loadData = async () => {
-    if (!projectId) return;
+    if (!projectId) {
+      setDocs([]);
+      setPhotos([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [d, p] = await Promise.all([getDocuments(projectId), getPhotos(projectId)]);
-      setDocs(d);
-      setPhotos(p);
+      setDocs(Array.isArray(d) ? d : []);
+      setPhotos(Array.isArray(p) ? p : []);
     } catch (error: any) {
-      showToast(error.message, 'error');
+      showToast(error?.message || 'Gagal memuat file Vault.', 'error');
     } finally {
       setLoading(false);
     }
@@ -64,17 +69,17 @@ export default function VaultPage() {
   }
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isDeleting) return;
     setIsDeleting(true);
     try {
       if (deleteTarget.type === 'doc') await softDeleteDocument(deleteTarget.id);
       else await softDeletePhoto(deleteTarget.id);
-      
+
       showToast('File berhasil dihapus', 'success');
-      loadData();
       setDeleteTarget(null);
+      await loadData();
     } catch (error: any) {
-      showToast(error.message, 'error');
+      showToast(error?.message || 'Gagal menghapus file.', 'error');
     } finally {
       setIsDeleting(false);
     }
@@ -197,7 +202,7 @@ export default function VaultPage() {
       )}
 
       <UploadModal isOpen={isUploadModalOpen} onClose={() => setIsUploadModalOpen(false)} projectId={projectId} type={activeTab === 'dokumen' ? 'document' : 'photo'} onSuccess={loadData} showToast={showToast} />
-      <ConfirmModal isOpen={!!deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={handleDeleteConfirm} title="Hapus File" message="Apakah Anda yakin ingin menghapus file ini? Tindakan ini akan menyembunyikan file dari daftar (Soft Delete)." isLoading={isDeleting} />
+      <ConfirmModal isOpen={!!deleteTarget} onClose={() => !isDeleting && setDeleteTarget(null)} onConfirm={handleDeleteConfirm} title="Hapus File" message="Apakah Anda yakin ingin menghapus file ini? Tindakan ini akan menyembunyikan file dari daftar (Soft Delete)." isLoading={isDeleting} />
     </div>
   );
 }

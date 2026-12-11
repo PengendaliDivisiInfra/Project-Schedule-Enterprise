@@ -19,67 +19,98 @@ export default function TeamPage() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   const fetchMembers = async () => {
-    if (!activeProjectId) return;
+    if (!activeProjectId) {
+      setMembers([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
-    const { data, error } = await supabase
-      .from('project_members')
-      .select(`
-        id, role, user_id,
-        profiles ( email, full_name )
-      `)
-      .eq('project_id', activeProjectId);
-    
-    if (!error && data) setMembers(data);
-    setLoading(false);
+    try {
+      const { data, error } = await supabase
+        .from('project_members')
+        .select(`
+          id, role, user_id,
+          profiles ( email, full_name )
+        `)
+        .eq('project_id', activeProjectId);
+
+      if (error) throw error;
+      setMembers(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setErrorMsg('Gagal memuat daftar tim: ' + (err?.message || 'Gangguan jaringan'));
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => { fetchMembers(); }, [activeProjectId]);
 
   const handleInvite = async (e) => {
     e.preventDefault();
+    if (isInviting || !activeProjectId) return;
+    const cleanEmail = inviteEmail.trim().toLowerCase();
+    if (!cleanEmail) return;
+
     setIsInviting(true);
-    setErrorMsg(''); setSuccessMsg('');
+    setErrorMsg('');
+    setSuccessMsg('');
 
-    const { data: profileData, error: profileError } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('email', inviteEmail)
-      .maybeSingle();
+    try {
+      const { data: profileData, error: profileError } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('email', cleanEmail)
+        .maybeSingle();
 
-    if (profileError || !profileData) {
-      setErrorMsg('Email tidak ditemukan. Pastikan staf sudah login minimal 1 kali.');
-      setIsInviting(false);
-      return;
-    }
+      if (profileError) throw profileError;
+      if (!profileData) {
+        setErrorMsg('Email tidak ditemukan. Pastikan staf sudah login minimal 1 kali.');
+        return;
+      }
 
-    const { error: insertError } = await supabase.from('project_members').insert([{
-      project_id: activeProjectId,
-      user_id: profileData.id,
-      role: inviteRole 
-    }]);
+      const { error: insertError } = await supabase.from('project_members').insert([{
+        project_id: activeProjectId,
+        user_id: profileData.id,
+        role: inviteRole
+      }]);
 
-    if (insertError) {
-      setErrorMsg(insertError.message.includes('unique') ? 'User sudah ada di dalam proyek ini.' : insertError.message);
-    } else {
-      setSuccessMsg(`Berhasil mengundang ${inviteEmail} sebagai ${inviteRole}`);
+      if (insertError) {
+        setErrorMsg(insertError.message.includes('unique') ? 'User sudah ada di dalam proyek ini.' : insertError.message);
+        return;
+      }
+
+      setSuccessMsg(`Berhasil mengundang ${cleanEmail} sebagai ${inviteRole}`);
       setInviteEmail('');
-      fetchMembers();
+      await fetchMembers();
+    } catch (err) {
+      setErrorMsg('Gagal mengundang anggota: ' + (err?.message || 'Gangguan jaringan'));
+    } finally {
+      setIsInviting(false);
     }
-    setIsInviting(false);
   };
 
   // FUNGSI HAPUS (DIPANGGIL DARI MODAL)
   const executeRemove = async () => {
-    if (!memberToDelete) return;
+    if (!memberToDelete || isDeleting) return;
     setIsDeleting(true);
-    await supabase.from('project_members').delete().eq('id', memberToDelete.id);
-    setMemberToDelete(null);
-    setIsDeleting(false);
-    fetchMembers();
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const { error } = await supabase.from('project_members').delete().eq('id', memberToDelete.id);
+      if (error) throw error;
+      setSuccessMsg(`Anggota ${memberToDelete.profiles?.full_name || memberToDelete.profiles?.email || ''} berhasil dikeluarkan.`);
+      setMemberToDelete(null);
+      await fetchMembers();
+    } catch (err) {
+      setErrorMsg('Gagal mengeluarkan anggota: ' + (err?.message || 'Gangguan jaringan'));
+      setMemberToDelete(null);
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const formatRoleBadge = (role) => {
-    const r = role.toLowerCase();
+    const r = String(role || '').toLowerCase();
     if (r === 'pm' || r === 'project manager') return 'Project Manager';
     if (r === 'dcc' || r === 'logistic' || r === 'data entry (dd)' || r === 'dcc/logistic') return 'DCC / Logistic';
     if (r === 'qc' || r === 'quality control (qc)') return 'Quality Control';
@@ -160,7 +191,7 @@ export default function TeamPage() {
                   </td>
                   <td className="p-4 text-center">
                     {/* Cegah PM menghapus dirinya sendiri, atau Owner menghapus PM utama */}
-                    {m.role.toLowerCase() !== 'project manager' && m.role.toLowerCase() !== 'pm' && (
+                    {String(m.role || '').toLowerCase() !== 'project manager' && String(m.role || '').toLowerCase() !== 'pm' && (
                       <button onClick={() => setMemberToDelete(m)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg transition-colors" title="Keluarkan">
                         <Trash2 size={16}/>
                       </button>

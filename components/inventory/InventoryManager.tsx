@@ -70,18 +70,24 @@ export function InventoryManager({ projectId }: { projectId: string }) {
   };
 
   const loadData = async () => {
-    if (!projectId) return;
+    if (!projectId) {
+      setItems([]);
+      setWbsList([]);
+      setGlobalLedger([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await getInventoryStock(projectId);
       const { data: tasks } = await supabase.from('wbs_tasks').select('id, wbs_code, name').eq('project_id', projectId).eq('summary', 'No').order('wbs_code');
       const ledger = await getGlobalLedger(projectId);
-      
-      setItems(data);
-      setWbsList(tasks || []);
-      setGlobalLedger(ledger);
+
+      setItems(Array.isArray(data) ? data : []);
+      setWbsList(Array.isArray(tasks) ? tasks : []);
+      setGlobalLedger(Array.isArray(ledger) ? ledger : []);
     } catch (e: any) {
-      showToast(e.message, 'error');
+      showToast(e?.message || 'Gagal memuat data gudang.', 'error');
     } finally {
       setLoading(false);
     }
@@ -104,7 +110,7 @@ export function InventoryManager({ projectId }: { projectId: string }) {
     
     try {
       const pos = await getMaterialPOs(projectId, item.hsd_id);
-      setMaterialPOs(pos);
+      setMaterialPOs(Array.isArray(pos) ? pos : []);
     } catch (e) {
       setMaterialPOs([]);
     }
@@ -126,7 +132,11 @@ export function InventoryManager({ projectId }: { projectId: string }) {
 
   const handleCreateNewMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     if (!newMatForm.nama_item.trim()) return showToast("Nama material wajib diisi!", "error");
+    if (!Number.isFinite(Number(newMatForm.harga_dasar)) || Number(newMatForm.harga_dasar) < 0) {
+      return showToast("Harga satuan tidak boleh negatif!", "error");
+    }
     setIsSaving(true);
     try {
       const newHsd = await createMasterMaterial({ ...newMatForm, project_id: projectId });
@@ -150,8 +160,11 @@ export function InventoryManager({ projectId }: { projectId: string }) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedItem || !qty || Number(qty) <= 0) return showToast("Jumlah harus lebih besar dari 0!", "error");
-    
+    if (isSaving) return;
+    if (!selectedItem || !qty || !Number.isFinite(Number(qty)) || Number(qty) <= 0) {
+      return showToast("Jumlah harus lebih besar dari 0!", "error");
+    }
+
     setIsSaving(true);
     try {
       const taskId = modalType === 'OUT' && selectedWbs !== 'OVERHEAD' ? selectedWbs : null;
@@ -174,7 +187,14 @@ export function InventoryManager({ projectId }: { projectId: string }) {
   const handleOpenHistory = async (item: InventoryItem) => {
     if (!item.id) return showToast("Belum ada stok/transaksi untuk material ini.", "error");
     setSelectedItem(item); setIsHistoryOpen(true); setLoadingHistory(true);
-    try { setHistoryData(await getMaterialHistory(item.id)); } catch (e: any) { showToast(e.message, 'error'); } finally { setLoadingHistory(false); }
+    try {
+      const hist = await getMaterialHistory(item.id);
+      setHistoryData(Array.isArray(hist) ? hist : []);
+    } catch (e: any) {
+      showToast(e?.message || 'Gagal memuat riwayat material.', 'error');
+    } finally {
+      setLoadingHistory(false);
+    }
   };
 
   const handleOpenEditTrx = (trx: InventoryTransaction) => {
@@ -186,42 +206,80 @@ export function InventoryManager({ projectId }: { projectId: string }) {
   };
 
   const handleSaveEdit = async () => {
-    if (!editingTrx) return;
-    if (!editQty || Number(editQty) <= 0) return showToast("Jumlah koreksi harus lebih besar dari 0!", "error");
-    
+    if (!editingTrx || isUpdating) return;
+    if (!editQty || !Number.isFinite(Number(editQty)) || Number(editQty) <= 0) {
+      return showToast("Jumlah koreksi harus lebih besar dari 0!", "error");
+    }
+
     setIsUpdating(true);
     try {
       await updateTransaction(editingTrx.id, Number(editQty), editNotes, editingTrx.quantity, editingTrx.type, editingTrx.inventory_id);
-      showToast('Transaksi berhasil direvisi!'); setEditingTrx(null); await loadData();
-      if (isHistoryOpen && selectedItem) setHistoryData(await getMaterialHistory(selectedItem.id));
-    } catch (e: any) { showToast(e.message, 'error'); } finally { setIsUpdating(false); }
+      showToast('Transaksi berhasil direvisi!');
+      setEditingTrx(null);
+      await loadData();
+      if (isHistoryOpen && selectedItem?.id) {
+        const hist = await getMaterialHistory(selectedItem.id);
+        setHistoryData(Array.isArray(hist) ? hist : []);
+      }
+    } catch (e: any) {
+      showToast(e?.message || 'Gagal merevisi transaksi.', 'error');
+    } finally {
+      setIsUpdating(false);
+    }
   };
 
   const handleVoidTransaction = async () => {
-    if (!editingTrx) return;
+    if (!editingTrx || isVoiding) return;
     setIsVoiding(true);
     try {
       await voidTransaction(editingTrx.id, editingTrx.inventory_id, editingTrx.quantity, editingTrx.type);
       showToast('Transaksi berhasil dibatalkan (Void) & stok dikembalikan!');
-      setEditingTrx(null); 
+      setShowVoidConfirm(false);
+      setEditingTrx(null);
       await loadData();
-      if (isHistoryOpen && selectedItem) setHistoryData(await getMaterialHistory(selectedItem.id));
+      if (isHistoryOpen && selectedItem?.id) {
+        const hist = await getMaterialHistory(selectedItem.id);
+        setHistoryData(Array.isArray(hist) ? hist : []);
+      }
     } catch (e: any) {
-      showToast(e.message, 'error');
+      showToast(e?.message || 'Gagal membatalkan transaksi.', 'error');
     } finally {
       setIsVoiding(false);
     }
   };
 
-  const handleOpenEditMin = (item: InventoryItem) => { setEditMinItem(item); setMinValue(item.stok_minimum.toString()); setIsEditMinOpen(true); };
+  const handleOpenEditMin = (item: InventoryItem) => {
+    setEditMinItem(item);
+    setMinValue(String(item.stok_minimum ?? 0));
+    setIsEditMinOpen(true);
+  };
   const handleSaveMin = async () => {
-    if (!editMinItem) return; setIsSavingMin(true);
-    try { await updateStokMinimum(editMinItem.id, editMinItem.hsd_id, projectId, Number(minValue)); showToast('Stok minimum diperbarui!'); setIsEditMinOpen(false); loadData(); } 
-    catch (e: any) { showToast(e.message, 'error'); } finally { setIsSavingMin(false); }
+    if (!editMinItem || isSavingMin) return;
+    const minNum = Number(minValue);
+    if (!Number.isFinite(minNum) || minNum < 0) {
+      return showToast('Batas minimum stok harus >= 0.', 'error');
+    }
+    setIsSavingMin(true);
+    try {
+      await updateStokMinimum(editMinItem.id, editMinItem.hsd_id, projectId, minNum);
+      showToast('Stok minimum diperbarui!');
+      setIsEditMinOpen(false);
+      await loadData();
+    } catch (e: any) {
+      showToast(e?.message || 'Gagal menyimpan stok minimum.', 'error');
+    } finally {
+      setIsSavingMin(false);
+    }
   };
 
-  const filteredItems = items.filter(i => i.master_hsd?.nama_item.toLowerCase().includes(search.toLowerCase()));
-  const filteredLedger = globalLedger.filter(i => i.inventory_materials?.master_hsd?.nama_item.toLowerCase().includes(search.toLowerCase()));
+  const safeItems = Array.isArray(items) ? items : [];
+  const safeLedger = Array.isArray(globalLedger) ? globalLedger : [];
+  const filteredItems = safeItems.filter(i =>
+    String(i?.master_hsd?.nama_item || '').toLowerCase().includes(search.toLowerCase())
+  );
+  const filteredLedger = safeLedger.filter(i =>
+    String(i?.inventory_materials?.master_hsd?.nama_item || '').toLowerCase().includes(search.toLowerCase())
+  );
 
   return (
     <>
@@ -351,7 +409,7 @@ export function InventoryManager({ projectId }: { projectId: string }) {
                         </button>
                       </td>
                       <td className="p-4 text-center text-slate-600">{item.master_hsd?.satuan}</td>
-                      <td className="p-4 text-right font-mono font-bold text-lg text-emerald-700 bg-emerald-50/30">{item.stok_on_hand.toLocaleString('id-ID')}</td>
+                      <td className="p-4 text-right font-mono font-bold text-lg text-emerald-700 bg-emerald-50/30">{(Number(item.stok_on_hand) || 0).toLocaleString('id-ID')}</td>
                       <td className="p-4 text-right font-mono text-slate-500">
                         {canEdit ? (
                           <button onClick={() => handleOpenEditMin(item)} className="hover:text-blue-600 flex items-center justify-end gap-1 w-full">{item.stok_minimum} <Edit3 className="w-3 h-3 opacity-50" /></button>
@@ -402,7 +460,7 @@ export function InventoryManager({ projectId }: { projectId: string }) {
                 <div className="p-0 overflow-y-auto flex-1">
                   <table className="w-full text-left text-sm">
                     <tbody className="divide-y divide-slate-100">
-                      {items.filter(i => i.master_hsd?.nama_item.toLowerCase().includes(searchMaterial.toLowerCase())).map((item) => (
+                      {safeItems.filter(i => String(i?.master_hsd?.nama_item || '').toLowerCase().includes(searchMaterial.toLowerCase())).map((item) => (
                         <tr key={item.hsd_id} className="hover:bg-slate-50">
                           <td className="p-3 font-semibold text-slate-800">{item.master_hsd?.nama_item}</td>
                           <td className="p-3 text-slate-500 text-right">{item.master_hsd?.satuan}</td>
@@ -414,7 +472,7 @@ export function InventoryManager({ projectId }: { projectId: string }) {
                           </td>
                         </tr>
                       ))}
-                      {items.filter(i => i.master_hsd?.nama_item.toLowerCase().includes(searchMaterial.toLowerCase())).length === 0 && (
+                      {safeItems.filter(i => String(i?.master_hsd?.nama_item || '').toLowerCase().includes(searchMaterial.toLowerCase())).length === 0 && (
                         <tr>
                           <td colSpan={3} className="p-8 text-center text-slate-500">
                             Material tidak ditemukan. <button onClick={() => { setNewMatForm({...newMatForm, nama_item: searchMaterial}); setIsCreatingMaterial(true); }} className="text-blue-600 font-bold underline ml-1">Buat "{searchMaterial}" sekarang?</button>

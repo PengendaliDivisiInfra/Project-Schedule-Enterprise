@@ -52,32 +52,44 @@ export function PayrollManager({ projectId }: { projectId: string }) {
     if (!projectId) return;
     try {
       const data = await getPayrollHistory(projectId);
-      setHistory(data || []);
+      setHistory(Array.isArray(data) ? data : []);
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal memuat riwayat payroll.', 'error');
     }
   };
 
   useEffect(() => {
+    let active = true;
     loadHistory();
     if (projectId) {
-      supabase
-        .from('wbs_tasks')
-        .select('id, wbs_code, name, summary')
-        .eq('project_id', projectId)
-        .order('wbs_code')
-        .then(({ data }) => setWbsTasks((data || []).filter((t: any) => t.summary !== 'Yes')));
+      const loadWbs = async () => {
+        try {
+          const { data } = await supabase
+            .from('wbs_tasks')
+            .select('id, wbs_code, name, summary')
+            .eq('project_id', projectId)
+            .order('wbs_code');
+          if (active) {
+            setWbsTasks((Array.isArray(data) ? data : []).filter((t: any) => t.summary !== 'Yes'));
+          }
+        } catch (err) {
+          console.error('Gagal memuat WBS untuk payroll:', err);
+        }
+      };
+      loadWbs();
     }
+    return () => { active = false; };
   }, [projectId]);
 
   const handleOpenView = async (payroll: any) => {
     setViewTarget(payroll);
+    setViewDetails([]);
     setLoadingDetail(true);
     try {
       const details = await getPayrollDetails(payroll.id);
-      setViewDetails(details || []);
+      setViewDetails(Array.isArray(details) ? details : []);
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal memuat detail payroll.', 'error');
     } finally {
       setLoadingDetail(false);
     }
@@ -91,26 +103,32 @@ export function PayrollManager({ projectId }: { projectId: string }) {
   // FUNGSI GENERATE & PROSES PAYROLL
   // ==========================================
   const handleGenerate = async () => {
+    if (loading) return;
     if (!projectId) return showToast("Proyek belum dipilih", "error");
     if (!startDate || !endDate) return showToast("Pilih rentang tanggal!", "error");
-    
+    if (startDate > endDate) return showToast("Tanggal Mulai tidak boleh lebih besar dari Tanggal Selesai!", "error");
+
     setLoading(true);
     setPreviewData(null);
     setSavedPayrollId(null);
-    
+
     try {
       const res = await generatePayroll(projectId, startDate, endDate, payrollType);
-      setPreviewData(res);
+      const safeItems = Array.isArray(res?.items) ? res.items : [];
+      setPreviewData({ ...res, items: safeItems, totalAmount: Number(res?.totalAmount) || 0 });
       showToast("Kalkulasi gaji berhasil dibuat.", "success");
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal menghitung kalkulasi payroll.', 'error');
     } finally {
       setLoading(false);
     }
   };
 
   const handleSaveDraft = async () => {
-    if (!previewData || !projectId) return;
+    if (!previewData || !projectId || loading) return;
+    if (!Array.isArray(previewData.items) || previewData.items.length === 0) {
+      return showToast("Tidak ada rincian karyawan pada kalkulasi payroll ini.", "error");
+    }
     setLoading(true);
     try {
       const matchedTask = wbsTasks.find((t) => t.wbs_code === selectedWbsCode);
@@ -119,14 +137,14 @@ export function PayrollManager({ projectId }: { projectId: string }) {
       showToast("Draft Payroll berhasil disimpan.", "success");
       await loadHistory();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal menyimpan draft payroll.', 'error');
     } finally {
       setLoading(false);
     }
   };
 
   const handleApprove = async () => {
-    if (!savedPayrollId || !previewData || !projectId) return;
+    if (!savedPayrollId || !previewData || !projectId || loading) return;
     setLoading(true);
     try {
       const matchedTask = wbsTasks.find((t) => t.wbs_code === selectedWbsCode);
@@ -136,14 +154,14 @@ export function PayrollManager({ projectId }: { projectId: string }) {
       setSavedPayrollId(null);
       await loadHistory();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal menyetujui payroll.', 'error');
     } finally {
       setLoading(false);
     }
   };
 
   const handlePay = async () => {
-    if (!savedPayrollId || !previewData || !projectId) return;
+    if (!savedPayrollId || !previewData || !projectId || loading) return;
     setLoading(true);
     try {
       await payPayroll(savedPayrollId, projectId, previewData.totalAmount, endDate);
@@ -152,14 +170,14 @@ export function PayrollManager({ projectId }: { projectId: string }) {
       setSavedPayrollId(null);
       await loadHistory();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal memproses pembayaran payroll.', 'error');
     } finally {
       setLoading(false);
     }
   };
 
   const handleVoid = async () => {
-    if (!voidTarget || !projectId) return;
+    if (!voidTarget || !projectId || isVoiding) return;
     setIsVoiding(true);
     try {
       const desc = `Gaji Karyawan (${voidTarget.payroll_type} s/d ${new Date(voidTarget.period_end).toLocaleDateString('id-ID')})`;
@@ -168,7 +186,7 @@ export function PayrollManager({ projectId }: { projectId: string }) {
       setVoidTarget(null);
       await loadHistory();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal membatalkan payroll.', 'error');
     } finally {
       setIsVoiding(false);
     }
@@ -252,7 +270,7 @@ export function PayrollManager({ projectId }: { projectId: string }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {previewData.items.map((item: any, idx: number) => (
+                {(Array.isArray(previewData.items) ? previewData.items : []).map((item: any, idx: number) => (
                   <tr key={idx} className="hover:bg-slate-50">
                     <td className="p-3 font-semibold text-slate-800">{item.name}</td>
                     <td className="p-3 text-center font-mono">{item.days_present}</td>
@@ -418,8 +436,8 @@ export function PayrollManager({ projectId }: { projectId: string }) {
             <h3 className="text-lg font-bold text-slate-800">Batalkan Payroll?</h3>
             <p className="text-sm text-slate-600 mt-2 mb-6">Tindakan ini akan membatalkan biaya di Laba Rugi (jika sudah Approve) dan mengembalikan Kas (jika sudah Bayar).</p>
             <div className="flex justify-center gap-3">
-              <button onClick={() => setVoidTarget(null)} className="px-4 py-2 text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors">Batal</button>
-              <button onClick={handleVoid} disabled={isVoiding} className="px-4 py-2 text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg flex items-center gap-2 shadow-sm transition-colors">
+              <button type="button" disabled={isVoiding} onClick={() => setVoidTarget(null)} className="px-4 py-2 text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors disabled:opacity-50">Batal</button>
+              <button type="button" onClick={handleVoid} disabled={isVoiding} className="px-4 py-2 text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-60 rounded-lg flex items-center gap-2 shadow-sm transition-colors">
                 {isVoiding ? 'Memproses...' : 'Ya, Batalkan'}
               </button>
             </div>

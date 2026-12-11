@@ -45,6 +45,7 @@ export default function EquipmentCustodyPage({ params }: { params: { projectId: 
   const [conditionAtHandover, setConditionAtHandover] = useState('GOOD');
   const [handoverNotes, setHandoverNotes] = useState('');
   const [busy, setBusy] = useState(false);
+  const [togglingUnitId, setTogglingUnitId] = useState<string | null>(null);
 
   const emitToast = (type: 'success' | 'error' | 'info', message: string) => {
     if (typeof window !== 'undefined') {
@@ -53,6 +54,11 @@ export default function EquipmentCustodyPage({ params }: { params: { projectId: 
   };
 
   const loadAll = async () => {
+    if (!projectId) {
+      setUnits([]); setTransfers([]); setProjects([]); setActiveProjectInfo(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [uData, tData, pRes, activeProjRes] = await Promise.all([
@@ -61,9 +67,9 @@ export default function EquipmentCustodyPage({ params }: { params: { projectId: 
         supabase.from('projects').select('id, name').order('name'),
         supabase.from('projects').select('id, name, company_name, contractor_name, contractor_address, logo_url').eq('id', projectId).maybeSingle(),
       ]);
-      setUnits(uData || []);
-      setTransfers(tData || []);
-      setProjects(pRes.data || []);
+      setUnits(Array.isArray(uData) ? uData : []);
+      setTransfers(Array.isArray(tData) ? tData : []);
+      setProjects(Array.isArray(pRes.data) ? pRes.data : []);
       setActiveProjectInfo(activeProjRes.data || null);
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal memuat data custody aset.');
@@ -77,6 +83,8 @@ export default function EquipmentCustodyPage({ params }: { params: { projectId: 
   }, [projectId]);
 
   const handleMarkCompanyOwned = async (unit: any) => {
+    if (togglingUnitId) return;
+    setTogglingUnitId(unit.id);
     try {
       const nextType = unit.ownership_type === 'COMPANY_OWNED' ? 'RENTED' : 'COMPANY_OWNED';
       const tag = unit.asset_tag || `AST-${String(unit.unit_code || '').toUpperCase().replace(/[^A-Z0-9-]/g, '')}`;
@@ -85,14 +93,17 @@ export default function EquipmentCustodyPage({ params }: { params: { projectId: 
         asset_tag: tag,
       });
       emitToast('success', `Status kepemilikan ${unit.unit_code} diperbarui menjadi ${nextType}.`);
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal memperbarui status aset.');
+    } finally {
+      setTogglingUnitId(null);
     }
   };
 
   const handleSubmitTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (!transferUnit || !toProjectId || !toCustodianName.trim()) {
       return emitToast('error', 'Pilih proyek tujuan dan isi nama PM/Penanggung Jawab penerima.');
     }
@@ -116,7 +127,7 @@ export default function EquipmentCustodyPage({ params }: { params: { projectId: 
       setToProjectId('');
       setToCustodianName('');
       setHandoverNotes('');
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal mengajukan serah terima aset.');
     } finally {
@@ -125,11 +136,12 @@ export default function EquipmentCustodyPage({ params }: { params: { projectId: 
   };
 
   const handleAcceptTransfer = async (transferId: string) => {
+    if (busy) return;
     setBusy(true);
     try {
       await acceptAssetCustodyTransfer(transferId, projectId);
       emitToast('success', 'Serah terima aset diterima! Custody & proyek pemilik unit resmi diperbarui.');
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal menerima serah terima aset.');
     } finally {
@@ -216,15 +228,17 @@ export default function EquipmentCustodyPage({ params }: { params: { projectId: 
                     <td className="p-4 text-xs font-medium text-slate-700">{u.equipment_categories?.name || '-'}</td>
                     <td className="p-4 text-center">
                       <button
+                        type="button"
+                        disabled={!canManage || togglingUnitId === u.id}
                         onClick={() => canManage && handleMarkCompanyOwned(u)}
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase disabled:opacity-50 ${
                           u.ownership_type === 'COMPANY_OWNED'
                             ? 'bg-indigo-100 text-indigo-700'
                             : 'bg-slate-100 text-slate-600'
                         }`}
                         title="Klik untuk ubah status Milik Perusahaan / Sewa"
                       >
-                        {u.ownership_type === 'COMPANY_OWNED' ? 'Milik Perusahaan' : 'Alat Sewa'}
+                        {togglingUnitId === u.id ? 'Menyimpan...' : u.ownership_type === 'COMPANY_OWNED' ? 'Milik Perusahaan' : 'Alat Sewa'}
                       </button>
                     </td>
                     <td className="p-4 text-xs font-bold text-slate-700">
@@ -404,7 +418,7 @@ export default function EquipmentCustodyPage({ params }: { params: { projectId: 
               <textarea rows={2} value={handoverNotes} onChange={(e) => setHandoverNotes(e.target.value)} placeholder="cth: Kunci kontak 2 pcs, HM 1540, tangki BBM 50%" className="w-full border rounded-lg p-2 text-sm" />
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t">
-              <button type="button" onClick={() => setTransferUnit(null)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600">Batal</button>
+              <button type="button" disabled={busy} onClick={() => setTransferUnit(null)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600 disabled:opacity-50">Batal</button>
               <button type="submit" disabled={busy} className="px-5 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold disabled:opacity-50">
                 {busy ? 'Menyimpan...' : 'Ajukan Serah Terima'}
               </button>
@@ -415,3 +429,4 @@ export default function EquipmentCustodyPage({ params }: { params: { projectId: 
     </div>
   );
 }
+

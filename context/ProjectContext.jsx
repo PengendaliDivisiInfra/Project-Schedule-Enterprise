@@ -27,7 +27,10 @@ export function ProjectProvider({ children }) {
     if (savedRole) setUserRole(savedRole);
     if (cachedProjects) {
       try {
-        setProjects(JSON.parse(cachedProjects));
+        const parsedProjects = JSON.parse(cachedProjects);
+        if (Array.isArray(parsedProjects)) {
+          setProjects(parsedProjects);
+        }
       } catch (e) {}
     }
 

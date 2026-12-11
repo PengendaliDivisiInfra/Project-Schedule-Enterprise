@@ -35,13 +35,27 @@ export default function EquipmentTimesheetPage({ params }) {
   const showToast = (msg, type = 'success') => { setToast({ msg, type }); setTimeout(() => setToast(null), 4000); };
 
   const fetchData = async () => {
+    if (!projectId) {
+      setEquipments([]); setContracts([]); setTimesheets([]);
+      setLoadingData(false);
+      return;
+    }
     setLoadingData(true);
     try {
-      const eqData = await getEquipmentUnits(projectId); setEquipments(eqData || []);
-      const contractData = await getEquipmentContracts(projectId); setContracts(contractData || []);
-      const tsData = await getTimesheetHistory(projectId);
-      setTimesheets(tsData || []);
-    } catch (err) { console.error(err); } finally { setLoadingData(false); }
+      const [eqData, contractData, tsData] = await Promise.all([
+        getEquipmentUnits(projectId),
+        getEquipmentContracts(projectId),
+        getTimesheetHistory(projectId)
+      ]);
+      setEquipments(Array.isArray(eqData) ? eqData : []);
+      setContracts(Array.isArray(contractData) ? contractData : []);
+      setTimesheets(Array.isArray(tsData) ? tsData : []);
+    } catch (err) {
+      console.error(err);
+      showToast(err?.message || 'Gagal memuat data timesheet.', 'error');
+    } finally {
+      setLoadingData(false);
+    }
   };
 
   useEffect(() => { fetchData(); }, [projectId]);
@@ -84,41 +98,92 @@ export default function EquipmentTimesheetPage({ params }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     if (!formData.contract_id) return showToast("Pilih Kontrak Sewa (PO) terlebih dahulu!", "error");
     if (isHmInvalid) return showToast("HM Akhir tidak boleh lebih kecil dari HM Awal!", "error");
-    
+
     setLoading(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("Sesi login tidak ditemukan.");
-      
-      await saveDailyTimesheet({ project_id: projectId, ...formData, hm_start: Number(formData.hm_start), hm_end: Number(formData.hm_end), standby_hours: Number(formData.standby_hours), breakdown_hours: Number(formData.breakdown_hours), status: 'Draft', created_by: user.id });
-      
+
+      await saveDailyTimesheet({
+        project_id: projectId,
+        ...formData,
+        hm_start: Number(formData.hm_start),
+        hm_end: Number(formData.hm_end),
+        standby_hours: Number(formData.standby_hours) || 0,
+        breakdown_hours: Number(formData.breakdown_hours) || 0,
+        status: 'Draft',
+        created_by: user.id
+      });
+
       showToast('Timesheet berhasil disimpan. Sisa BBM telah disesuaikan.', 'success');
       setFormData({ ...formData, hm_start: '', hm_end: '', standby_hours: 0, breakdown_hours: 0, notes: '' });
       setSelectedEq(null);
-      fetchData(); 
-    } catch (err) { showToast(err.message, 'error'); } finally { setLoading(false); }
+      await fetchData();
+    } catch (err) {
+      showToast(err?.message || 'Gagal menyimpan timesheet.', 'error');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleApprove = async (id) => {
+    if (loading) return;
     setLoading(true);
-    try { await approveTimesheet(id); showToast('Timesheet berhasil di-Approve.', 'success'); fetchData(); } 
-    catch (err) { showToast(err.message, 'error'); } finally { setLoading(false); }
+    try {
+      await approveTimesheet(id);
+      showToast('Timesheet berhasil di-Approve.', 'success');
+      await fetchData();
+    } catch (err) {
+      showToast(err?.message || 'Gagal menyetujui timesheet.', 'error');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSaveEdit = async (e) => {
-    e.preventDefault(); setLoading(true);
+    e.preventDefault();
+    if (!editData || loading) return;
+    const hmStartNum = Number(editData.hm_start);
+    const hmEndNum = Number(editData.hm_end);
+    if (!Number.isFinite(hmStartNum) || !Number.isFinite(hmEndNum) || hmEndNum < hmStartNum) {
+      return showToast('HM Akhir tidak boleh lebih kecil dari HM Awal!', 'error');
+    }
+    setLoading(true);
     try {
-      await updateTimesheet(editData.id, { hm_start: Number(editData.hm_start), hm_end: Number(editData.hm_end), standby_hours: Number(editData.standby_hours), breakdown_hours: Number(editData.breakdown_hours), log_date: editData.log_date, notes: editData.notes });
-      showToast('Timesheet diperbarui.', 'success'); setIsEditModalOpen(false); fetchData();
-    } catch (err) { showToast(err.message, 'error'); } finally { setLoading(false); }
+      await updateTimesheet(editData.id, {
+        hm_start: hmStartNum,
+        hm_end: hmEndNum,
+        standby_hours: Number(editData.standby_hours) || 0,
+        breakdown_hours: Number(editData.breakdown_hours) || 0,
+        log_date: editData.log_date,
+        notes: editData.notes
+      });
+      showToast('Timesheet diperbarui.', 'success');
+      setIsEditModalOpen(false);
+      await fetchData();
+    } catch (err) {
+      showToast(err?.message || 'Gagal memperbarui timesheet.', 'error');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleVoid = async () => {
-    if (!voidTarget) return; setLoading(true);
-    try { await voidTimesheet(voidTarget); showToast('Timesheet di-void.', 'success'); fetchData(); } 
-    catch (err) { showToast(err.message, 'error'); } finally { setLoading(false); setVoidTarget(null); }
+    if (!voidTarget || loading) return;
+    setLoading(true);
+    try {
+      await voidTimesheet(voidTarget);
+      showToast('Timesheet di-void.', 'success');
+      await fetchData();
+    } catch (err) {
+      showToast(err?.message || 'Gagal membatalkan timesheet.', 'error');
+    } finally {
+      setLoading(false);
+      setVoidTarget(null);
+    }
   };
 
   // 🟢 PERBAIKAN: Memastikan tipe data angka aman dan menggunakan formula aljabar yang benar
@@ -199,7 +264,7 @@ export default function EquipmentTimesheetPage({ params }) {
           {selectedEq && (
             <div className="bg-cyan-50 border border-cyan-200 rounded-lg p-3 flex justify-between items-center animate-in fade-in">
               <div className="flex items-center gap-2 text-cyan-800 font-bold"><Droplets size={18} className="text-cyan-600" /> Estimasi Sisa BBM di Tangki Saat Ini:</div>
-              <div className="font-mono font-bold text-lg text-cyan-700">{selectedEq.current_fuel?.toFixed(1) || '0'} Liter <span className="text-xs text-cyan-600 font-sans">/ {selectedEq.equipment_categories?.capacity_tank_liter || 0} L</span></div>
+              <div className="font-mono font-bold text-lg text-cyan-700">{(Number(selectedEq.current_fuel) || 0).toFixed(1)} Liter <span className="text-xs text-cyan-600 font-sans">/ {selectedEq.equipment_categories?.capacity_tank_liter || 0} L</span></div>
             </div>
           )}
 
@@ -291,21 +356,24 @@ export default function EquipmentTimesheetPage({ params }) {
                   const bH = Number(ts.breakdown_hours || 0);
                   const cConfig = ts.equipment_contracts;
                   const res = cConfig ? calculateRentalBilling(wH, sH, bH, cConfig) : { regular_volume: 0, overtime_volume: 0, quota_deduction: 0, status_text: '-' };
+                  const fuelRefillNum = Number(ts.fuel_refill) || 0;
+                  const fuelUsageNum = Number(ts.fuel_usage) || 0;
+                  const fuelBalanceNum = Number(ts.fuel_balance) || 0;
 
                   return (
-                    <tr key={idx} className="hover:bg-slate-50 transition-colors">
+                    <tr key={ts.id || idx} className="hover:bg-slate-50 transition-colors">
                       <td className="p-4 font-medium">{formatDate(ts.log_date)}</td>
                       <td className="p-4 font-bold text-indigo-700">{ts.equipment_units?.unit_code}</td>
                       <td className="p-4 text-right font-mono font-bold">{wH.toFixed(1)} J</td>
-                      <td className="p-4 text-center font-mono text-emerald-600 bg-emerald-50/30">{res.regular_volume.toFixed(1)}</td>
-                      <td className="p-4 text-center font-mono text-amber-600 bg-amber-50/30">{res.overtime_volume.toFixed(1)}</td>
-                      <td className="p-4 text-right font-mono font-bold text-blue-600">{ts.fuel_refill > 0 ? `${ts.fuel_refill.toFixed(0)} L` : '-'}</td>
-                      <td className="p-4 text-right font-mono text-red-600">{ts.fuel_usage > 0 ? `-${ts.fuel_usage.toFixed(1)} L` : '-'}</td>
-                      
-                      <td 
-                        className={`p-4 text-right font-mono font-bold ${ts.fuel_balance < 0 ? 'text-red-600 bg-red-50/30 cursor-help' : 'text-cyan-600 bg-cyan-50/30'}`}
+                      <td className="p-4 text-center font-mono text-emerald-600 bg-emerald-50/30">{(Number(res.regular_volume) || 0).toFixed(1)}</td>
+                      <td className="p-4 text-center font-mono text-amber-600 bg-amber-50/30">{(Number(res.overtime_volume) || 0).toFixed(1)}</td>
+                      <td className="p-4 text-right font-mono font-bold text-blue-600">{fuelRefillNum > 0 ? `${fuelRefillNum.toFixed(0)} L` : '-'}</td>
+                      <td className="p-4 text-right font-mono text-red-600">{fuelUsageNum > 0 ? `-${fuelUsageNum.toFixed(1)} L` : '-'}</td>
+
+                      <td
+                        className={`p-4 text-right font-mono font-bold ${fuelBalanceNum < 0 ? 'text-red-600 bg-red-50/30 cursor-help' : 'text-cyan-600 bg-cyan-50/30'}`}
                         onMouseEnter={(e) => {
-                          if (ts.fuel_balance < 0) {
+                          if (fuelBalanceNum < 0) {
                             const rect = e.currentTarget.getBoundingClientRect();
                             setTooltip({ show: true, x: rect.left - 100, y: rect.bottom + 8 });
                           }
@@ -313,8 +381,8 @@ export default function EquipmentTimesheetPage({ params }) {
                         onMouseLeave={() => setTooltip({ show: false, x: 0, y: 0 })}
                       >
                         <div className="flex items-center justify-end gap-1">
-                          {ts.fuel_balance < 0 && <AlertTriangle size={14} className="text-red-600 animate-pulse" />}
-                          {ts.fuel_balance?.toFixed(1) || '0'} L
+                          {fuelBalanceNum < 0 && <AlertTriangle size={14} className="text-red-600 animate-pulse" />}
+                          {fuelBalanceNum.toFixed(1)} L
                         </div>
                       </td>
 
@@ -324,7 +392,7 @@ export default function EquipmentTimesheetPage({ params }) {
                       <td className="p-4 text-center">
                         {ts.status === 'Draft' ? (
                           <div className="flex items-center justify-center gap-2">
-                            <button onClick={() => handleApprove(ts.id)} className="text-emerald-600 p-1.5 bg-emerald-50 rounded-lg hover:bg-emerald-100" title="Approve"><ThumbsUp size={16} /></button>
+                            <button type="button" disabled={loading} onClick={() => handleApprove(ts.id)} className="text-emerald-600 p-1.5 bg-emerald-50 rounded-lg hover:bg-emerald-100 disabled:opacity-50" title="Approve"><ThumbsUp size={16} /></button>
                             <button onClick={() => { setEditData({...ts}); setIsEditModalOpen(true); }} className="text-blue-600 p-1.5 bg-blue-50 rounded-lg hover:bg-blue-100" title="Edit"><Edit size={16} /></button>
                             <button onClick={() => setVoidTarget(ts.id)} className="text-red-600 p-1.5 bg-red-50 rounded-lg hover:bg-red-100" title="Void"><Trash2 size={16} /></button>
                           </div>
@@ -427,7 +495,7 @@ export default function EquipmentTimesheetPage({ params }) {
                 <div><label className="block text-xs font-bold mb-1">Jam Breakdown</label><input type="number" step="0.1" value={editData.breakdown_hours} onChange={e => setEditData({...editData, breakdown_hours: e.target.value})} className="w-full border rounded-lg p-2.5 text-sm font-mono" /></div>
               </div>
               <div className="pt-4 flex justify-end gap-2 border-t mt-4">
-                <button type="button" onClick={() => setIsEditModalOpen(false)} className="px-4 py-2 text-sm font-bold text-slate-600 bg-slate-100 rounded-lg">Batal</button>
+                <button type="button" disabled={loading} onClick={() => setIsEditModalOpen(false)} className="px-4 py-2 text-sm font-bold text-slate-600 bg-slate-100 rounded-lg disabled:opacity-50">Batal</button>
                 <button type="submit" disabled={loading} className="px-4 py-2 text-sm font-bold text-white bg-indigo-600 rounded-lg">{loading ? <Loader2 className="animate-spin" size={16} /> : 'Simpan'}</button>
               </div>
             </form>
@@ -442,7 +510,7 @@ export default function EquipmentTimesheetPage({ params }) {
             <h3 className="text-lg font-bold text-slate-800 mb-2">Batalkan Timesheet?</h3>
             <p className="text-sm text-slate-500 mb-6">Data akan di-soft delete.</p>
             <div className="flex gap-3 justify-center">
-              <button onClick={() => setVoidTarget(null)} className="flex-1 px-4 py-2 text-sm font-bold text-slate-600 bg-slate-100 rounded-xl">Batal</button>
+              <button type="button" disabled={loading} onClick={() => setVoidTarget(null)} className="flex-1 px-4 py-2 text-sm font-bold text-slate-600 bg-slate-100 rounded-xl disabled:opacity-50">Batal</button>
               <button onClick={handleVoid} disabled={loading} className="flex-1 px-4 py-2 text-sm font-bold text-white bg-red-600 rounded-xl">Ya, Batalkan</button>
             </div>
           </div>

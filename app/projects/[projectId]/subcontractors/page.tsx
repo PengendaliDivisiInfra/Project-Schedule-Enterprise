@@ -207,7 +207,13 @@ export default function SubcontractorsPage() {
   };
 
   const loadData = async () => {
-    if (!projectId) return;
+    if (!projectId) {
+      setSubcons([]);
+      setSpks([]);
+      setProjectData(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [s, sp, proj] = await Promise.all([
@@ -217,13 +223,13 @@ export default function SubcontractorsPage() {
           .from('projects')
           .select('name, location, company_name, contractor_address, logo_url')
           .eq('id', projectId)
-          .single(),
+          .maybeSingle(),
       ]);
-      setSubcons(s);
-      setSpks(sp);
-      setProjectData(proj.data);
+      setSubcons(Array.isArray(s) ? s : []);
+      setSpks(Array.isArray(sp) ? sp : []);
+      setProjectData(proj.data || null);
     } catch (error: any) {
-      showToast(error.message, 'error');
+      showToast(error?.message || 'Gagal memuat data subkontraktor.', 'error');
     } finally {
       setLoading(false);
     }
@@ -234,7 +240,7 @@ export default function SubcontractorsPage() {
   }, [projectId]);
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isDeleting) return;
     setIsDeleting(true);
     try {
       if (deleteTarget.type === 'vendor') {
@@ -244,10 +250,10 @@ export default function SubcontractorsPage() {
         await softDeleteSPK(deleteTarget.id);
         showToast('SPK berhasil dibatalkan (Void)', 'success');
       }
-      loadData();
       setDeleteTarget(null);
+      await loadData();
     } catch (error: any) {
-      showToast(error.message, 'error');
+      showToast(error?.message || 'Gagal menghapus data.', 'error');
     } finally {
       setIsDeleting(false);
     }
@@ -775,7 +781,7 @@ export default function SubcontractorsPage() {
       />
       <ConfirmModal
         isOpen={!!deleteTarget}
-        onClose={() => setDeleteTarget(null)}
+        onClose={() => !isDeleting && setDeleteTarget(null)}
         onConfirm={handleDeleteConfirm}
         title={
           deleteTarget?.type === 'vendor' ? 'Hapus Vendor' : 'Batalkan SPK'

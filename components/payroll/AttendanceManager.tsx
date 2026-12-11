@@ -48,22 +48,41 @@ export function AttendanceManager({ projectId }: { projectId: string }) {
   // ==========================================
   // FETCH DATA
   // ==========================================
+  const handleSwitchViewMode = (mode: 'matrix' | 'daily') => {
+    if (mode === viewMode) return;
+    setLoading(true);
+    setData([]);
+    setViewMode(mode);
+  };
+
   const loadData = async () => {
     if (!projectId) { setLoading(false); return; }
+    if (viewMode === 'matrix' && (!monthStr || !/^\d{4}-\d{2}$/.test(monthStr))) {
+      setData([]);
+      setLoading(false);
+      return;
+    }
+    if (viewMode === 'daily' && !dateStr) {
+      setData([]);
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setIsSaved(false);
     try {
       if (viewMode === 'matrix') {
-        const { result } = await getMonthlyAttendance(projectId, monthStr);
-        setData(result || []); 
+        const response = await getMonthlyAttendance(projectId, monthStr);
+        setData(Array.isArray(response?.result) ? response.result : []);
       } else {
         const res = await getAttendanceByDate(projectId, dateStr);
-        setData(res || []); 
-        const hasUnmarked = res.some((row: any) => row.status === 'Unmarked');
-        if (!hasUnmarked && res.length > 0) setIsSaved(true);
+        const safeRes = Array.isArray(res) ? res : [];
+        setData(safeRes);
+        const hasUnmarked = safeRes.some((row: any) => row.status === 'Unmarked');
+        if (!hasUnmarked && safeRes.length > 0) setIsSaved(true);
       }
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal memuat data absensi.', 'error');
     } finally {
       setLoading(false);
     }
@@ -75,10 +94,14 @@ export function AttendanceManager({ projectId }: { projectId: string }) {
   // LOGIKA MATRIX BULANAN
   // ==========================================
   const matrixDates = useMemo(() => {
-    const year = parseInt(monthStr.split('-')[0]);
-    const month = parseInt(monthStr.split('-')[1]);
+    if (!monthStr || !/^\d{4}-\d{2}$/.test(monthStr)) return [];
+    const [yearStr, mStr] = monthStr.split('-');
+    const year = parseInt(yearStr, 10);
+    const month = parseInt(mStr, 10);
+    if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) return [];
     const days = getDaysInMonth(year, month);
-    
+    if (!Number.isFinite(days) || days <= 0) return [];
+
     return Array.from({ length: days }, (_, i) => {
       const d = new Date(year, month - 1, i + 1);
       const dStr = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split('T')[0];
@@ -125,7 +148,7 @@ export function AttendanceManager({ projectId }: { projectId: string }) {
   };
 
   const handleSavePopover = async () => {
-    if (!editingCell || !projectId) return;
+    if (!editingCell || !projectId || isSavingCell) return;
     setIsSavingCell(true);
     try {
       await saveAttendance({
@@ -139,9 +162,9 @@ export function AttendanceManager({ projectId }: { projectId: string }) {
       });
       showToast("Absensi berhasil diperbarui.", "success");
       setEditingCell(null);
-      loadData();
+      await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal memperbarui absensi.', 'error');
     } finally {
       setIsSavingCell(false);
     }
@@ -184,8 +207,9 @@ export function AttendanceManager({ projectId }: { projectId: string }) {
   };
 
   const executeDailySave = async () => {
-    if (!canEdit || !projectId) return;
-    const validData = data.filter(row => row.status !== 'Unmarked');
+    if (!canEdit || !projectId || isSaving) return;
+    const safeData = Array.isArray(data) ? data : [];
+    const validData = safeData.filter(row => row.status && row.status !== 'Unmarked');
     if (validData.length === 0) return showToast("Tidak ada data yang diubah.", "error");
 
     setIsSaving(true);
@@ -196,8 +220,8 @@ export function AttendanceManager({ projectId }: { projectId: string }) {
           employee_id: row.id,
           attendance_date: dateStr,
           status: row.status,
-          clock_in: row.clock_in,
-          clock_out: row.clock_out,
+          clock_in: row.clock_in || '',
+          clock_out: row.clock_out || '',
           overtime_hours: Number(row.overtime_hours) || 0,
           notes: row.notes || ''
         });
@@ -205,7 +229,7 @@ export function AttendanceManager({ projectId }: { projectId: string }) {
       showToast("Absensi berhasil disimpan!", "success");
       setIsSaved(true);
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal menyimpan absensi harian.', 'error');
     } finally {
       setIsSaving(false);
     }
@@ -248,8 +272,9 @@ export function AttendanceManager({ projectId }: { projectId: string }) {
   // FILTER & SUMMARY
   // ==========================================
   const filteredData = useMemo(() => {
-    return data.filter(row => {
-      const matchSearch = row.name.toLowerCase().includes(searchQuery.toLowerCase());
+    const safeData = Array.isArray(data) ? data : [];
+    return safeData.filter(row => {
+      const matchSearch = String(row?.name || '').toLowerCase().includes(searchQuery.toLowerCase());
       const matchFilter = filterType === 'ALL' || row.employee_type === filterType;
       return matchSearch && matchFilter;
     });
@@ -292,10 +317,10 @@ export function AttendanceManager({ projectId }: { projectId: string }) {
         <div className="flex flex-wrap items-center gap-3 w-full xl:w-auto">
           {/* View Switcher */}
           <div className="flex bg-slate-100 p-1 rounded-xl">
-            <button onClick={() => setViewMode('matrix')} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${viewMode === 'matrix' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}>
+            <button type="button" onClick={() => handleSwitchViewMode('matrix')} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${viewMode === 'matrix' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}>
               <LayoutGrid size={16} /> Matriks
             </button>
-            <button onClick={() => setViewMode('daily')} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${viewMode === 'daily' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}>
+            <button type="button" onClick={() => handleSwitchViewMode('daily')} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${viewMode === 'daily' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}>
               <List size={16} /> Harian
             </button>
           </div>
@@ -570,21 +595,21 @@ export function AttendanceManager({ projectId }: { projectId: string }) {
                         
                         <td className="p-4 text-center">
                           <div className="relative inline-block w-20">
-                            <input 
-                              type="number" 
-                              min="0" 
-                              step="0.5" 
-                              value={row.overtime_hours} 
-                              onChange={e => handleDailyChange(row.id, 'overtime_hours', e.target.value)} 
-                              disabled={!canEdit || row.status !== 'Present'} 
-                              className="w-full border border-slate-300 rounded-lg p-1.5 text-center font-mono font-bold text-slate-700 bg-white focus:ring-2 focus:ring-indigo-500 outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200" 
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.5"
+                              value={row.overtime_hours ?? 0}
+                              onChange={e => handleDailyChange(row.id, 'overtime_hours', e.target.value)}
+                              disabled={!canEdit || row.status !== 'Present'}
+                              className="w-full border border-slate-300 rounded-lg p-1.5 text-center font-mono font-bold text-slate-700 bg-white focus:ring-2 focus:ring-indigo-500 outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200"
                             />
                           </div>
                         </td>
-                        
+
                         <td className="p-4 w-full">
                           <div className="flex items-center gap-2">
-                            <input type="text" value={row.notes} onChange={e => handleDailyChange(row.id, 'notes', e.target.value)} disabled={!canEdit || row.status === 'Unmarked'} placeholder="Tambahkan keterangan..." className="w-full min-w-[150px] border border-slate-300 hover:border-indigo-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 bg-white rounded-lg p-2 text-sm outline-none transition-all disabled:bg-slate-50 disabled:border-slate-200 placeholder:text-slate-400 font-medium" />
+                            <input type="text" value={row.notes || ''} onChange={e => handleDailyChange(row.id, 'notes', e.target.value)} disabled={!canEdit || row.status === 'Unmarked'} placeholder="Tambahkan keterangan..." className="w-full min-w-[150px] border border-slate-300 hover:border-indigo-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 bg-white rounded-lg p-2 text-sm outline-none transition-all disabled:bg-slate-50 disabled:border-slate-200 placeholder:text-slate-400 font-medium" />
                             {(row.status === 'Sick' || row.status === 'Leave') && canEdit && (
                               <button className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="Lampirkan Surat Dokter/Bukti">
                                 <Paperclip className="w-4 h-4" />

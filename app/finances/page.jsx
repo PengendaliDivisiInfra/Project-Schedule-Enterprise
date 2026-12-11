@@ -78,6 +78,7 @@ export default function CashFlowPage() {
   const [mfaOtp, setMfaOtp] = useState('');
   const [verifyingMfa, setVerifyingMfa] = useState(false);
   const [pendingApprovalAction, setPendingApprovalAction] = useState(null);
+  const [processingFlowId, setProcessingFlowId] = useState(null);
 
   const [formData, setFormData] = useState({
     type: 'OUT', category: 'Material', description: '', amount: 0, 
@@ -111,15 +112,16 @@ export default function CashFlowPage() {
     // 1. TAMPILKAN DARI CACHE (Agar instan saat offline)
     const cached = getFromCache(cacheKey);
     if (cached) {
-      setFlows(cached.flows || []);
-      setTasks(cached.tasks || []);
-      setCostControlData(cached.tasks || []);
+      setFlows(Array.isArray(cached.flows) ? cached.flows : []);
+      const cachedTasks = Array.isArray(cached.tasks) ? cached.tasks : [];
+      setTasks(cachedTasks);
+      setCostControlData(cachedTasks);
       setProjectData(cached.projectData || null);
-      setArData(cached.arData || []);
-      setApData(cached.apData || []);
-      setTotalAr(cached.totalAr || 0);
-      setTotalAp(cached.totalAp || 0);
-      setChartData(cached.chartData || []);
+      setArData(Array.isArray(cached.arData) ? cached.arData : []);
+      setApData(Array.isArray(cached.apData) ? cached.apData : []);
+      setTotalAr(Number(cached.totalAr) || 0);
+      setTotalAp(Number(cached.totalAp) || 0);
+      setChartData(Array.isArray(cached.chartData) ? cached.chartData : []);
     }
 
     // 2. CEK KONEKSI
@@ -134,13 +136,14 @@ export default function CashFlowPage() {
     // 3. FETCH ONLINE (Kode asli Anda)
     try {
       // 1. Ambil data Cash Flows
-      const { data: flowData } = await supabase
+      const { data: flowData, error: flowErr } = await supabase
         .from('cash_flows')
         .select('*')
         .eq('project_id', projectId)
         .eq('is_deleted', false)
         .order('transaction_date', { ascending: false });
-      if (flowData) setFlows(flowData);
+      if (flowErr) throw flowErr;
+      setFlows(Array.isArray(flowData) ? flowData : []);
 
       // 2. Ambil data WBS 3-Lapisan Anggaran (Pagu RAB, Committed PO/SPK/Pending, Actual, Available)
       const [wbs3Layer, projBudgetSum, rulesList, rfData, ccosData, unappData] = await Promise.all([
@@ -170,7 +173,7 @@ export default function CashFlowPage() {
         .from('projects')
         .select('contract_value, name')
         .eq('id', projectId)
-        .single();
+        .maybeSingle();
       if (projData) setProjectData(projData);
 
       // 4. Ambil Data AR
@@ -254,13 +257,14 @@ export default function CashFlowPage() {
 
     } catch (err) {
       console.error("Error fetching finances:", err);
+      showToast('danger', 'Gagal memuat data keuangan: ' + (err?.message || 'Gangguan jaringan'));
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { 
-    if (projectId) fetchData();
+  useEffect(() => {
+    fetchData();
     getMfaStatus().then(setMfaStatus).catch(() => {});
   }, [projectId]);
 
@@ -273,8 +277,9 @@ export default function CashFlowPage() {
   };
 
   const executeTieredDecision = async (id, decision) => {
-    if (!projectId) return;
+    if (!projectId || processingFlowId) return;
     const prevRow = flows.find((row) => row.id === id) || null;
+    setProcessingFlowId(id);
     try {
       const res = await processTieredApproval({
         recordId: id,
@@ -307,14 +312,17 @@ export default function CashFlowPage() {
       } else {
         showToast(decision === 'Approved' ? 'success' : 'danger', `Transaksi berhasil di-${res.approval_status}!`);
       }
-      fetchData();
+      await fetchData();
     } catch (err) {
       showToast('danger', err?.message || 'Gagal memproses persetujuan berjenjang.');
+    } finally {
+      setProcessingFlowId(null);
     }
   };
 
   const triggerApprovalDecision = async (id, decision) => {
-    if (!navigator.onLine) return showToast('danger', 'Tidak bisa memproses persetujuan saat offline.');
+    if (processingFlowId) return;
+    if (typeof window !== 'undefined' && !navigator.onLine) return showToast('danger', 'Tidak bisa memproses persetujuan saat offline.');
     if (!canApprove) return showToast('danger', 'Akses ditolak: Hanya Approver yang berwenang.');
 
     if (mfaStatus?.needsChallenge && mfaStatus.verifiedFactors?.[0]?.id) {
@@ -329,6 +337,7 @@ export default function CashFlowPage() {
 
   const handleVerifyMfaAndApprove = async (e) => {
     e.preventDefault();
+    if (verifyingMfa) return;
     const factorId = mfaStatus?.verifiedFactors?.[0]?.id;
     if (!factorId || !pendingApprovalAction) return;
 
@@ -351,7 +360,8 @@ export default function CashFlowPage() {
   const handleReject = (id) => triggerApprovalDecision(id, 'Rejected');
 
   const handleVoid = async () => {
-    if (!navigator.onLine) return showToast('danger', 'Tidak bisa void saat offline.');
+    if (isVoiding) return;
+    if (typeof window !== 'undefined' && !navigator.onLine) return showToast('danger', 'Tidak bisa void saat offline.');
     if (!voidTarget || !voidReason.trim()) return showToast('danger', 'Alasan VOID wajib diisi!');
     setIsVoiding(true);
     try {
@@ -373,8 +383,14 @@ export default function CashFlowPage() {
 
       invalidateCache(`finances_${projectId}`);
       showToast('success', 'Transaksi berhasil dibatalkan (VOID).');
-      setVoidTarget(null); setVoidReason(''); fetchData();
-    } catch (err) { showToast('danger', err.message); } finally { setIsVoiding(false); }
+      setVoidTarget(null);
+      setVoidReason('');
+      await fetchData();
+    } catch (err) {
+      showToast('danger', err?.message || 'Gagal membatalkan transaksi.');
+    } finally {
+      setIsVoiding(false);
+    }
   };
 
   const effectiveAvailableBudget =
@@ -407,8 +423,14 @@ export default function CashFlowPage() {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (isSaving || isUploading) return;
     if (!projectId) return showToast('danger', "ID Proyek tidak ditemukan.");
-    if (!navigator.onLine) return showToast('danger', 'Tidak bisa menyimpan data finansial saat offline.');
+    if (typeof window !== 'undefined' && !navigator.onLine) return showToast('danger', 'Tidak bisa menyimpan data finansial saat offline.');
+
+    const amountNum = Number(formData.amount);
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      return showToast('danger', 'Nominal transaksi harus lebih besar dari Rp 0.');
+    }
 
     const isUploadRequired = formData.type === 'OUT' && (formData.payment_method === 'Petty Cash' || formData.payment_method === 'Tunai');
     if (isUploadRequired && !file) return showToast('danger', "Wajib unggah bukti untuk Tunai/Petty Cash!");
@@ -458,13 +480,21 @@ export default function CashFlowPage() {
           .eq('id', rpcRes.id);
       }
 
+      invalidateCache(`finances_${projectId}`);
       const stepsCount = rpcRes?.required_approval_steps || 1;
       setIsModalOpen(false);
       showToast('success', `Transaksi diajukan dengan penguncian anggaran (${stepsCount} tahap approval)!`);
       setFormData({ type: 'OUT', category: 'Material', description: '', amount: 0, transaction_date: new Date().toISOString().split('T')[0], payment_method: 'Transfer', vendor_or_ref: '', wbs_code: '', approval_status: 'Pending', overbudget_reason: '', is_variation_work: false, cco_id: '' });
-      setFile(null); setSelectedWbsBudget(null); setSelectedWbsRow(null); fetchData();
-    } catch (error) { showToast('danger', error.message); } 
-    finally { setIsSaving(false); setIsUploading(false); }
+      setFile(null);
+      setSelectedWbsBudget(null);
+      setSelectedWbsRow(null);
+      await fetchData();
+    } catch (error) {
+      showToast('danger', error?.message || 'Gagal menyimpan transaksi.');
+    } finally {
+      setIsSaving(false);
+      setIsUploading(false);
+    }
   };
 
   // --- KALKULASI KPI ---
@@ -473,7 +503,9 @@ export default function CashFlowPage() {
   const totalOut = validFlows.filter(f => ['OUT', 'Expense'].includes(f.type) && f.approval_status === 'Approved').reduce((sum, f) => sum + Number(f.amount), 0);  
   const netCash = totalIn - totalOut;
 
-  const totalActualCost = costControlData.filter(c => c.wbs_code.includes('.')).reduce((sum, c) => sum + Number(c.total_pengeluaran_aktual), 0);
+  const totalActualCost = (Array.isArray(costControlData) ? costControlData : [])
+    .filter(c => String(c?.wbs_code || '').includes('.'))
+    .reduce((sum, c) => sum + (Number(c.total_pengeluaran_aktual) || 0), 0);
   const contractValue = Number(projectData?.contract_value || 0);
   const estimatedProfit = contractValue - totalActualCost;
 
@@ -701,8 +733,10 @@ export default function CashFlowPage() {
                           return eligible ? (
                             <div className="flex flex-col items-center gap-1">
                               <div className="flex gap-2 justify-center">
-                                <button onClick={() => handleApprove(f.id)} className="bg-green-100 text-green-700 hover:bg-green-200 px-2 py-1 rounded text-xs font-bold" title={`Approve Tahap ${currStep}/${totalSteps} (${reqRole})`}><ShieldCheck size={14}/></button>
-                                <button onClick={() => handleReject(f.id)} className="bg-red-100 text-red-700 hover:bg-red-200 px-2 py-1 rounded text-xs font-bold" title="Reject"><X size={14}/></button>
+                                <button type="button" disabled={processingFlowId === f.id} onClick={() => handleApprove(f.id)} className="bg-green-100 text-green-700 hover:bg-green-200 disabled:opacity-50 px-2 py-1 rounded text-xs font-bold" title={`Approve Tahap ${currStep}/${totalSteps} (${reqRole})`}>
+                                  {processingFlowId === f.id ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14}/>}
+                                </button>
+                                <button type="button" disabled={processingFlowId === f.id} onClick={() => handleReject(f.id)} className="bg-red-100 text-red-700 hover:bg-red-200 disabled:opacity-50 px-2 py-1 rounded text-xs font-bold" title="Reject"><X size={14}/></button>
                               </div>
                               {totalSteps > 1 && (
                                 <span className="text-[9px] font-bold text-indigo-600">Tahap {currStep}/{totalSteps}</span>
@@ -1001,7 +1035,7 @@ export default function CashFlowPage() {
                 <textarea required rows="3" value={voidReason} onChange={e => setVoidReason(e.target.value)} placeholder="cth: Salah input nominal, duplikasi transaksi, dll." className="w-full border border-slate-300 p-2 rounded-lg text-sm focus:ring-2 focus:ring-red-500 outline-none resize-none" />
               </div>
               <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
-                <button onClick={() => setVoidTarget(null)} className="px-4 py-2 text-sm font-bold text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50">Batal</button>
+                <button type="button" disabled={isVoiding} onClick={() => setVoidTarget(null)} className="px-4 py-2 text-sm font-bold text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50">Batal</button>
                 <button onClick={handleVoid} disabled={isVoiding || !voidReason.trim()} className="px-6 py-2 text-sm font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg shadow-md transition-colors flex items-center gap-2 disabled:bg-red-400">
                   {isVoiding ? <Loader2 className="animate-spin" size={16}/> : <Trash2 size={16}/>} Konfirmasi VOID
                 </button>
@@ -1168,7 +1202,7 @@ export default function CashFlowPage() {
               </div>
 
               <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 mt-6">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-sm font-bold text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors">Batal</button>
+                <button type="button" disabled={isSaving || isUploading} onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-sm font-bold text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-50">Batal</button>
                 <button type="submit" disabled={isSaving || isUploading || isHardBlocked} className={`px-6 py-2 text-sm font-bold text-white rounded-lg shadow-md transition-all flex items-center gap-2 ${(isSaving || isUploading || isHardBlocked) ? 'bg-slate-400 cursor-not-allowed' : isOverbudget ? 'bg-orange-500 hover:bg-orange-600' : 'bg-indigo-600 hover:bg-indigo-700'}`}>
                   {(isSaving || isUploading) ? <><Loader2 size={16} className="animate-spin" /> Memproses...</> : isHardBlocked ? <><AlertTriangle size={16}/> Diblokir (Hard-Stop)</> : <><Save size={16}/> Ajukan Transaksi</>}
                 </button>
@@ -1227,3 +1261,4 @@ export default function CashFlowPage() {
     </div>
   );
 }
+

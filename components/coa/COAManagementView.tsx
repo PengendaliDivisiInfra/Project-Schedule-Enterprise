@@ -18,6 +18,13 @@ export default function COAManagementView() {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingCoa, setEditingCoa] = useState<COA | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const emitToast = (type: 'success' | 'error', message: string) => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('app-toast', { detail: { type, message } }));
+    }
+  };
 
   useEffect(() => {
     fetchData();
@@ -27,30 +34,39 @@ export default function COAManagementView() {
     setLoading(true);
     try {
       const data = await coaService.getActiveCOAs();
-      setCoas(data);
-    } catch (err) {
+      setCoas(Array.isArray(data) ? data : []);
+    } catch (err: any) {
       console.error(err);
+      emitToast('error', err?.message || 'Gagal memuat daftar kode akun (COA).');
     } finally {
       setLoading(false);
     }
   };
 
   const filteredCoas = useMemo(() => {
-    return coas.filter(c => {
-      const matchSearch = c.nama_akun.toLowerCase().includes(search.toLowerCase()) || c.kode_akun.includes(search);
+    const safeCoas = Array.isArray(coas) ? coas : [];
+    return safeCoas.filter(c => {
+      const matchSearch =
+        String(c?.nama_akun || '').toLowerCase().includes(search.toLowerCase()) ||
+        String(c?.kode_akun || '').includes(search);
       const matchCategory = categoryFilter ? c.kategori_sak === categoryFilter : true;
       return matchSearch && matchCategory;
     });
   }, [coas, search, categoryFilter]);
 
   const handleSoftDelete = async () => {
-    if (!deleteId) return;
+    if (!deleteId || isDeleting) return;
+    setIsDeleting(true);
     try {
       await coaService.softDeleteCOA(deleteId);
-      await fetchData();
+      emitToast('success', 'Kode akun berhasil dinonaktifkan.');
       setDeleteId(null);
-    } catch (err) {
+      await fetchData();
+    } catch (err: any) {
       console.error(err);
+      emitToast('error', err?.message || 'Gagal menonaktifkan kode akun.');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -150,12 +166,13 @@ export default function COAManagementView() {
         onSuccess={fetchData} 
       />
 
-      <ConfirmModal 
+      <ConfirmModal
         isOpen={!!deleteId}
         title="Hapus Akun"
         message="Apakah Anda yakin ingin menonaktifkan akun ini? Data historis tidak akan terhapus (Soft Delete)."
+        isLoading={isDeleting}
         onConfirm={handleSoftDelete}
-        onClose={() => setDeleteId(null)}
+        onClose={() => !isDeleting && setDeleteId(null)}
       />
     </div>
   );

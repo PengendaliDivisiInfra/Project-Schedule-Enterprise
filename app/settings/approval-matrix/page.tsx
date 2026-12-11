@@ -88,7 +88,7 @@ export default function ApprovalMatrixPage() {
     setLoading(true);
     try {
       const data = await listApprovalRules(activeProjectId);
-      setRules(data);
+      setRules(Array.isArray(data) ? data : []);
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal memuat matriks approval.');
     } finally {
@@ -155,12 +155,16 @@ export default function ApprovalMatrixPage() {
 
   const handleSaveRule = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     if (!ruleName.trim()) return emitToast('error', 'Nama aturan wajib diisi.');
     if (approverRoles.length === 0) return emitToast('error', 'Pilih minimal 1 peran approver.');
 
     const minVal = Number(minAmount) || 0;
     const maxVal = maxAmount.trim() === '' ? null : Number(maxAmount);
-    if (maxVal !== null && maxVal < minVal) {
+    if (!Number.isFinite(minVal) || minVal < 0) {
+      return emitToast('error', 'Nominal minimum harus berupa angka >= 0.');
+    }
+    if (maxVal !== null && (!Number.isFinite(maxVal) || maxVal < minVal)) {
       return emitToast('error', 'Nominal maksimum tidak boleh lebih kecil dari nominal minimum.');
     }
 
@@ -193,7 +197,7 @@ export default function ApprovalMatrixPage() {
   };
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget?.id) return;
+    if (!deleteTarget?.id || deleting) return;
     setDeleting(true);
     try {
       await deleteApprovalRule(deleteTarget.id, activeProjectId);
@@ -371,12 +375,12 @@ export default function ApprovalMatrixPage() {
                       </td>
                       <td className="p-4">
                         <div className="flex flex-wrap items-center gap-1">
-                          {rule.approver_roles.map((r, idx) => (
+                          {(Array.isArray(rule.approver_roles) ? rule.approver_roles : []).map((r, idx, arr) => (
                             <span key={`${rule.id}-${r}-${idx}`} className="inline-flex items-center gap-1">
                               <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">
                                 {idx + 1}. {r}
                               </span>
-                              {idx < rule.approver_roles.length - 1 && (
+                              {idx < arr.length - 1 && (
                                 <ArrowRight size={12} className="text-slate-400" />
                               )}
                             </span>
@@ -578,8 +582,9 @@ export default function ApprovalMatrixPage() {
               <div className="flex justify-end gap-3 pt-4 border-t">
                 <button
                   type="button"
+                  disabled={saving}
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 text-sm font-bold text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50"
+                  className="px-4 py-2 text-sm font-bold text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50"
                 >
                   Batal
                 </button>
@@ -603,8 +608,9 @@ export default function ApprovalMatrixPage() {
         message={`Anda yakin ingin menghapus aturan "${deleteTarget?.rule_name || ''}" dari matriks persetujuan?`}
         isLoading={deleting}
         onConfirm={handleDeleteConfirm}
-        onClose={() => setDeleteTarget(null)}
+        onClose={() => !deleting && setDeleteTarget(null)}
       />
     </div>
   );
 }
+

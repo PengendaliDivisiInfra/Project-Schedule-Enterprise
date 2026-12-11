@@ -29,8 +29,11 @@ export default function CalendarSettingsPage() {
   };
 
   useEffect(() => {
-    if (!activeProjectId) return;
-    
+    if (!activeProjectId) {
+      setLoading(false);
+      return;
+    }
+
     fetchCalendarSettings();
 
     const channel = supabase.channel('realtime-calendar')
@@ -95,7 +98,7 @@ export default function CalendarSettingsPage() {
           .eq('calendar_id', calData.id)
           .order('exception_date', { ascending: true });
 
-        setHolidays(excData || []);
+        setHolidays(Array.isArray(excData) ? excData : []);
       }
     } catch (error) {
       console.error(error);
@@ -135,11 +138,12 @@ export default function CalendarSettingsPage() {
   };
 
   const handleSave = async () => {
+    if (saving) return;
     if (!calendarId) return showToast("Gagal: ID Kalender tidak ditemukan.", "error");
-    
+
     setSaving(true);
     isSavingRef.current = true; // Kunci Realtime agar tidak menimpa data lokal
-    
+
     try {
       const { data: updatedCal, error: calError } = await supabase
         .from('calendars')
@@ -150,28 +154,28 @@ export default function CalendarSettingsPage() {
       if (calError) throw calError;
       if (!updatedCal || updatedCal.length === 0) throw new Error("Gagal update kalender (Periksa RLS).");
 
-      await supabase.from('calendar_exceptions').delete().eq('calendar_id', calendarId);
-      
+      const { error: delErr } = await supabase.from('calendar_exceptions').delete().eq('calendar_id', calendarId);
+      if (delErr) throw delErr;
+
       if (holidays.length > 0) {
         const inserts = holidays.map(h => ({
           calendar_id: calendarId,
           exception_date: h.exception_date,
           description: h.description
         }));
-        
+
         const { error: excError } = await supabase.from('calendar_exceptions').insert(inserts);
         if (excError) throw excError;
       }
 
       showToast("Kalender Kerja berhasil disimpan.", "success");
-      
     } catch (error) {
       console.error(error);
-      showToast("Gagal menyimpan kalender: " + error.message, "error");
+      showToast("Gagal menyimpan kalender: " + (error?.message || 'Gangguan jaringan'), "error");
     } finally {
       setSaving(false);
       // Buka kunci Realtime setelah 1 detik agar transisi database selesai
-      setTimeout(() => { isSavingRef.current = false; }, 1000); 
+      setTimeout(() => { isSavingRef.current = false; }, 1000);
     }
   };
 

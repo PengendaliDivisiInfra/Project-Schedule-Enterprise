@@ -65,23 +65,34 @@ export default function BalanceSheetPage() {
   }, [signatures, projectId]);
 
   const fetchData = async () => {
-    if (!projectId) return;
+    if (!projectId) {
+      setData(null);
+      setLoading(false);
+      return;
+    }
+    if (startDate && asOfDate && startDate > asOfDate) {
+      showToast('Tanggal awal periode tidak boleh lebih besar dari tanggal akhir.', 'error');
+      return;
+    }
     setLoading(true);
     try {
       const res = await generateProjectBalanceSheet(projectId, startDate, asOfDate);
       setData(res);
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal memuat Neraca Proyek.', 'error');
     } finally {
       setLoading(false);
     }
   };
 
   const fetchHistory = async () => {
-    if (!projectId) return;
+    if (!projectId) {
+      setHistoryData([]);
+      return;
+    }
     try {
       const res = await getBalanceSheetHistory(projectId);
-      setHistoryData(res || []);
+      setHistoryData(Array.isArray(res) ? res : []);
     } catch (err) {
       console.error(err);
     }
@@ -93,15 +104,15 @@ export default function BalanceSheetPage() {
   }, [projectId, startDate, asOfDate]);
 
   const handleDeleteHistory = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isDeleting) return;
     setIsDeleting(true);
     try {
       await softDeleteBalanceSheetSnapshot(deleteTarget.id);
       showToast('Snapshot berhasil dihapus.', 'success');
       setDeleteTarget(null);
-      fetchHistory(); // Refresh tabel history
+      await fetchHistory(); // Refresh tabel history
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal menghapus snapshot neraca.', 'error');
     } finally {
       setIsDeleting(false);
     }
@@ -122,17 +133,17 @@ export default function BalanceSheetPage() {
   const periodStartStr = new Date(startDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 
   const handlePrintAndSave = async () => {
-    if (!data) return;
+    if (!data || isSaving) return;
     if (!data.isBalanced) return showToast('Tidak dapat mencetak: Neraca tidak seimbang.', 'error');
-    
+
     setIsSaving(true);
     try {
       // 1. Simpan Snapshot ke Database
       await saveBalanceSheetSnapshot(projectId, startDate, asOfDate, data, signatures.financeName);
       showToast('Snapshot berhasil disimpan.', 'success');
-      
+
       // 2. Refresh History
-      fetchHistory();
+      await fetchHistory();
 
       // 3. Lanjut Generate PDF
       const project = data.project;
@@ -295,8 +306,8 @@ export default function BalanceSheetPage() {
                 <table class="summary-table">
                   <tr><td class="label">Nilai Kontrak Induk (Excl. PPN)</td><td class="value">Rp ${formatNum(data.summary.contractValue)}</td></tr>
                   <tr><td class="label">Total Pagu Anggaran (RAP)</td><td class="value">Rp ${formatNum(data.summary.totalRAP)}</td></tr>
-                  <tr><td class="label">Progres Keuangan (PoC PSAK 115)</td><td class="value">${data.summary.pocPercent.toFixed(2)}%</td></tr>
-                  <tr><td class="label">Total Tagihan Termin / SP2D Terbit</td><td class="value">Rp ${formatNum(data.summary.totalInvoiced)} (${((data.summary.totalInvoiced / data.summary.contractValue) * 100).toFixed(2)}%)</td></tr>
+                  <tr><td class="label">Progres Keuangan (PoC PSAK 115)</td><td class="value">${(Number(data.summary?.pocPercent) || 0).toFixed(2)}%</td></tr>
+                  <tr><td class="label">Total Tagihan Termin / SP2D Terbit</td><td class="value">Rp ${formatNum(data.summary?.totalInvoiced)} (${Number(data.summary?.contractValue) > 0 ? (((Number(data.summary?.totalInvoiced) || 0) / Number(data.summary.contractValue)) * 100).toFixed(2) : '0.00'}%)</td></tr>
                   <tr><td class="label">Sisa Nilai Kontrak Belum Ditagih</td><td class="value">Rp ${formatNum(data.summary.remainingContract)}</td></tr>
                 </table>
               </div>

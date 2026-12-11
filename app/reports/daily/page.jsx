@@ -11,6 +11,10 @@ export default function DailyReportPage() {
   const [projectInfo, setProjectInfo] = useState({});
   const [loading, setLoading] = useState(true);
   const [reportDate, setReportDate] = useState(new Date().toISOString().split('T')[0]);
+  const [workers, setWorkers] = useState([{ id: 1, role: '', qty: 1 }]);
+  const [equipments, setEquipments] = useState([{ id: 1, name: '', capacity: '', status: 'Operasi', unit: 1 }]);
+  const [materials, setMaterials] = useState([{ id: 1, name: '', unit: '', volIn: 0, volUsed: 0 }]);
+  const [progressRows, setProgressRows] = useState([{ id: 1, desc: '[1.1] Mobilisasi Alat', unit: 'LS', volume: '0,5' }]);
 
   useEffect(() => {
     const fetchProjectData = async () => {
@@ -20,13 +24,19 @@ export default function DailyReportPage() {
         return;
       }
       setLoading(true);
-      const { data } = await supabase
-        .from('projects')
-        .select('*')
-        .eq('id', activeProjectId)
-        .maybeSingle();
-      setProjectInfo(data || {});
-      setLoading(false);
+      try {
+        const { data } = await supabase
+          .from('projects')
+          .select('*')
+          .eq('id', activeProjectId)
+          .maybeSingle();
+        setProjectInfo(data || {});
+      } catch (err) {
+        console.error('Gagal memuat data proyek:', err);
+        setProjectInfo({});
+      } finally {
+        setLoading(false);
+      }
     };
     fetchProjectData();
   }, [activeProjectId]);
@@ -110,15 +120,49 @@ export default function DailyReportPage() {
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td className="border border-black p-1 text-center">1</td>
-                <td className="border border-black p-1"></td>
-                <td className="border border-black p-1 text-center">1</td>
-                <td className="border border-black p-1 text-center print:hidden text-rose-500 hover:text-rose-700 cursor-pointer"><Trash2 size={14} className="inline" /></td>
-              </tr>
+              {workers.map((row, idx) => (
+                <tr key={row.id}>
+                  <td className="border border-black p-1 text-center">{idx + 1}</td>
+                  <td className="border border-black p-1">
+                    <input
+                      type="text"
+                      value={row.role}
+                      onChange={(e) => setWorkers(prev => prev.map(r => r.id === row.id ? { ...r, role: e.target.value } : r))}
+                      className="w-full bg-transparent outline-none"
+                    />
+                  </td>
+                  <td className="border border-black p-1 text-center">
+                    <input
+                      type="number"
+                      min="0"
+                      value={row.qty}
+                      onChange={(e) => setWorkers(prev => prev.map(r => r.id === row.id ? { ...r, qty: e.target.value } : r))}
+                      className="w-full text-center bg-transparent outline-none"
+                    />
+                  </td>
+                  <td className="border border-black p-1 text-center print:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setWorkers(prev => prev.length > 1 ? prev.filter(r => r.id !== row.id) : prev)}
+                      className="text-rose-500 hover:text-rose-700"
+                      title="Hapus Baris"
+                    >
+                      <Trash2 size={14} className="inline" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
-          <div className="text-right mt-1 print:hidden"><button className="text-blue-600 hover:underline">+ Tambah Baris</button></div>
+          <div className="text-right mt-1 print:hidden">
+            <button
+              type="button"
+              onClick={() => setWorkers(prev => [...prev, { id: Date.now(), role: '', qty: 1 }])}
+              className="text-blue-600 hover:underline"
+            >
+              + Tambah Baris
+            </button>
+          </div>
         </div>
 
         {/* B. PERALATAN */}
@@ -136,17 +180,65 @@ export default function DailyReportPage() {
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td className="border border-black p-1 text-center">1</td>
-                <td className="border border-black p-1"></td>
-                <td className="border border-black p-1"></td>
-                <td className="border border-black p-1 text-center">Operasi</td>
-                <td className="border border-black p-1 text-center">1</td>
-                <td className="border border-black p-1 text-center print:hidden text-rose-500 hover:text-rose-700 cursor-pointer"><Trash2 size={14} className="inline" /></td>
-              </tr>
+              {equipments.map((row, idx) => (
+                <tr key={row.id}>
+                  <td className="border border-black p-1 text-center">{idx + 1}</td>
+                  <td className="border border-black p-1">
+                    <input
+                      type="text"
+                      value={row.name}
+                      onChange={(e) => setEquipments(prev => prev.map(r => r.id === row.id ? { ...r, name: e.target.value } : r))}
+                      className="w-full bg-transparent outline-none"
+                    />
+                  </td>
+                  <td className="border border-black p-1">
+                    <input
+                      type="text"
+                      value={row.capacity}
+                      onChange={(e) => setEquipments(prev => prev.map(r => r.id === row.id ? { ...r, capacity: e.target.value } : r))}
+                      className="w-full bg-transparent outline-none"
+                    />
+                  </td>
+                  <td className="border border-black p-1 text-center">
+                    <input
+                      type="text"
+                      value={row.status}
+                      onChange={(e) => setEquipments(prev => prev.map(r => r.id === row.id ? { ...r, status: e.target.value } : r))}
+                      className="w-full text-center bg-transparent outline-none"
+                    />
+                  </td>
+                  <td className="border border-black p-1 text-center">
+                    <input
+                      type="number"
+                      min="0"
+                      value={row.unit}
+                      onChange={(e) => setEquipments(prev => prev.map(r => r.id === row.id ? { ...r, unit: e.target.value } : r))}
+                      className="w-full text-center bg-transparent outline-none"
+                    />
+                  </td>
+                  <td className="border border-black p-1 text-center print:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setEquipments(prev => prev.length > 1 ? prev.filter(r => r.id !== row.id) : prev)}
+                      className="text-rose-500 hover:text-rose-700"
+                      title="Hapus Baris"
+                    >
+                      <Trash2 size={14} className="inline" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
-          <div className="text-right mt-1 print:hidden"><button className="text-blue-600 hover:underline">+ Tambah Baris</button></div>
+          <div className="text-right mt-1 print:hidden">
+            <button
+              type="button"
+              onClick={() => setEquipments(prev => [...prev, { id: Date.now(), name: '', capacity: '', status: 'Operasi', unit: 1 }])}
+              className="text-blue-600 hover:underline"
+            >
+              + Tambah Baris
+            </button>
+          </div>
         </div>
 
         {/* C. MATERIAL */}
@@ -164,17 +256,68 @@ export default function DailyReportPage() {
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td className="border border-black p-1 text-center">1</td>
-                <td className="border border-black p-1"></td>
-                <td className="border border-black p-1"></td>
-                <td className="border border-black p-1 text-center">0</td>
-                <td className="border border-black p-1 text-center">0</td>
-                <td className="border border-black p-1 text-center print:hidden text-rose-500 hover:text-rose-700 cursor-pointer"><Trash2 size={14} className="inline" /></td>
-              </tr>
+              {materials.map((row, idx) => (
+                <tr key={row.id}>
+                  <td className="border border-black p-1 text-center">{idx + 1}</td>
+                  <td className="border border-black p-1">
+                    <input
+                      type="text"
+                      value={row.name}
+                      onChange={(e) => setMaterials(prev => prev.map(r => r.id === row.id ? { ...r, name: e.target.value } : r))}
+                      className="w-full bg-transparent outline-none"
+                    />
+                  </td>
+                  <td className="border border-black p-1">
+                    <input
+                      type="text"
+                      value={row.unit}
+                      onChange={(e) => setMaterials(prev => prev.map(r => r.id === row.id ? { ...r, unit: e.target.value } : r))}
+                      className="w-full text-center bg-transparent outline-none"
+                    />
+                  </td>
+                  <td className="border border-black p-1 text-center">
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={row.volIn}
+                      onChange={(e) => setMaterials(prev => prev.map(r => r.id === row.id ? { ...r, volIn: e.target.value } : r))}
+                      className="w-full text-center bg-transparent outline-none"
+                    />
+                  </td>
+                  <td className="border border-black p-1 text-center">
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={row.volUsed}
+                      onChange={(e) => setMaterials(prev => prev.map(r => r.id === row.id ? { ...r, volUsed: e.target.value } : r))}
+                      className="w-full text-center bg-transparent outline-none"
+                    />
+                  </td>
+                  <td className="border border-black p-1 text-center print:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setMaterials(prev => prev.length > 1 ? prev.filter(r => r.id !== row.id) : prev)}
+                      className="text-rose-500 hover:text-rose-700"
+                      title="Hapus Baris"
+                    >
+                      <Trash2 size={14} className="inline" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
-          <div className="text-right mt-1 print:hidden"><button className="text-blue-600 hover:underline">+ Tambah Baris</button></div>
+          <div className="text-right mt-1 print:hidden">
+            <button
+              type="button"
+              onClick={() => setMaterials(prev => [...prev, { id: Date.now(), name: '', unit: '', volIn: 0, volUsed: 0 }])}
+              className="text-blue-600 hover:underline"
+            >
+              + Tambah Baris
+            </button>
+          </div>
         </div>
 
         {/* D. PROGRESS FISIK HARIAN */}
@@ -191,16 +334,56 @@ export default function DailyReportPage() {
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td className="border border-black p-1 text-center">1</td>
-                <td className="border border-black p-1">[1.1] Mobilisasi Alat</td>
-                <td className="border border-black p-1 text-center">LS</td>
-                <td className="border border-black p-1 text-center">0,5</td>
-                <td className="border border-black p-1 text-center print:hidden text-rose-500 hover:text-rose-700 cursor-pointer"><Trash2 size={14} className="inline" /></td>
-              </tr>
+              {progressRows.map((row, idx) => (
+                <tr key={row.id}>
+                  <td className="border border-black p-1 text-center">{idx + 1}</td>
+                  <td className="border border-black p-1">
+                    <input
+                      type="text"
+                      value={row.desc}
+                      onChange={(e) => setProgressRows(prev => prev.map(r => r.id === row.id ? { ...r, desc: e.target.value } : r))}
+                      className="w-full bg-transparent outline-none"
+                    />
+                  </td>
+                  <td className="border border-black p-1 text-center">
+                    <input
+                      type="text"
+                      value={row.unit}
+                      onChange={(e) => setProgressRows(prev => prev.map(r => r.id === row.id ? { ...r, unit: e.target.value } : r))}
+                      className="w-full text-center bg-transparent outline-none"
+                    />
+                  </td>
+                  <td className="border border-black p-1 text-center">
+                    <input
+                      type="text"
+                      value={row.volume}
+                      onChange={(e) => setProgressRows(prev => prev.map(r => r.id === row.id ? { ...r, volume: e.target.value } : r))}
+                      className="w-full text-center bg-transparent outline-none"
+                    />
+                  </td>
+                  <td className="border border-black p-1 text-center print:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setProgressRows(prev => prev.length > 1 ? prev.filter(r => r.id !== row.id) : prev)}
+                      className="text-rose-500 hover:text-rose-700"
+                      title="Hapus Baris"
+                    >
+                      <Trash2 size={14} className="inline" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
-          <div className="text-right mt-1 print:hidden"><button className="text-blue-600 hover:underline">+ Tambah Baris</button></div>
+          <div className="text-right mt-1 print:hidden">
+            <button
+              type="button"
+              onClick={() => setProgressRows(prev => [...prev, { id: Date.now(), desc: '', unit: '', volume: '' }])}
+              className="text-blue-600 hover:underline"
+            >
+              + Tambah Baris
+            </button>
+          </div>
         </div>
 
         {/* Tanda Tangan Profesional (Anti-Page-Break) */}
@@ -232,3 +415,4 @@ export default function DailyReportPage() {
     </div>
   );
 }
+

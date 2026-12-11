@@ -32,17 +32,26 @@ export default function VendorsPage({ params }) {
   };
 
   const fetchVendors = async () => {
+    if (!projectId) {
+      setVendors([]);
+      setLoadingData(false);
+      return;
+    }
     setLoadingData(true);
-    const { data, error } = await supabase.from('vendors')
-      .select('*')
-      .eq('project_id', projectId)
-      .eq('is_active', true)
-      .order('name', { ascending: true });
-      
-    if (error) showToast(error.message, 'error');
-    else setVendors(data || []);
-    
-    setLoadingData(false);
+    try {
+      const { data, error } = await supabase.from('vendors')
+        .select('*')
+        .eq('project_id', projectId)
+        .eq('is_active', true)
+        .order('name', { ascending: true });
+
+      if (error) showToast(error.message, 'error');
+      else setVendors(Array.isArray(data) ? data : []);
+    } catch (err) {
+      showToast(err?.message || 'Gagal memuat data vendor.', 'error');
+    } finally {
+      setLoadingData(false);
+    }
   };
 
   useEffect(() => {
@@ -71,6 +80,10 @@ export default function VendorsPage({ params }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
+    if (!String(formData.name || '').trim()) {
+      return showToast('Nama perusahaan / vendor wajib diisi.', 'error');
+    }
     setLoading(true);
     try {
       if (formData.id) {
@@ -81,23 +94,23 @@ export default function VendorsPage({ params }) {
         showToast('Vendor baru berhasil ditambahkan!', 'success');
       }
       setIsModalOpen(false);
-      fetchVendors();
+      await fetchVendors();
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal menyimpan data vendor.', 'error');
     } finally {
       setLoading(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || loading) return;
     setLoading(true);
     try {
       await softDeleteVendor(deleteTarget);
       showToast('Vendor berhasil dinonaktifkan.', 'success');
-      fetchVendors();
+      await fetchVendors();
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal menonaktifkan vendor.', 'error');
     } finally {
       setLoading(false);
       setDeleteTarget(null);
@@ -232,7 +245,7 @@ export default function VendorsPage({ params }) {
               </div>
 
               <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3 mt-auto">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-bold text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors">Batal</button>
+                <button type="button" disabled={loading} onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-bold text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors disabled:opacity-50">Batal</button>
                 <button type="submit" disabled={loading} className="px-6 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-lg shadow-indigo-500/20 transition-all flex items-center gap-2">
                   {loading ? <Loader2 className="animate-spin" size={18} /> : <><CheckCircle2 className="w-4 h-4" /> Simpan Vendor</>}
                 </button>
@@ -252,7 +265,7 @@ export default function VendorsPage({ params }) {
             <h3 className="text-lg font-bold text-slate-800 mb-2">Nonaktifkan Vendor?</h3>
             <p className="text-sm text-slate-500 mb-6">Data vendor tidak akan dihapus permanen (Soft Delete), namun tidak akan muncul di daftar pilihan.</p>
             <div className="flex gap-3 justify-center">
-              <button onClick={() => setDeleteTarget(null)} className="flex-1 px-4 py-2 text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors">Batal</button>
+              <button type="button" disabled={loading} onClick={() => setDeleteTarget(null)} className="flex-1 px-4 py-2 text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors disabled:opacity-50">Batal</button>
               <button onClick={handleDelete} disabled={loading} className="flex-1 px-4 py-2 text-sm font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors flex justify-center items-center">
                 {loading ? <Loader2 className="animate-spin" size={18} /> : 'Ya, Nonaktifkan'}
               </button>

@@ -59,12 +59,18 @@ export function BankGuaranteeManager({ projectId, contract, onContractUpdated, s
   const [expiryDate, setExpiryDate] = useState('');
   const [notes, setNotes] = useState('');
   const [docFile, setDocFile] = useState<File | null>(null);
+  const [releasingId, setReleasingId] = useState<string | null>(null);
 
   const loadData = async () => {
+    if (!projectId) {
+      setGuarantees([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await listBankGuarantees(projectId);
-      setGuarantees(data || []);
+      setGuarantees(Array.isArray(data) ? data : []);
     } catch (err: any) {
       showToast(err?.message || 'Gagal memuat data Bank Garansi.', 'error');
     } finally {
@@ -83,7 +89,7 @@ export function BankGuaranteeManager({ projectId, contract, onContractUpdated, s
   const retentionAlert = evaluateGuaranteeAndRetentionAlert(retentionDue);
 
   const handleSaveRetentionDue = async () => {
-    if (!contract?.id) return;
+    if (!contract?.id || savingDue) return;
     setSavingDue(true);
     try {
       await updateContractRetentionDueDate(contract.id, projectId, retentionDue || null);
@@ -98,8 +104,13 @@ export function BankGuaranteeManager({ projectId, contract, onContractUpdated, s
 
   const handleSaveGuarantee = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!gNumber.trim() || !issuingBank.trim() || !expiryDate || Number(amount) <= 0) {
-      return showToast('Lengkapi nomor jaminan, bank penerbit, nominal, dan tanggal kedaluwarsa.', 'error');
+    if (saving) return;
+    const amt = Number(amount);
+    if (!gNumber.trim() || !issuingBank.trim() || !expiryDate || !Number.isFinite(amt) || amt <= 0) {
+      return showToast('Lengkapi nomor jaminan, bank penerbit, nominal > 0, dan tanggal kedaluwarsa.', 'error');
+    }
+    if (issueDate && expiryDate && issueDate > expiryDate) {
+      return showToast('Tanggal terbit tidak boleh lebih besar dari tanggal kedaluwarsa.', 'error');
     }
     setSaving(true);
     try {
@@ -119,7 +130,7 @@ export function BankGuaranteeManager({ projectId, contract, onContractUpdated, s
         guarantee_type: gType,
         guarantee_number: gNumber.trim(),
         issuing_bank: issuingBank.trim(),
-        amount: Number(amount),
+        amount: amt,
         issue_date: issueDate,
         expiry_date: expiryDate,
         document_url: docPath,
@@ -134,7 +145,7 @@ export function BankGuaranteeManager({ projectId, contract, onContractUpdated, s
       setExpiryDate('');
       setNotes('');
       setDocFile(null);
-      loadData();
+      await loadData();
     } catch (err: any) {
       showToast(err?.message || 'Gagal menyimpan Bank Garansi.', 'error');
     } finally {
@@ -143,18 +154,26 @@ export function BankGuaranteeManager({ projectId, contract, onContractUpdated, s
   };
 
   const handleOpenDoc = async (path: string) => {
-    const signedUrl = await getSignedFileUrl('evidence', path, SIGNED_URL_EXPIRY_SECONDS);
-    if (signedUrl) window.open(signedUrl, '_blank', 'noopener,noreferrer');
-    else showToast('Gagal membuat tautan Signed URL dokumen.', 'error');
+    try {
+      const signedUrl = await getSignedFileUrl('evidence', path, SIGNED_URL_EXPIRY_SECONDS);
+      if (signedUrl) window.open(signedUrl, '_blank', 'noopener,noreferrer');
+      else showToast('Gagal membuat tautan Signed URL dokumen.', 'error');
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal membuka dokumen Bank Garansi.', 'error');
+    }
   };
 
   const handleRelease = async (id: string) => {
+    if (releasingId) return;
+    setReleasingId(id);
     try {
       await updateBankGuaranteeStatus(id, projectId, 'Released');
       showToast('Status Bank Garansi diperbarui menjadi Released (Dikembalikan).', 'success');
-      loadData();
+      await loadData();
     } catch (err: any) {
       showToast(err?.message || 'Gagal memperbarui status.', 'error');
+    } finally {
+      setReleasingId(null);
     }
   };
 
@@ -290,10 +309,12 @@ export function BankGuaranteeManager({ projectId, contract, onContractUpdated, s
                         )}
                         {bg.status === 'Active' && canEdit && (
                           <button
+                            type="button"
+                            disabled={releasingId === bg.id}
                             onClick={() => handleRelease(bg.id)}
-                            className="text-emerald-700 hover:bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 text-xs font-bold inline-flex items-center gap-1"
+                            className="text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 px-2.5 py-1 rounded-lg border border-emerald-200 text-xs font-bold inline-flex items-center gap-1"
                           >
-                            <ShieldCheck className="w-3 h-3" /> Tandai Released
+                            {releasingId === bg.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <ShieldCheck className="w-3 h-3" />} Tandai Released
                           </button>
                         )}
                       </div>
@@ -364,7 +385,7 @@ export function BankGuaranteeManager({ projectId, contract, onContractUpdated, s
               <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full border rounded-lg p-2 text-sm" />
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t">
-              <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600">Batal</button>
+              <button type="button" disabled={saving} onClick={() => setModalOpen(false)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600 disabled:opacity-50">Batal</button>
               <button type="submit" disabled={saving} className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-bold disabled:opacity-50">
                 {saving ? 'Menyimpan...' : 'Simpan Garansi'}
               </button>
@@ -375,3 +396,4 @@ export function BankGuaranteeManager({ projectId, contract, onContractUpdated, s
     </div>
   );
 }
+

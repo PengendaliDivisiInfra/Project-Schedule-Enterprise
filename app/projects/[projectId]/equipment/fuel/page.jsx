@@ -47,21 +47,28 @@ export default function FuelManagementPage({ params }) {
   };
 
   const fetchData = async () => {
+    if (!projectId) {
+      setTanks([]); setEquipments([]); setHistory([]); setCategories([]); setOpenPOs([]);
+      setLoadingData(false);
+      return;
+    }
     setLoadingData(true);
     try {
-      const { data: tankData } = await supabase.from('fuel_tanks').select('*').eq('project_id', projectId);
-      const eqData = await getEquipmentUnits(projectId);
-      const histData = await getFuelHistory(projectId);
-      const catData = await getEquipmentCategories();
-      const poData = await getFuelPOs(projectId);
-      
-      setTanks(tankData || []);
-      setEquipments(eqData || []);
-      setHistory(histData);
-      setCategories(catData || []);
-      setOpenPOs((poData || []).filter(p => p.status === 'Open'));
+      const [{ data: tankData }, eqData, histData, catData, poData] = await Promise.all([
+        supabase.from('fuel_tanks').select('*').eq('project_id', projectId),
+        getEquipmentUnits(projectId),
+        getFuelHistory(projectId),
+        getEquipmentCategories(),
+        getFuelPOs(projectId)
+      ]);
+
+      setTanks(Array.isArray(tankData) ? tankData : []);
+      setEquipments(Array.isArray(eqData) ? eqData : []);
+      setHistory(Array.isArray(histData) ? histData : []);
+      setCategories(Array.isArray(catData) ? catData : []);
+      setOpenPOs((Array.isArray(poData) ? poData : []).filter(p => p.status === 'Open'));
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal memuat data BBM.', 'error');
     } finally {
       setLoadingData(false);
     }
@@ -92,6 +99,16 @@ export default function FuelManagementPage({ params }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
+    const qtyLiter = Number(formData.quantity_liter);
+    const hmRec = Number(formData.hm_recorded);
+    if (!Number.isFinite(qtyLiter) || qtyLiter <= 0) {
+      return showToast('Jumlah liter harus lebih besar dari 0.', 'error');
+    }
+    if (!Number.isFinite(hmRec) || hmRec < 0) {
+      return showToast('Hour Meter (HM) harus berupa angka >= 0.', 'error');
+    }
+
     setLoading(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -99,35 +116,39 @@ export default function FuelManagementPage({ params }) {
 
       // 1. Simpan ke tabel fuel_transactions (Sistem BBM Alat)
       const res = await processFuelTransaction({
-        project_id: projectId, 
-        ...formData, 
-        quantity_liter: Number(formData.quantity_liter), 
-        hm_recorded: Number(formData.hm_recorded),
-        transaction_type: 'OUT', 
+        project_id: projectId,
+        ...formData,
+        quantity_liter: qtyLiter,
+        hm_recorded: hmRec,
+        transaction_type: 'OUT',
         created_by: user.id
       });
 
       // 2. TARIK KE BUKU BESAR GUDANG (Auto-Cost & Ledger)
       const selectedEquipment = equipments.find(eq => eq.id === formData.equipment_id);
       if (selectedEquipment) {
-        await recordFuelDispensing(
-          projectId, 
-          res.fuel_hsd_id || '', // Pastikan processFuelTransaction mengembalikan ID Solar, atau kita cari manual
-          Number(formData.quantity_liter), 
-          formData.equipment_id, 
-          selectedEquipment.unit_code, 
-          Number(formData.hm_recorded), 
-          formData.po_id || 'Tanpa PO'
-        );
+        try {
+          await recordFuelDispensing(
+            projectId,
+            res.fuel_hsd_id || '',
+            qtyLiter,
+            formData.equipment_id,
+            selectedEquipment.unit_code,
+            hmRec,
+            formData.po_id || 'Tanpa PO'
+          );
+        } catch (ledgerErr) {
+          console.error('Gagal sinkronisasi buku besar BBM:', ledgerErr);
+        }
       }
 
-      if (res.isAnomaly) showToast(res.anomalyReason, 'error'); 
+      if (res.isAnomaly) showToast(res.anomalyReason, 'error');
       else showToast(res.message, 'success');
-      
+
       setFormData({ ...formData, quantity_liter: '', hm_recorded: '', po_id: '' });
-      fetchData(); 
+      await fetchData();
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal mencatat pengisian BBM.', 'error');
     } finally {
       setLoading(false);
     }
@@ -135,19 +156,24 @@ export default function FuelManagementPage({ params }) {
 
   const handleReceiveFuel = async (e) => {
     e.preventDefault();
+    if (loading) return;
+    const actualVol = Number(receiveData.actual_volume);
+    if (!Number.isFinite(actualVol) || actualVol <= 0) {
+      return showToast('Volume diterima harus lebih besar dari 0.', 'error');
+    }
     setLoading(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("Sesi login berakhir.");
-      
-      await receiveFuelPO(receiveData.po_id, Number(receiveData.actual_volume), user.id);
-      
+
+      await receiveFuelPO(receiveData.po_id, actualVol, user.id);
+
       showToast('Penerimaan BBM sukses & Kas Keluar tercatat.', 'success');
       setIsReceiveModalOpen(false);
       setReceiveData({ po_id: '', actual_volume: '' });
-      fetchData();
+      await fetchData();
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal memproses penerimaan BBM.', 'error');
     } finally {
       setLoading(false);
     }
@@ -164,7 +190,8 @@ export default function FuelManagementPage({ params }) {
   };
 
   const handleSaveRates = async (e) => {
-    e.preventDefault(); 
+    e.preventDefault();
+    if (!selectedEq || loading) return;
     setLoading(true);
     try {
       await updateUnitFuelRates(selectedEq.id, {
@@ -175,42 +202,61 @@ export default function FuelManagementPage({ params }) {
       showToast('Standar konsumsi berhasil diperbarui!', 'success');
       setIsRateModalOpen(false);
       await fetchData();
-    } catch (err) { showToast(err.message, 'error'); } finally { setLoading(false); }
+    } catch (err) {
+      showToast(err?.message || 'Gagal menyimpan standar konsumsi.', 'error');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleOpenEdit = (trx) => { 
-    setEditData({ ...trx }); 
-    setIsEditModalOpen(true); 
+  const handleOpenEdit = (trx) => {
+    setEditData({ ...trx });
+    setIsEditModalOpen(true);
   };
 
   const handleSaveEdit = async (e) => {
-    e.preventDefault(); 
+    e.preventDefault();
+    if (!editData || loading) return;
+    const qtyNum = Number(editData.quantity_liter);
+    if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+      return showToast('Jumlah liter harus lebih besar dari 0.', 'error');
+    }
     setLoading(true);
     try {
       const oldTrx = history.find(h => h.id === editData.id);
+      if (!oldTrx) throw new Error('Data transaksi BBM lama tidak ditemukan.');
       await updateFuelTransaction(editData.id, {
-        quantity_liter: Number(editData.quantity_liter), 
-        hm_recorded: Number(editData.hm_recorded),
-        work_load_type: editData.work_load_type, 
+        quantity_liter: qtyNum,
+        hm_recorded: Number(editData.hm_recorded) || 0,
+        work_load_type: editData.work_load_type,
         transaction_date: editData.transaction_date,
-        is_anomaly: false, 
+        is_anomaly: false,
         anomaly_reason: null
       }, oldTrx.quantity_liter, oldTrx.tank_id);
-      
-      showToast('Riwayat BBM berhasil diperbarui.', 'success'); 
-      setIsEditModalOpen(false); 
-      fetchData();
-    } catch (err) { showToast(err.message, 'error'); } finally { setLoading(false); }
+
+      showToast('Riwayat BBM berhasil diperbarui.', 'success');
+      setIsEditModalOpen(false);
+      await fetchData();
+    } catch (err) {
+      showToast(err?.message || 'Gagal memperbarui riwayat BBM.', 'error');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleVoid = async () => {
-    if (!voidTarget) return; 
+    if (!voidTarget || loading) return;
     setLoading(true);
     try {
       await voidFuelTransaction(voidTarget.id, voidTarget.tank_id, voidTarget.quantity_liter);
-      showToast('Transaksi BBM dibatalkan, stok tangki telah dikembalikan.', 'success'); 
-      fetchData();
-    } catch (err) { showToast(err.message, 'error'); } finally { setLoading(false); setVoidTarget(null); }
+      showToast('Transaksi BBM dibatalkan, stok tangki telah dikembalikan.', 'success');
+      await fetchData();
+    } catch (err) {
+      showToast(err?.message || 'Gagal membatalkan transaksi BBM.', 'error');
+    } finally {
+      setLoading(false);
+      setVoidTarget(null);
+    }
   };
 
   const handleOpenAudit = async (trx) => {
@@ -375,7 +421,7 @@ export default function FuelManagementPage({ params }) {
                 <div className="bg-slate-700 p-3 rounded-lg border-l-4 border-emerald-400 relative">
                   <button type="button" onClick={handleOpenRateModal} className="absolute top-2 right-2 p-1.5 bg-slate-600 rounded-md hover:bg-slate-500 text-white" title="Ubah Standar"><Settings size={14} /></button>
                   <p className="text-xs text-slate-400 uppercase tracking-wider font-bold mb-1">Standar Konsumsi (L/Jam)</p>
-                  <p className="text-3xl font-mono font-bold text-emerald-400">{currentStandardRate.toFixed(1)}</p>
+                  <p className="text-3xl font-mono font-bold text-emerald-400">{(Number(currentStandardRate) || 0).toFixed(1)}</p>
                   <p className="text-xs text-slate-300 mt-1">Beban: <span className="font-bold text-white">{formData.work_load_type}</span></p>
                 </div>
                 <div className="text-xs text-slate-400 flex items-start gap-2 mt-4"><Info size={16} className="shrink-0 mt-0.5" /><p>Sistem akan menolak input jika rasio melebihi 20% dari standar ini untuk mencegah kecurangan BBM.</p></div>
@@ -430,17 +476,19 @@ export default function FuelManagementPage({ params }) {
               ) : filteredHistory.length === 0 ? (
                 <tr><td colSpan={9} className="p-10 text-center text-slate-400 italic">Tidak ada riwayat pengisian BBM untuk filter ini.</td></tr>
               ) : (
-                filteredHistory.map((trx, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50 transition-colors">
+                filteredHistory.map((trx, idx) => {
+                  const fuelBalNum = Number(trx.fuel_balance) || 0;
+                  return (
+                  <tr key={trx.id || idx} className="hover:bg-slate-50 transition-colors">
                     <td className="p-4 font-medium text-slate-700">{formatDate(trx.transaction_date)}</td>
                     <td className="p-4 font-bold text-indigo-700">{trx.equipment_units?.unit_code}</td>
                     <td className="p-4 text-slate-600">{trx.fuel_tanks?.tank_name}</td>
-                    <td className="p-4 text-right font-mono text-slate-600">{Number(trx.hm_recorded).toFixed(1)}</td>
-                    <td className="p-4 text-right font-mono font-bold text-slate-800">{Number(trx.quantity_liter).toFixed(0)} L</td>
-                    <td 
-                      className={`p-4 text-right font-mono font-bold ${trx.fuel_balance < 0 ? 'text-red-600 bg-red-50/30 cursor-help' : 'text-cyan-600 bg-cyan-50/30'}`}
+                    <td className="p-4 text-right font-mono text-slate-600">{(Number(trx.hm_recorded) || 0).toFixed(1)}</td>
+                    <td className="p-4 text-right font-mono font-bold text-slate-800">{(Number(trx.quantity_liter) || 0).toFixed(0)} L</td>
+                    <td
+                      className={`p-4 text-right font-mono font-bold ${fuelBalNum < 0 ? 'text-red-600 bg-red-50/30 cursor-help' : 'text-cyan-600 bg-cyan-50/30'}`}
                       onMouseEnter={(e) => {
-                        if (trx.fuel_balance < 0) {
+                        if (fuelBalNum < 0) {
                           const rect = e.currentTarget.getBoundingClientRect();
                           setTooltip({ show: true, x: rect.left - 100, y: rect.bottom + 8 });
                         }
@@ -448,8 +496,8 @@ export default function FuelManagementPage({ params }) {
                       onMouseLeave={() => setTooltip({ show: false, x: 0, y: 0 })}
                     >
                       <div className="flex items-center justify-end gap-1">
-                        {trx.fuel_balance < 0 && <AlertTriangle size={14} className="text-red-600 animate-pulse" />}
-                        {trx.fuel_balance?.toFixed(1) || '0'} L
+                        {fuelBalNum < 0 && <AlertTriangle size={14} className="text-red-600 animate-pulse" />}
+                        {fuelBalNum.toFixed(1)} L
                       </div>
                     </td>
                     <td className="p-4 text-center"><span className="bg-slate-100 text-slate-600 px-2 py-0.5 rounded text-xs font-bold">{trx.work_load_type}</span></td>
@@ -458,7 +506,7 @@ export default function FuelManagementPage({ params }) {
                     </td>
                     <td className="p-4 text-center">
                       <div className="flex items-center justify-center gap-2">
-                        {trx.fuel_balance < 0 && (
+                        {fuelBalNum < 0 && (
                           <button onClick={() => handleOpenAudit(trx)} className="text-amber-600 p-1.5 bg-amber-50 rounded-lg hover:bg-amber-100 animate-pulse" title="Cek Anomali"><Search size={16} /></button>
                         )}
                         <button onClick={() => handleOpenEdit(trx)} className="text-blue-600 p-1.5 bg-blue-50 rounded-lg hover:bg-blue-100" title="Edit"><Edit size={16} /></button>
@@ -466,7 +514,8 @@ export default function FuelManagementPage({ params }) {
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

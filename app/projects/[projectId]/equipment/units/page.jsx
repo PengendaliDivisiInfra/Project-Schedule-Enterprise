@@ -26,11 +26,26 @@ export default function EquipmentUnitsPage({ params }) {
   useEffect(() => { fetchData(); }, [projectId]);
 
   const fetchData = async () => {
+    if (!projectId) {
+      setUnits([]); setCategories([]); setContracts([]);
+      setLoadingData(false);
+      return;
+    }
     setLoadingData(true);
     try {
-      const [unitsData, catsData, contractsData] = await Promise.all([ getEquipmentUnits(projectId), getEquipmentCategories(), getEquipmentContracts(projectId) ]);
-      setUnits(unitsData || []); setCategories(catsData || []); setContracts(contractsData || []);
-    } catch (err) { showToast(err.message, 'error'); } finally { setLoadingData(false); }
+      const [unitsData, catsData, contractsData] = await Promise.all([
+        getEquipmentUnits(projectId),
+        getEquipmentCategories(),
+        getEquipmentContracts(projectId)
+      ]);
+      setUnits(Array.isArray(unitsData) ? unitsData : []);
+      setCategories(Array.isArray(catsData) ? catsData : []);
+      setContracts(Array.isArray(contractsData) ? contractsData : []);
+    } catch (err) {
+      showToast(err?.message || 'Gagal memuat data unit alat.', 'error');
+    } finally {
+      setLoadingData(false);
+    }
   };
 
   const handleOpenModal = (unit = null) => {
@@ -44,13 +59,16 @@ export default function EquipmentUnitsPage({ params }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     if (!formData.category_id) return showToast("Pilih Jenis Alat terlebih dahulu!", "error");
+
+    const hm = Number(formData.initial_hm);
+    const fuel = Number(formData.initial_fuel);
+    if (!Number.isFinite(hm) || hm < 0) return showToast("HM Awal harus berupa angka >= 0.", "error");
+    if (!Number.isFinite(fuel) || fuel < 0) return showToast("Isi Tangki Awal harus berupa angka >= 0.", "error");
 
     setLoading(true);
     try {
-      const hm = Number(formData.initial_hm);
-      const fuel = Number(formData.initial_fuel);
-      
       if (formData.id) {
         await updateEquipmentUnit(formData.id, { unit_code: formData.unit_code, category_id: formData.category_id, initial_hm: hm, initial_fuel: fuel });
         showToast('Unit Alat berhasil diperbarui!', 'success');
@@ -61,14 +79,28 @@ export default function EquipmentUnitsPage({ params }) {
         });
         showToast('Unit Alat berhasil didaftarkan!', 'success');
       }
-      setIsModalOpen(false); fetchData();
-    } catch (err) { showToast(err.message, 'error'); } finally { setLoading(false); }
+      setIsModalOpen(false);
+      await fetchData();
+    } catch (err) {
+      showToast(err?.message || 'Gagal menyimpan unit alat.', 'error');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return; setLoading(true);
-    try { await softDeleteEquipmentUnit(deleteTarget); showToast('Unit dinonaktifkan.', 'success'); fetchData(); } 
-    catch (err) { showToast(err.message, 'error'); } finally { setLoading(false); setDeleteTarget(null); }
+    if (!deleteTarget || loading) return;
+    setLoading(true);
+    try {
+      await softDeleteEquipmentUnit(deleteTarget);
+      showToast('Unit dinonaktifkan.', 'success');
+      await fetchData();
+    } catch (err) {
+      showToast(err?.message || 'Gagal menonaktifkan unit.', 'error');
+    } finally {
+      setLoading(false);
+      setDeleteTarget(null);
+    }
   };
 
   return (
@@ -110,7 +142,9 @@ export default function EquipmentUnitsPage({ params }) {
                 units.map((u) => {
                   const activeContracts = contracts.filter(c => c.category_id === u.category_id);
                   // Indikator warna BBM
-                  const fuelPercent = (u.current_fuel / (u.equipment_categories?.capacity_tank_liter || 1)) * 100;
+                  const currentFuelNum = Number(u.current_fuel) || 0;
+                  const tankCap = Number(u.equipment_categories?.capacity_tank_liter) || 1;
+                  const fuelPercent = (currentFuelNum / tankCap) * 100;
                   const fuelColor = fuelPercent < 20 ? 'text-red-600 font-bold' : fuelPercent < 50 ? 'text-amber-600 font-bold' : 'text-cyan-600 font-bold';
 
                   return (
@@ -127,7 +161,7 @@ export default function EquipmentUnitsPage({ params }) {
                       <td className="p-4 text-right font-mono text-slate-600">{u.initial_hm}</td>
                       <td className="p-4 text-right font-mono font-bold text-emerald-600">{u.current_hm}</td>
                       <td className={`p-4 text-right font-mono ${fuelColor}`}>
-                        {u.current_fuel ? u.current_fuel.toFixed(1) : '0'} L
+                        {currentFuelNum.toFixed(1)} L
                         <span className="block text-[10px] text-slate-400 font-normal">Kapasitas: {u.equipment_categories?.capacity_tank_liter || 0} L</span>
                       </td>
                       <td className="p-4 text-center">
@@ -181,7 +215,7 @@ export default function EquipmentUnitsPage({ params }) {
               </div>
 
               <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3 mt-auto">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-bold text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl">Batal</button>
+                <button type="button" disabled={loading} onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-bold text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl disabled:opacity-50">Batal</button>
                 <button type="submit" disabled={loading} className="px-6 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-lg shadow-indigo-500/20 flex items-center gap-2">
                   {loading ? <Loader2 className="animate-spin" size={18} /> : 'Simpan Unit'}
                 </button>
@@ -198,7 +232,7 @@ export default function EquipmentUnitsPage({ params }) {
             <h3 className="text-lg font-bold text-slate-800 mb-2">Nonaktifkan Unit?</h3>
             <p className="text-sm text-slate-500 mb-6">Unit tidak akan dihapus permanen (Soft Delete).</p>
             <div className="flex gap-3 justify-center">
-              <button onClick={() => setDeleteTarget(null)} className="flex-1 px-4 py-2 text-sm font-bold text-slate-600 bg-slate-100 rounded-xl">Batal</button>
+              <button type="button" disabled={loading} onClick={() => setDeleteTarget(null)} className="flex-1 px-4 py-2 text-sm font-bold text-slate-600 bg-slate-100 rounded-xl disabled:opacity-50">Batal</button>
               <button onClick={handleDelete} disabled={loading} className="flex-1 px-4 py-2 text-sm font-bold text-white bg-red-600 rounded-xl">Ya, Nonaktifkan</button>
             </div>
           </div>

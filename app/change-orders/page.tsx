@@ -59,6 +59,7 @@ export default function ChangeOrdersPage() {
   const [signedDate, setSignedDate] = useState(new Date().toISOString().split('T')[0]);
   const [signedFile, setSignedFile] = useState<File | null>(null);
   const [signing, setSigning] = useState(false);
+  const [submittingCcoId, setSubmittingCcoId] = useState<string | null>(null);
 
   const emitToast = (type: 'success' | 'error' | 'info', message: string) => {
     if (typeof window !== 'undefined') {
@@ -79,10 +80,10 @@ export default function ChangeOrdersPage() {
         listUnapprovedVariationWork(activeProjectId),
         getWbsBudget3Layer(activeProjectId).catch(() => []),
       ]);
-      setVersions(verData || []);
-      setCcos(ccoData || []);
-      setUnapprovedWork(unappData || []);
-      setWbsList(wbsData || []);
+      setVersions(Array.isArray(verData) ? verData : []);
+      setCcos(Array.isArray(ccoData) ? ccoData : []);
+      setUnapprovedWork(Array.isArray(unappData) ? unappData : []);
+      setWbsList(Array.isArray(wbsData) ? wbsData : []);
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal memuat data Addendum & Versi RAB.');
     } finally {
@@ -99,13 +100,13 @@ export default function ChangeOrdersPage() {
   const totalUnapprovedCost = unapprovedWork.reduce((s, r) => s + Number(r.incurred_cost || 0), 0);
 
   const handleLockBaseline = async () => {
-    if (!activeProjectId) return;
+    if (!activeProjectId || lockingBaseline) return;
     setLockingBaseline(true);
     try {
       await lockRabBaseline(activeProjectId, 'Penguncian RAB Baseline Kontrak (Versi 0)');
       emitToast('success', 'RAB Baseline (Versi 0) berhasil dikunci secara permanen!');
       setConfirmLockOpen(false);
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal mengunci RAB Baseline.');
     } finally {
@@ -115,8 +116,13 @@ export default function ChangeOrdersPage() {
 
   const handleCreateCco = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     if (!activeProjectId || !ccoNumber.trim() || !title.trim()) {
       return emitToast('error', 'Nomor CCO dan Judul Addendum wajib diisi.');
+    }
+    const deltaNum = Number(deltaAmount || 0);
+    if (!Number.isFinite(deltaNum)) {
+      return emitToast('error', 'Nilai delta perubahan harus berupa angka valid.');
     }
     setSaving(true);
     try {
@@ -127,12 +133,12 @@ export default function ChangeOrdersPage() {
         description,
         cco_type: ccoType,
         wbs_code: wbsCode || null,
-        delta_amount: Number(deltaAmount || 0),
+        delta_amount: deltaNum,
         base_version_no: latestVersion ? Number(latestVersion.version_no) : 0,
       });
       emitToast('success', `Draft CCO ${ccoNumber} berhasil dibuat.`);
       setCreateOpen(false);
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal membuat CCO.');
     } finally {
@@ -140,9 +146,23 @@ export default function ChangeOrdersPage() {
     }
   };
 
+  const handleSubmitCcoStatus = async (c: any) => {
+    if (!activeProjectId || submittingCcoId) return;
+    setSubmittingCcoId(c.id);
+    try {
+      await updateCcoStatus(c.id, activeProjectId, 'Submitted');
+      emitToast('info', `CCO ${c.cco_number} diajukan untuk persetujuan.`);
+      await loadAll();
+    } catch (err: any) {
+      emitToast('error', err?.message || 'Gagal mengajukan CCO.');
+    } finally {
+      setSubmittingCcoId(null);
+    }
+  };
+
   const handleSignCco = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!signTarget || !activeProjectId) return;
+    if (!signTarget || !activeProjectId || signing) return;
     setSigning(true);
     try {
       let docPath: string | null = null;
@@ -168,7 +188,7 @@ export default function ChangeOrdersPage() {
       );
       setSignTarget(null);
       setSignedFile(null);
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal menandatangani CCO.');
     } finally {
@@ -382,14 +402,13 @@ export default function ChangeOrdersPage() {
                         <div className="flex items-center justify-center gap-1.5">
                           {c.status === 'Draft' && (
                             <button
-                              onClick={async () => {
-                                await updateCcoStatus(c.id, activeProjectId, 'Submitted');
-                                emitToast('info', `CCO ${c.cco_number} diajukan untuk persetujuan.`);
-                                loadAll();
-                              }}
-                              className="px-2.5 py-1 bg-blue-100 text-blue-700 hover:bg-blue-200 rounded text-xs font-bold"
+                              type="button"
+                              disabled={submittingCcoId === c.id}
+                              onClick={() => handleSubmitCcoStatus(c)}
+                              className="px-2.5 py-1 bg-blue-100 text-blue-700 hover:bg-blue-200 disabled:opacity-50 rounded text-xs font-bold inline-flex items-center gap-1"
                             >
-                              Ajukan
+                              {submittingCcoId === c.id && <Loader2 className="w-3 h-3 animate-spin" />}
+                              {submittingCcoId === c.id ? 'Mengajukan...' : 'Ajukan'}
                             </button>
                           )}
                           {(c.status === 'Draft' || c.status === 'Submitted' || c.status === 'Approved') && canApprove && (
@@ -461,8 +480,8 @@ export default function ChangeOrdersPage() {
               <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} className="w-full border rounded-lg p-2 text-sm" />
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t">
-              <button type="button" onClick={() => setCreateOpen(false)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600">Batal</button>
-              <button type="submit" disabled={saving} className="px-5 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold">
+              <button type="button" disabled={saving} onClick={() => setCreateOpen(false)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600 disabled:opacity-50">Batal</button>
+              <button type="submit" disabled={saving} className="px-5 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold disabled:opacity-50">
                 {saving ? 'Menyimpan...' : 'Simpan Draft CCO'}
               </button>
             </div>
@@ -493,7 +512,7 @@ export default function ChangeOrdersPage() {
               </label>
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t">
-              <button type="button" onClick={() => setSignTarget(null)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600">Batal</button>
+              <button type="button" disabled={signing} onClick={() => setSignTarget(null)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600 disabled:opacity-50">Batal</button>
               <button type="submit" disabled={signing} className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-bold disabled:opacity-50">
                 {signing ? 'Memproses...' : 'Konfirmasi & Terbitkan Revisi RAB'}
               </button>
@@ -513,3 +532,4 @@ export default function ChangeOrdersPage() {
     </div>
   );
 }
+

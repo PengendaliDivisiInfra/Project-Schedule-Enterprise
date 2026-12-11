@@ -31,11 +31,16 @@ export default function MaterialsPage() {
   }, [activeProjectId, activeTab]);
 
   const fetchMaterials = async () => {
-    if (!activeProjectId) return;
+    if (!activeProjectId) {
+      setMaterials([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
-      const { data: tasks } = await supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId);
-      const safeTasks = tasks || [];
+      const { data: tasks, error: taskErr } = await supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId);
+      if (taskErr) throw taskErr;
+      const safeTasks = Array.isArray(tasks) ? tasks : [];
       const taskIds = safeTasks.map(t => t.id).filter(Boolean);
 
       let data = [];
@@ -65,11 +70,13 @@ export default function MaterialsPage() {
       }
 
       const { data: inventoryData } = await supabase.from('inventory_materials').select('*').eq('project_id', activeProjectId);
+      const safeInventory = Array.isArray(inventoryData) ? inventoryData : [];
+      const safeData = Array.isArray(data) ? data : [];
 
-      if (safeTasks.length === 0 || data.length === 0) {
+      if (safeTasks.length === 0 || safeData.length === 0) {
         setMaterials([]);
       } else {
-        const processedMat = data
+        const processedMat = safeData
           .filter(mat => {
             const relTaskId = mat.task_id || mat.wbs_tasks?.id;
             if (relTaskId) return safeTasks.some(t => t.id === relTaskId);
@@ -79,15 +86,19 @@ export default function MaterialsPage() {
             const relTaskId = mat.task_id || mat.wbs_tasks?.id;
             const task = safeTasks.find(t => relTaskId && t.id === relTaskId)
               || safeTasks.find(t => t.wbs_code === mat.wbs_tasks?.wbs_code);
-          const stokTersedia = inventoryData?.find(inv => inv.hsd_id === mat.master_hsd?.id)?.stok_on_hand || 0;
+          const stokTersedia = Number(safeInventory.find(inv => inv.hsd_id === mat.master_hsd?.id)?.stok_on_hand) || 0;
 
-          if (task && task.volume > 0) {
-            const actualVol = task.actual_vol || (task.volume * (task.progress_percent / 100));
-            const sisaVolume = Math.max(0, task.volume - actualVol);
-            const sisaHari = task.end_date ? Math.max(0, Math.ceil((new Date(task.end_date) - new Date()) / (1000 * 60 * 60 * 24))) : 1;
-            
-            const proporsiSisa = sisaVolume / task.volume;
-            const sisaKebutuhanIdeal = mat.volume_requirement * proporsiSisa;
+          if (task && Number(task.volume) > 0) {
+            const volTotal = Number(task.volume) || 0;
+            const actualVol = Number(task.actual_vol) || (volTotal * ((Number(task.progress_percent) || 0) / 100));
+            const sisaVolume = Math.max(0, volTotal - actualVol);
+            const endDt = task.end_date ? new Date(task.end_date) : null;
+            const sisaHari = endDt && !isNaN(endDt.getTime())
+              ? Math.max(0, Math.ceil((endDt - new Date()) / (1000 * 60 * 60 * 24)))
+              : 1;
+
+            const proporsiSisa = sisaVolume / volTotal;
+            const sisaKebutuhanIdeal = (Number(mat.volume_requirement) || 0) * proporsiSisa;
             const sisaWaste = sisaKebutuhanIdeal * (mat.waste_factor || 0);
             const sisaTotalDibeli = sisaKebutuhanIdeal + sisaWaste;
             const sisaPengadaan = Math.max(0, sisaTotalDibeli - stokTersedia);
@@ -115,14 +126,19 @@ export default function MaterialsPage() {
       }
     } catch (error) {
       console.error(error);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('app-toast', {
+          detail: { type: 'error', message: 'Gagal memuat kebutuhan material: ' + (error?.message || 'Gangguan jaringan') }
+        }));
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  const filteredMaterials = materials.filter(m => 
-    m.master_hsd?.nama_item?.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    m.wbs_tasks?.name?.toLowerCase().includes(searchTerm.toLowerCase())
+  const filteredMaterials = (Array.isArray(materials) ? materials : []).filter(m =>
+    String(m?.master_hsd?.nama_item || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+    String(m?.wbs_tasks?.name || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
   
   const formatRp = (num) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(num || 0);

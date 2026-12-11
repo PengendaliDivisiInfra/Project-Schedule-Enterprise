@@ -66,6 +66,7 @@ export default function SecuritySettingsPage() {
   }, []);
 
   const handleStartEnroll = async () => {
+    if (enrolling) return;
     setEnrolling(true);
     try {
       const res = await enrollTotp('InfraControl PRO Authenticator');
@@ -84,7 +85,7 @@ export default function SecuritySettingsPage() {
 
   const handleVerifyEnroll = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pendingEnroll) return;
+    if (!pendingEnroll || verifying) return;
     setVerifying(true);
     try {
       await verifyTotpCode(pendingEnroll.factorId, otpCode);
@@ -107,7 +108,7 @@ export default function SecuritySettingsPage() {
   };
 
   const handleConfirmDisable = async () => {
-    if (!disableTargetId) return;
+    if (!disableTargetId || disabling) return;
     setDisabling(true);
     try {
       await unenrollTotp(disableTargetId);
@@ -231,7 +232,7 @@ export default function SecuritySettingsPage() {
           {/* Daftar Faktor Aktif */}
           {mfa?.hasTotp && (
             <div className="space-y-3">
-              {mfa.verifiedFactors.map((factor) => (
+              {(Array.isArray(mfa.verifiedFactors) ? mfa.verifiedFactors : []).map((factor) => (
                 <div
                   key={factor.id}
                   className="flex items-center justify-between p-4 rounded-xl bg-emerald-50/70 border border-emerald-200"
@@ -320,8 +321,9 @@ export default function SecuritySettingsPage() {
                   </button>
                   <button
                     type="button"
+                    disabled={verifying}
                     onClick={() => setPendingEnroll(null)}
-                    className="px-4 py-2.5 text-sm font-bold text-slate-600 border border-slate-300 rounded-xl hover:bg-white"
+                    className="px-4 py-2.5 text-sm font-bold text-slate-600 border border-slate-300 rounded-xl hover:bg-white disabled:opacity-50"
                   >
                     Batal
                   </button>
@@ -338,8 +340,9 @@ export default function SecuritySettingsPage() {
         message="Menonaktifkan 2FA akan menurunkan level keamanan akun Anda ke AAL1. Approver disarankan tetap mengaktifkan 2FA."
         isLoading={disabling}
         onConfirm={handleConfirmDisable}
-        onClose={() => setDisableTargetId(null)}
+        onClose={() => !disabling && setDisableTargetId(null)}
       />
     </div>
   );
 }
+

@@ -84,6 +84,7 @@ export default function DashboardPage() {
       setLoading(false);
       return;
     }
+    let active = true;
 
     const fetchDashboardData = async () => {
       setLoading(true);
@@ -97,11 +98,11 @@ export default function DashboardPage() {
         setWeightedProgress(cached.weightedProgress || 0);
         setSpi(cached.spi);
         setCpi(cached.cpi);
-        setSCurveData(cached.sCurveData || []);
+        setSCurveData(Array.isArray(cached.sCurveData) ? cached.sCurveData : []);
       }
 
       if (typeof window !== 'undefined' && !navigator.onLine) {
-        setLoading(false);
+        if (active) setLoading(false);
         if (!cached) {
           window.dispatchEvent(
             new CustomEvent('app-toast', {
@@ -120,7 +121,7 @@ export default function DashboardPage() {
               'name, company_name, contractor_name, logo_url, contract_number, contract_value, location, budget_hard_stop, ring_fenced_cashflow'
             )
             .eq('id', activeProjectId)
-            .single(),
+            .maybeSingle(),
           supabase
             .from('wbs_tasks')
             .select('cost, progress_percent, summary')
@@ -132,11 +133,13 @@ export default function DashboardPage() {
           const res = await fetch(`/api/analytics/scurve?project_id=${activeProjectId}`);
           if (res.ok) {
             const scurveRes = await res.json();
-            if (scurveRes.ok && scurveRes.data) scurveData = scurveRes.data;
+            if (scurveRes.ok && Array.isArray(scurveRes.data)) scurveData = scurveRes.data;
           }
         } catch (e) {
           console.warn('Gagal fetch S-Curve, mungkin offline', e);
         }
+
+        if (!active) return;
 
         let newBac = 0;
         let newWeightedProgress = 0;
@@ -191,11 +194,14 @@ export default function DashboardPage() {
       } catch (err) {
         console.error('Error fetching dashboard:', err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchDashboardData();
+    return () => {
+      active = false;
+    };
   }, [activeProjectId]);
 
   const sparkSeries = useMemo(() => {
@@ -634,3 +640,4 @@ export default function DashboardPage() {
     </div>
   );
 }
+

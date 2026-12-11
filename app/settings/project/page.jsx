@@ -46,26 +46,33 @@ export default function ProjectSettingsPage() {
         return;
       }
       setLoading(true);
-      const { data } = await supabase
-        .from('projects')
-        .select('*')
-        .eq('id', activeProjectId)
-        .maybeSingle();
+      try {
+        const { data, error } = await supabase
+          .from('projects')
+          .select('*')
+          .eq('id', activeProjectId)
+          .maybeSingle();
 
-      if (data) {
-        setFormData({
-          ...data,
-          budget_hard_stop: data.budget_hard_stop !== false,
-          ring_fenced_cashflow: data.ring_fenced_cashflow !== false,
-          hq_dropping_limit: Number(data.hq_dropping_limit || 0),
-        });
-        setInitialGuards({
-          budget_hard_stop: data.budget_hard_stop !== false,
-          ring_fenced_cashflow: data.ring_fenced_cashflow !== false,
-          hq_dropping_limit: Number(data.hq_dropping_limit || 0),
-        });
+        if (error) throw error;
+
+        if (data) {
+          setFormData({
+            ...data,
+            budget_hard_stop: data.budget_hard_stop !== false,
+            ring_fenced_cashflow: data.ring_fenced_cashflow !== false,
+            hq_dropping_limit: Number(data.hq_dropping_limit || 0),
+          });
+          setInitialGuards({
+            budget_hard_stop: data.budget_hard_stop !== false,
+            ring_fenced_cashflow: data.ring_fenced_cashflow !== false,
+            hq_dropping_limit: Number(data.hq_dropping_limit || 0),
+          });
+        }
+      } catch (err) {
+        showToast('Gagal memuat pengaturan proyek: ' + (err?.message || 'Gangguan jaringan'), 'error');
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     };
     fetchProject();
   }, [activeProjectId]);
@@ -80,7 +87,13 @@ export default function ProjectSettingsPage() {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!activeProjectId) return;
+    if (!activeProjectId || isSaving) return;
+    const cvNum = formData.contract_value === '' || formData.contract_value === null || formData.contract_value === undefined
+      ? 0
+      : Number(formData.contract_value);
+    if (!Number.isFinite(cvNum) || cvNum < 0) {
+      return showToast('Nilai Kontrak tidak boleh negatif.', 'error');
+    }
     setIsSaving(true);
 
     try {
@@ -155,6 +168,7 @@ export default function ProjectSettingsPage() {
   };
 
   const handleLogoUpload = async (event) => {
+    if (isUploadingLogo || !activeProjectId) return;
     try {
       setIsUploadingLogo(true);
       const file = event.target.files?.[0];
@@ -165,7 +179,7 @@ export default function ProjectSettingsPage() {
       }
 
       const fileExt = file.name.split('.').pop();
-      const fileName = `${activeProjectId}-${Math.random()}.${fileExt}`;
+      const fileName = `${activeProjectId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${fileExt}`;
 
       const { error: uploadError } = await supabase.storage.from('project-assets').upload(fileName, file);
       if (uploadError) throw uploadError;
@@ -177,8 +191,9 @@ export default function ProjectSettingsPage() {
       setFormData((prev) => ({ ...prev, logo_url: data.publicUrl }));
       showToast('Logo berhasil diunggah!', 'success');
     } catch (error) {
-      showToast('Gagal mengunggah logo: ' + error.message, 'error');
+      showToast('Gagal mengunggah logo: ' + (error?.message || 'Terjadi kesalahan'), 'error');
     } finally {
+      event.target.value = '';
       setIsUploadingLogo(false);
     }
   };
@@ -463,3 +478,4 @@ export default function ProjectSettingsPage() {
     </div>
   );
 }
+

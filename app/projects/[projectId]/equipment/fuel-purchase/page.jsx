@@ -29,6 +29,11 @@ export default function FuelPurchasePage({ params }) {
   const showToast = (msg, type = 'success') => { setToast({ msg, type }); setTimeout(() => setToast(null), 4000); };
 
   const fetchData = async () => {
+    if (!projectId) {
+      setPos([]); setVendors([]); setTanks([]);
+      setLoadingData(false);
+      return;
+    }
     setLoadingData(true);
     try {
       const [posData, vendorsData, tanksData] = await Promise.all([
@@ -36,11 +41,11 @@ export default function FuelPurchasePage({ params }) {
         supabase.from('vendors').select('id, name').eq('project_id', projectId).eq('is_active', true),
         supabase.from('fuel_tanks').select('id, tank_name').eq('project_id', projectId)
       ]);
-      setPos(posData || []);
-      setVendors(vendorsData.data || []);
-      setTanks(tanksData.data || []);
+      setPos(Array.isArray(posData) ? posData : []);
+      setVendors(Array.isArray(vendorsData?.data) ? vendorsData.data : []);
+      setTanks(Array.isArray(tanksData?.data) ? tanksData.data : []);
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal memuat data PO BBM.', 'error');
     } finally {
       setLoadingData(false);
     }
@@ -50,13 +55,16 @@ export default function FuelPurchasePage({ params }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
+    const vol = Number(formData.total_volume);
+    const price = Number(formData.price_per_liter);
+    if (!Number.isFinite(vol) || vol <= 0) return showToast('Volume (Liter) harus lebih besar dari 0.', 'error');
+    if (!Number.isFinite(price) || price < 0) return showToast('Harga per liter tidak boleh negatif.', 'error');
+
     setLoading(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("Sesi login berakhir.");
-
-      const vol = Number(formData.total_volume);
-      const price = Number(formData.price_per_liter);
 
       await createFuelPO({
         project_id: projectId,
@@ -73,8 +81,12 @@ export default function FuelPurchasePage({ params }) {
       showToast('PO BBM berhasil dibuat!', 'success');
       setIsModalOpen(false);
       setFormData({ ...formData, po_number: '', total_volume: '', price_per_liter: '' });
-      fetchData();
-    } catch (err) { showToast(err.message, 'error'); } finally { setLoading(false); }
+      await fetchData();
+    } catch (err) {
+      showToast(err?.message || 'Gagal menyimpan PO BBM.', 'error');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const formatCurrency = (val) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(val);
@@ -201,7 +213,7 @@ export default function FuelPurchasePage({ params }) {
               </div>
 
               <div className="px-6 py-4 bg-slate-50 border-t flex justify-end gap-3 mt-auto">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-bold text-slate-600 bg-white border rounded-xl">Batal</button>
+                <button type="button" disabled={loading} onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-bold text-slate-600 bg-white border rounded-xl disabled:opacity-50">Batal</button>
                 <button type="submit" disabled={loading} className="px-6 py-2.5 text-sm font-bold text-white bg-indigo-600 rounded-xl flex items-center gap-2">
                   {loading ? <Loader2 className="animate-spin" size={18} /> : <><CheckCircle2 className="w-4 h-4" /> Simpan PO</>}
                 </button>

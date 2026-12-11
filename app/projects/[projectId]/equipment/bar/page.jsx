@@ -26,69 +26,92 @@ export default function BarPage({ params }) {
   const showToast = (msg, type = 'success') => { setToast({ msg, type }); setTimeout(() => setToast(null), 4000); };
 
   const fetchInitialData = async () => {
+    if (!projectId) {
+      setContracts([]); setProjectData(null); setBarHistory([]);
+      setLoadingData(false);
+      return;
+    }
     setLoadingData(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
       setUserData(user);
 
-      const { data: contractsData } = await supabase.from('equipment_contracts').select('id, contract_number, vendor_name, rental_basis, contract_quota, end_date').eq('project_id', projectId).eq('is_active', true);
-      const { data: projData } = await supabase.from('projects').select('*').eq('id', projectId).single();
-      const histData = await getBarHistory(projectId);
-      
-      setContracts(contractsData || []);
-      setProjectData(projData);
-      setBarHistory(histData || []);
+      const [{ data: contractsData }, { data: projData }, histData] = await Promise.all([
+        supabase.from('equipment_contracts').select('id, contract_number, vendor_name, rental_basis, contract_quota, rate_per_hour, end_date').eq('project_id', projectId).eq('is_active', true),
+        supabase.from('projects').select('*').eq('id', projectId).maybeSingle(),
+        getBarHistory(projectId)
+      ]);
+
+      setContracts(Array.isArray(contractsData) ? contractsData : []);
+      setProjectData(projData || null);
+      setBarHistory(Array.isArray(histData) ? histData : []);
     } catch (err) {
       console.error("Gagal memuat data master:", err);
-    } finally { setLoadingData(false); }
+      showToast(err?.message || 'Gagal memuat data BAR.', 'error');
+    } finally {
+      setLoadingData(false);
+    }
   };
 
   useEffect(() => { fetchInitialData(); }, [projectId]);
 
   const handlePreview = async () => {
+    if (loading) return;
     if (!form.contract_id || !form.start_date || !form.end_date) return showToast("Lengkapi Kontrak dan Periode Tanggal.", "error");
+    if (form.start_date > form.end_date) return showToast("Periode Awal tidak boleh melebihi Periode Akhir.", "error");
     setLoading(true);
     try {
       const result = await generateBarData(form.contract_id, form.start_date, form.end_date);
-      setPreviewData(result);
-    } catch (err) { showToast(err.message, "error"); setPreviewData(null); } finally { setLoading(false); }
+      setPreviewData(result ? { ...result, items: Array.isArray(result.items) ? result.items : [] } : null);
+    } catch (err) {
+      showToast(err?.message || 'Gagal memproses preview BAR.', "error");
+      setPreviewData(null);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handlePrintPDF = async () => {
-    if (!previewData) return; setLoading(true);
+    if (!previewData || loading) return;
+    setLoading(true);
     try {
-      if (!userData) throw new Error("Sesi login tidak ditemukan.");
+      if (!userData?.id) throw new Error("Sesi login tidak ditemukan.");
       await saveBarToDB(projectId, previewData, userData.id);
-      
+
       const htmlContent = generateBarHTML(previewData, projectData, userData);
-      
-      const res = await fetch('/api/generate-pdf', { 
-        method: 'POST', 
-        headers: { 'Content-Type': 'application/json' }, 
-        body: JSON.stringify({ html: htmlContent, format: 'A4', isLandscape: false, scale: 1 }) 
+
+      const res = await fetch('/api/generate-pdf', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ html: htmlContent, format: 'A4', isLandscape: false, scale: 1 })
       });
-      
+
       if (!res.ok) throw new Error('Gagal generate PDF');
-      
+
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a'); 
-      a.href = url; 
+      const a = document.createElement('a');
+      a.href = url;
       const safeStartDate = form.start_date.replace(/-/g, '');
       const safeEndDate = form.end_date.replace(/-/g, '');
-      a.download = `BAR_Alat_${previewData.contract.contract_number}_${safeStartDate}_${safeEndDate}.pdf`;
+      a.download = `BAR_Alat_${previewData.contract?.contract_number || 'DOC'}_${safeStartDate}_${safeEndDate}.pdf`;
       a.click();
       window.URL.revokeObjectURL(url);
-      showToast('BAR disimpan & PDF diunduh.', 'success'); 
+      showToast('BAR disimpan & PDF diunduh.', 'success');
       setPreviewData(null);
-      fetchInitialData(); // Refresh riwayat
-    } catch (err) { showToast(err.message, 'error'); } finally { setLoading(false); }
+      await fetchInitialData();
+    } catch (err) {
+      showToast(err?.message || 'Gagal mencetak BAR.', 'error');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleActionSubmit = async () => {
-    if (!actionTarget) return;
+    if (!actionTarget || loading) return;
     setLoading(true);
     try {
+      if (!userData?.id) throw new Error("Sesi login tidak ditemukan.");
       if (actionType === 'Approve') {
         await approveBarToDB(actionTarget.id, userData.id);
       } else if (actionType === 'Pay') {
@@ -99,9 +122,9 @@ export default function BarPage({ params }) {
       showToast(`BAR berhasil di-${actionType === 'Pay' ? 'bayar' : actionType === 'Approve' ? 'Approve' : 'Void'}.`, 'success');
       setActionTarget(null);
       setActionType(null);
-      fetchInitialData();
+      await fetchInitialData();
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal memproses aksi BAR.', 'error');
     } finally {
       setLoading(false);
     }
@@ -122,20 +145,20 @@ export default function BarPage({ params }) {
       ? `<img src="${branding.logoUrl}" style="max-height: 72px; max-width: 165px; object-fit: contain; display: block;" />`
       : `<div style="width: 72px; height: 60px; background-color: #F1F5F9; display: flex; align-items: center; justify-content: center; border: 1.5px solid #0F172A; color: #0F172A; font-weight: 800; font-size: 13px; border-radius: 6px;">${branding.companyInitials}</div>`;
 
-    const cleanVendorName = data.contract.vendor_name.replace(/TEst/g, 'Test');
+    const cleanVendorName = String(data.contract?.vendor_name || '-').replace(/TEst/g, 'Test');
     const companyName = branding.companyName;
     const companyAddress = branding.companyAddress;
     const projectName = branding.projectName;
     const projectLocation = branding.projectLocation;
 
-    const itemsHtml = data.items.map((item, idx) => `
+    const itemsHtml = (Array.isArray(data.items) ? data.items : []).map((item, idx) => `
       <tr style="border-bottom: 1px solid #E2E8F0;">
         <td style="padding: 6px; text-align: center; color: #475569;">${idx + 1}</td>
         <td style="padding: 6px; text-align: center; color: #475569;">${new Date(item.log_date).toLocaleDateString('id-ID')}</td>
         <td style="padding: 6px; text-align: center; font-weight: bold; color: #1E293B;">${item.unit_code}</td>
-        <td style="padding: 6px; text-align: right; color: #475569;">${item.actual_hours.toFixed(1)}</td>
-        <td style="padding: 6px; text-align: right; color: #475569;">${item.regular_volume.toFixed(1)}</td>
-        <td style="padding: 6px; text-align: right; color: #D97706;">${item.overtime_volume.toFixed(1)}</td>
+        <td style="padding: 6px; text-align: right; color: #475569;">${(Number(item.actual_hours) || 0).toFixed(1)}</td>
+        <td style="padding: 6px; text-align: right; color: #475569;">${(Number(item.regular_volume) || 0).toFixed(1)}</td>
+        <td style="padding: 6px; text-align: right; color: #D97706;">${(Number(item.overtime_volume) || 0).toFixed(1)}</td>
         <td style="padding: 6px; text-align: right; color: #0284C7;">${formatNum(item.fuel_liters)} L</td>
         <td style="padding: 6px; text-align: right; color: #475569;">${formatIDR(item.regular_amount)}</td>
         <td style="padding: 6px; text-align: right; color: #D97706;">${formatIDR(item.overtime_amount)}</td>
@@ -259,7 +282,10 @@ export default function BarPage({ params }) {
   const formatNumber = (val) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(val);
   const formatDate = (dateStr) => dateStr ? new Date(dateStr).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
 
-  const percentageUsed = previewData ? Math.min(100, (previewData.total_quota_used / previewData.contract.contract_quota) * 100) : 0;
+  const contractQuotaVal = Number(previewData?.contract?.contract_quota) || 0;
+  const percentageUsed = previewData && contractQuotaVal > 0
+    ? Math.min(100, Math.max(0, ((Number(previewData.total_quota_used) || 0) / contractQuotaVal) * 100))
+    : 0;
 
   // Logika Crosscheck PO
   let crosscheckWarning = null;
@@ -314,8 +340,8 @@ export default function BarPage({ params }) {
             <div className="w-full md:w-1/2">
               <h3 className="font-bold text-lg mb-1">Preview Perhitungan</h3>
               <div className="flex justify-between text-xs text-slate-300 font-bold mb-1">
-                <span>Terpakai: {previewData.total_quota_used.toFixed(1)} {previewData.contract.rental_basis === 'Hourly' ? 'Jam' : 'Hari'}</span>
-                <span>Sisa: {previewData.sisa_kuota_akhir.toFixed(1)} {previewData.contract.rental_basis === 'Hourly' ? 'Jam' : 'Hari'}</span>
+                <span>Terpakai: {(Number(previewData.total_quota_used) || 0).toFixed(1)} {previewData.contract?.rental_basis === 'Hourly' ? 'Jam' : 'Hari'}</span>
+                <span>Sisa: {(Number(previewData.sisa_kuota_akhir) || 0).toFixed(1)} {previewData.contract?.rental_basis === 'Hourly' ? 'Jam' : 'Hari'}</span>
               </div>
               <div className="w-full bg-slate-600 rounded-full h-2">
                 <div className="bg-emerald-400 h-2 rounded-full" style={{ width: `${percentageUsed}%` }}></div>
@@ -368,13 +394,13 @@ export default function BarPage({ params }) {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {previewData.items.map((item, idx) => (
+                {(Array.isArray(previewData.items) ? previewData.items : []).map((item, idx) => (
                   <tr key={idx} className="hover:bg-slate-50">
                     <td className="p-3 font-medium">{new Date(item.log_date).toLocaleDateString('id-ID')}</td>
                     <td className="p-3 font-bold text-indigo-700">{item.unit_code}</td>
-                    <td className="p-3 text-right font-mono">{item.actual_hours.toFixed(1)}</td>
-                    <td className="p-3 text-center font-mono text-emerald-600">{item.regular_volume.toFixed(1)}</td>
-                    <td className="p-3 text-center font-mono text-amber-600">{item.overtime_volume.toFixed(1)}</td>
+                    <td className="p-3 text-right font-mono">{(Number(item.actual_hours) || 0).toFixed(1)}</td>
+                    <td className="p-3 text-center font-mono text-emerald-600">{(Number(item.regular_volume) || 0).toFixed(1)}</td>
+                    <td className="p-3 text-center font-mono text-amber-600">{(Number(item.overtime_volume) || 0).toFixed(1)}</td>
                     <td className="p-3 text-right font-mono text-cyan-700 font-bold bg-cyan-50/30">{formatNumber(item.fuel_liters)} L</td>
                     <td className="p-3 text-right font-mono">{formatCurrency(item.regular_amount)}</td>
                     <td className="p-3 text-right font-mono text-amber-600">{formatCurrency(item.overtime_amount)}</td>
@@ -462,7 +488,7 @@ export default function BarPage({ params }) {
               {actionType === 'Void' && <p className="text-xs text-red-600 mb-4 bg-red-50 p-2 rounded">Tindakan ini akan membatalkan BAR dan membuat Jurnal Balik (Reversing) di Keuangan.</p>}
               
               <div className="flex justify-center gap-3 mt-6">
-                <button onClick={() => { setActionTarget(null); setActionType(null); }} className="flex-1 px-4 py-2 font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors">Batal</button>
+                <button type="button" disabled={loading} onClick={() => { setActionTarget(null); setActionType(null); }} className="flex-1 px-4 py-2 font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors disabled:opacity-50">Batal</button>
                 <button onClick={handleActionSubmit} disabled={loading} className={`flex-1 px-4 py-2 font-bold text-white rounded-xl flex justify-center items-center gap-2 transition-colors ${
                   actionType === 'Approve' ? 'bg-blue-600 hover:bg-blue-700' : actionType === 'Pay' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'
                 }`}>

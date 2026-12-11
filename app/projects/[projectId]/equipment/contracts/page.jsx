@@ -47,25 +47,35 @@ export default function EquipmentContractsPage({ params }) {
   }, [projectId]);
 
   const fetchInitialData = async () => {
+    if (!projectId) {
+      setContracts([]); setRentalHealth([]); setVendors([]); setCategories([]); setAllTimesheets([]);
+      setLoadingData(false);
+      return;
+    }
     setLoadingData(true);
     try {
-      const [contractsData, vendorsData, categoriesData, tsData, healthData] = await Promise.all([ 
-        getEquipmentContracts(projectId), 
-        getVendors(projectId), 
+      const [contractsData, vendorsData, categoriesData, tsData, healthData] = await Promise.all([
+        getEquipmentContracts(projectId),
+        getVendors(projectId),
         getEquipmentCategories(),
         supabase.from('equipment_timesheets').select('contract_id, working_hours, standby_hours, breakdown_hours').eq('project_id', projectId).eq('is_deleted', false).eq('status', 'Approved'),
         listRentalHealth(projectId).catch(() => []),
       ]);
-      setContracts(contractsData || []);
-      setRentalHealth(healthData || []);
-      setVendors(vendorsData || []); 
-      setCategories(categoriesData || []);
-      setAllTimesheets(tsData.data || []);
-    } catch (err) { showToast(err.message, 'error'); } finally { setLoadingData(false); }
+      setContracts(Array.isArray(contractsData) ? contractsData : []);
+      setRentalHealth(Array.isArray(healthData) ? healthData : []);
+      setVendors(Array.isArray(vendorsData) ? vendorsData : []);
+      setCategories(Array.isArray(categoriesData) ? categoriesData : []);
+      setAllTimesheets(Array.isArray(tsData?.data) ? tsData.data : []);
+    } catch (err) {
+      showToast(err?.message || 'Gagal memuat kontrak sewa alat.', 'error');
+    } finally {
+      setLoadingData(false);
+    }
   };
 
   const handleOpenDetail = async (contract) => {
     setViewData(contract);
+    setViewUnits([]);
     setLoadingViewUnits(true);
     
     try {
@@ -97,6 +107,7 @@ export default function EquipmentContractsPage({ params }) {
       setViewUnits(Array.from(unitMap.values()));
     } catch (err) {
       console.error(err);
+      showToast(err?.message || 'Gagal memuat rincian unit kontrak.', 'error');
     } finally {
       setLoadingViewUnits(false);
     }
@@ -110,9 +121,17 @@ export default function EquipmentContractsPage({ params }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     if (!formData.vendor_name) return showToast("Pilih Vendor!", "error");
     if (!formData.category_id) return showToast("Pilih Jenis Alat!", "error");
-    
+    if (formData.start_date && formData.end_date && formData.start_date > formData.end_date) {
+      return showToast("Tanggal Mulai tidak boleh lebih besar dari Tanggal Selesai!", "error");
+    }
+    const quotaNum = Number(formData.contract_quota || 0);
+    if (!Number.isFinite(quotaNum) || quotaNum <= 0) {
+      return showToast("Total Kuota harus lebih besar dari 0!", "error");
+    }
+
     setLoading(true);
     try {
       const payload = {
@@ -120,10 +139,10 @@ export default function EquipmentContractsPage({ params }) {
         vendor_name: formData.vendor_name,
         category_id: formData.category_id,
         rental_basis: formData.rental_basis,
-        contract_quota: Number(formData.contract_quota || 0),
+        contract_quota: quotaNum,
         daily_normal_hours_limit: Number(formData.daily_normal_hours_limit || 8),
         overtime_deducts_quota: formData.overtime_deducts_quota,
-        rate_per_hour: Number(formData.rate_per_hour),
+        rate_per_hour: Number(formData.rate_per_hour) || 0,
         overtime_rate: Number(formData.overtime_rate || 0),
         mob_demob_cost: Number(formData.mob_demob_cost || 0),
         fuel_deduction_policy: formData.fuel_deduction_policy,
@@ -132,23 +151,40 @@ export default function EquipmentContractsPage({ params }) {
         is_active: formData.is_active
       };
 
-      if (formData.id) { await updateEquipmentContract(formData.id, payload); showToast('Kontrak diperbarui!', 'success'); } 
-      else { await saveEquipmentContract({ ...payload, project_id: projectId }); showToast('Kontrak dibuat!', 'success'); }
-      
-      setIsModalOpen(false); fetchInitialData();
-    } catch (err) { showToast(err.message, 'error'); } finally { setLoading(false); }
+      if (formData.id) {
+        await updateEquipmentContract(formData.id, payload);
+        showToast('Kontrak diperbarui!', 'success');
+      } else {
+        await saveEquipmentContract({ ...payload, project_id: projectId });
+        showToast('Kontrak dibuat!', 'success');
+      }
+
+      setIsModalOpen(false);
+      await fetchInitialData();
+    } catch (err) {
+      showToast(err?.message || 'Gagal menyimpan kontrak.', 'error');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || loading) return;
     setLoading(true);
     try {
       await softDeleteEquipmentContract(deleteTarget);
-      showToast('Kontrak dinonaktifkan.', 'success'); fetchInitialData();
-    } catch (err) { showToast(err.message, 'error'); } finally { setLoading(false); setDeleteTarget(null); }
+      showToast('Kontrak dinonaktifkan.', 'success');
+      await fetchInitialData();
+    } catch (err) {
+      showToast(err?.message || 'Gagal menonaktifkan kontrak.', 'error');
+    } finally {
+      setLoading(false);
+      setDeleteTarget(null);
+    }
   };
 
   const handlePostDailyAccrual = async () => {
+    if (postingAccrual) return;
     setPostingAccrual(true);
     try {
       const res = await postDailyRentalAccrual(projectId);
@@ -157,7 +193,7 @@ export default function EquipmentContractsPage({ params }) {
       } else {
         showToast('Accrual sewa hari ini sudah tercatat untuk seluruh kontrak aktif.', 'success');
       }
-      fetchInitialData();
+      await fetchInitialData();
     } catch (err) {
       showToast(err?.message || 'Gagal mencatat accrual sewa harian.', 'error');
     } finally {
@@ -254,8 +290,9 @@ export default function EquipmentContractsPage({ params }) {
                     const res = calculateRentalBilling(Number(ts.working_hours || 0), Number(ts.standby_hours || 0), Number(ts.breakdown_hours || 0), c);
                     usedQuota += res.quota_deduction;
                   });
-                  const sisaKuota = c.contract_quota - usedQuota;
-                  const percentageUsed = Math.min(100, (usedQuota / c.contract_quota) * 100);
+                  const totalKuota = Number(c.contract_quota) || 0;
+                  const sisaKuota = totalKuota - usedQuota;
+                  const percentageUsed = totalKuota > 0 ? Math.min(100, Math.max(0, (usedQuota / totalKuota) * 100)) : 0;
 
                   const today = new Date();
                   const start = new Date(c.start_date);
@@ -371,7 +408,7 @@ export default function EquipmentContractsPage({ params }) {
                             <td className="p-3 text-slate-600">{u.category_name}</td>
                             <td className="p-3 text-center font-mono text-slate-500">{u.first_hm}</td>
                             <td className="p-3 text-center font-mono text-emerald-600 font-bold">{u.last_hm}</td>
-                            <td className="p-3 text-right font-mono font-bold text-blue-600">{u.last_hm - u.first_hm} Jam</td>
+                            <td className="p-3 text-right font-mono font-bold text-blue-600">{((Number(u.last_hm) || 0) - (Number(u.first_hm) || 0)).toFixed(1)} Jam</td>
                           </tr>
                         ))
                       )}
@@ -487,7 +524,7 @@ export default function EquipmentContractsPage({ params }) {
               </div>
 
               <div className="px-6 py-4 bg-slate-50 border-t flex justify-end gap-3 mt-auto">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-bold text-slate-600 bg-white border rounded-xl">Batal</button>
+                <button type="button" disabled={loading} onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-bold text-slate-600 bg-white border rounded-xl disabled:opacity-50">Batal</button>
                 <button type="submit" disabled={loading} className="px-6 py-2.5 text-sm font-bold text-white bg-indigo-600 rounded-xl flex items-center gap-2">
                   {loading ? <Loader2 className="animate-spin" size={18} /> : <><CheckCircle2 className="w-4 h-4" /> Simpan Kontrak</>}
                 </button>
@@ -505,7 +542,7 @@ export default function EquipmentContractsPage({ params }) {
             <h3 className="text-lg font-bold text-slate-800 mb-2">Nonaktifkan Kontrak?</h3>
             <p className="text-sm text-slate-500 mb-6">Data tidak akan dihapus permanen (Soft Delete).</p>
             <div className="flex gap-3 justify-center">
-              <button onClick={() => setDeleteTarget(null)} className="flex-1 px-4 py-2 text-sm font-bold text-slate-600 bg-slate-100 rounded-xl">Batal</button>
+              <button type="button" disabled={loading} onClick={() => setDeleteTarget(null)} className="flex-1 px-4 py-2 text-sm font-bold text-slate-600 bg-slate-100 rounded-xl disabled:opacity-50">Batal</button>
               <button onClick={handleDelete} disabled={loading} className="flex-1 px-4 py-2 text-sm font-bold text-white bg-red-600 rounded-xl">Ya, Nonaktifkan</button>
             </div>
           </div>

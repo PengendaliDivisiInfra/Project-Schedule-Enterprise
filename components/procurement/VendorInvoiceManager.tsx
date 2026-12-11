@@ -48,15 +48,20 @@ export function VendorInvoiceManager({ projectId }: { projectId: string }) {
   };
 
   const loadData = async () => {
-    if (!projectId) return;
+    if (!projectId) {
+      setInvoices([]);
+      setPos([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [invData, poData] = await Promise.all([
         listVendorInvoices(projectId),
         getPurchaseOrders(projectId),
       ]);
-      setInvoices(invData || []);
-      setPos(poData || []);
+      setInvoices(Array.isArray(invData) ? invData : []);
+      setPos(Array.isArray(poData) ? poData : []);
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal memuat Vendor Invoice.');
     } finally {
@@ -91,6 +96,7 @@ export function VendorInvoiceManager({ projectId }: { projectId: string }) {
 
   const handleCreateInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const po = pos.find((p) => p.id === selectedPoId);
     if (!po || !invoiceNumber.trim() || lines.length === 0) {
       return emitToast('error', 'Pilih PO, isi Nomor Invoice, dan pastikan item tersedia.');
@@ -125,7 +131,7 @@ export function VendorInvoiceManager({ projectId }: { projectId: string }) {
         emitToast('info', `Invoice tersimpan dengan status ${matchResult.status}. Periksa syarat Three-Way Matching.`);
       }
       setModalOpen(false);
-      loadData();
+      await loadData();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal menyimpan Vendor Invoice.');
     } finally {
@@ -134,6 +140,7 @@ export function VendorInvoiceManager({ projectId }: { projectId: string }) {
   };
 
   const handleApprovePayment = async (inv: any) => {
+    if (payingId) return;
     if (inv.three_way_status !== 'MATCHED') {
       return emitToast('error', 'Pembayaran terkunci: Syarat Three-Way Matching belum terpenuhi 100%.');
     }
@@ -152,7 +159,7 @@ export function VendorInvoiceManager({ projectId }: { projectId: string }) {
       );
       await markVendorInvoicePaid(inv.id, projectId);
       emitToast('success', `Pembayaran Invoice ${inv.invoice_number} disetujui & dicatat ke Arus Kas!`);
-      loadData();
+      await loadData();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal memproses pembayaran invoice.');
     } finally {
@@ -405,3 +412,4 @@ export function VendorInvoiceManager({ projectId }: { projectId: string }) {
     </div>
   );
 }
+

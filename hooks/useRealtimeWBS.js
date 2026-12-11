@@ -7,6 +7,7 @@ export function useRealtimeWBS(projectId) {
 
   useEffect(() => {
     if (!projectId) return;
+    if (typeof window !== 'undefined' && !navigator.onLine) return;
 
     const channel = supabase
       .channel(`wbs-changes-${projectId}`)
@@ -14,9 +15,13 @@ export function useRealtimeWBS(projectId) {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'wbs_tasks', filter: `project_id=eq.${projectId}` },
         (payload) => {
-          if (payload.eventType === 'INSERT') addTaskToStore(payload.new);
-          if (payload.eventType === 'UPDATE') updateTaskInStore(payload.new);
-          if (payload.eventType === 'DELETE') removeTaskFromStore(payload.old.id);
+          if (payload.eventType === 'INSERT' && payload.new?.id) {
+            addTaskToStore(payload.new);
+          } else if (payload.eventType === 'UPDATE' && payload.new?.id) {
+            updateTaskInStore(payload.new);
+          } else if (payload.eventType === 'DELETE' && payload.old?.id) {
+            removeTaskFromStore(payload.old.id);
+          }
         }
       )
       .subscribe();

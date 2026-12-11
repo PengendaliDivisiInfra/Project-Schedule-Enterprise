@@ -81,8 +81,8 @@ export default function VendorCompliancePage() {
         listCentralizedVendors(activeProjectId),
         listVendorScorecards(),
       ]);
-      setVendors(vList || []);
-      setScorecards(scList || []);
+      setVendors(Array.isArray(vList) ? vList : []);
+      setScorecards(Array.isArray(scList) ? scList : []);
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal memuat data kepatuhan vendor.');
     } finally {
@@ -119,6 +119,10 @@ export default function VendorCompliancePage() {
 
   const handleSaveVendorDocs = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingDoc) return;
+    if (!editingVendor && !vName.trim()) {
+      return emitToast('error', 'Nama vendor wajib diisi.');
+    }
     setSavingDoc(true);
     try {
       if (editingVendor) {
@@ -149,7 +153,7 @@ export default function VendorCompliancePage() {
         emitToast('success', `Vendor terpusat "${vName}" berhasil ditambahkan.`);
       }
       setDocModal(false);
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal menyimpan data vendor.');
     } finally {
@@ -158,7 +162,7 @@ export default function VendorCompliancePage() {
   };
 
   const handleConfirmBlacklist = async () => {
-    if (!blacklistTarget) return;
+    if (!blacklistTarget || processingBlacklist) return;
     setProcessingBlacklist(true);
     try {
       const nextState = !blacklistTarget.is_blacklisted;
@@ -176,7 +180,7 @@ export default function VendorCompliancePage() {
       );
       setBlacklistTarget(null);
       setBlacklistReason('');
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal mengubah status Blacklist.');
     } finally {
@@ -186,9 +190,17 @@ export default function VendorCompliancePage() {
 
   const handleSaveScorecard = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingScore) return;
     if (!activeProjectId) return emitToast('error', 'Pilih proyek aktif terlebih dahulu untuk memberi evaluasi.');
     const v = vendors.find((x) => x.id === scVendorId);
     if (!v) return emitToast('error', 'Pilih vendor yang dievaluasi.');
+
+    const dScore = Number(scDelivery);
+    const qScore = Number(scQuality);
+    const sScore = Number(scSafety);
+    if ([dScore, qScore, sScore].some((s) => !Number.isFinite(s) || s < 1 || s > 5)) {
+      return emitToast('error', 'Nilai skor evaluasi harus berada di rentang 1 sampai 5.');
+    }
 
     setSavingScore(true);
     try {
@@ -197,16 +209,16 @@ export default function VendorCompliancePage() {
         entity_type: 'VENDOR',
         vendor_id: v.id,
         vendor_name: v.name,
-        delivery_score: Number(scDelivery),
-        quality_score: Number(scQuality),
-        safety_score: Number(scSafety),
+        delivery_score: dScore,
+        quality_score: qScore,
+        safety_score: sScore,
         notes: scNotes,
       });
       emitToast('success', `Scorecard evaluasi untuk "${v.name}" berhasil disimpan!`);
       setScoreModal(false);
       setScVendorId('');
       setScNotes('');
-      loadAll();
+      await loadAll();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal menyimpan scorecard.');
     } finally {
@@ -355,10 +367,10 @@ export default function VendorCompliancePage() {
                           </div>
                         </td>
                         <td className="p-4 text-center">
-                          {v.avg_score !== null ? (
+                          {v.avg_score !== null && v.avg_score !== undefined && Number.isFinite(Number(v.avg_score)) ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold">
                               <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
-                              {v.avg_score.toFixed(2)} (Grade {v.score_grade})
+                              {Number(v.avg_score).toFixed(2)} (Grade {v.score_grade})
                             </span>
                           ) : (
                             <span className="text-xs text-slate-400 italic">Belum dinilai</span>
@@ -452,7 +464,7 @@ export default function VendorCompliancePage() {
                       <td className="p-4 text-center font-mono">{sc.safety_score}/5</td>
                       <td className="p-4 text-center">
                         <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                          {Number(sc.overall_score).toFixed(2)} • Grade {sc.grade}
+                          {(Number(sc.overall_score) || 0).toFixed(2)} • Grade {sc.grade}
                         </span>
                       </td>
                       <td className="p-4 text-xs text-slate-600 max-w-xs truncate">{sc.notes || '-'}</td>
@@ -515,7 +527,7 @@ export default function VendorCompliancePage() {
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-3 border-t">
-              <button type="button" onClick={() => setDocModal(false)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600">Batal</button>
+              <button type="button" disabled={savingDoc} onClick={() => setDocModal(false)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600 disabled:opacity-50">Batal</button>
               <button type="submit" disabled={savingDoc} className="px-5 py-2 bg-indigo-600 text-white rounded-lg text-sm font-bold disabled:opacity-50">
                 {savingDoc ? 'Menyimpan...' : 'Simpan Kepatuhan'}
               </button>
@@ -562,7 +574,7 @@ export default function VendorCompliancePage() {
               <textarea rows={2} value={scNotes} onChange={(e) => setScNotes(e.target.value)} placeholder="cth: Pengiriman tepat waktu, surat jalan lengkap, APD sopir sesuai K3" className="w-full border rounded-lg p-2 text-sm" />
             </div>
             <div className="flex justify-end gap-2 pt-3 border-t">
-              <button type="button" onClick={() => setScoreModal(false)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600">Batal</button>
+              <button type="button" disabled={savingScore} onClick={() => setScoreModal(false)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600 disabled:opacity-50">Batal</button>
               <button type="submit" disabled={savingScore} className="px-5 py-2 bg-emerald-600 text-white rounded-lg text-sm font-bold disabled:opacity-50">
                 {savingScore ? 'Menyimpan...' : 'Simpan Scorecard'}
               </button>
@@ -592,7 +604,7 @@ export default function VendorCompliancePage() {
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setBlacklistTarget(null)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600">Batal</button>
+              <button type="button" disabled={processingBlacklist} onClick={() => setBlacklistTarget(null)} className="px-4 py-2 border rounded-lg text-sm font-bold text-slate-600 disabled:opacity-50">Batal</button>
               <button
                 type="button"
                 disabled={processingBlacklist || !blacklistReason.trim()}
@@ -617,3 +629,4 @@ export default function VendorCompliancePage() {
     </div>
   );
 }
+

@@ -29,10 +29,11 @@ export default function ApprovalsPage() {
   const [verifyingMfa, setVerifyingMfa] = useState(false);
   const [pendingAction, setPendingAction] = useState(null);
 
-  // State untuk Rejection Modal
+  // State untuk Rejection Modal & Processing Lock
   const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
   const [rejectId, setRejectId] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [processingId, setProcessingId] = useState(null);
 
   const fetchPending = async () => {
     if (!activeProjectId) {
@@ -41,21 +42,26 @@ export default function ApprovalsPage() {
       return;
     }
     setLoading(true);
-    const { data, error } = await supabase
-      .from('cash_flows')
-      .select('*')
-      .eq('project_id', activeProjectId)
-      .in('approval_status', ['Pending', 'Pending Overbudget'])
-      .eq('is_deleted', false)
-      .is('voided_at', null)
-      .order('transaction_date', { ascending: false });
+    try {
+      const { data, error } = await supabase
+        .from('cash_flows')
+        .select('*')
+        .eq('project_id', activeProjectId)
+        .in('approval_status', ['Pending', 'Pending Overbudget'])
+        .eq('is_deleted', false)
+        .is('voided_at', null)
+        .order('transaction_date', { ascending: false });
 
-    if (error) {
-      showToast('danger', 'Gagal memuat pengajuan: ' + error.message);
-    } else {
-      setPendingFlows(data || []);
+      if (error) {
+        showToast('danger', 'Gagal memuat pengajuan: ' + error.message);
+      } else {
+        setPendingFlows(Array.isArray(data) ? data : []);
+      }
+    } catch (err) {
+      showToast('danger', 'Gagal memuat pengajuan: ' + (err?.message || 'Gangguan jaringan'));
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {
@@ -69,8 +75,9 @@ export default function ApprovalsPage() {
   };
 
   const executeApprovalUpdate = async (id, status, reason = null) => {
-    if (!activeProjectId) return;
+    if (!activeProjectId || processingId) return;
     const prevRow = pendingFlows.find((f) => f.id === id) || null;
+    setProcessingId(id);
 
     try {
       const res = await processTieredApproval({
@@ -106,13 +113,16 @@ export default function ApprovalsPage() {
       }
       setIsRejectModalOpen(false);
       setRejectReason('');
-      fetchPending();
+      await fetchPending();
     } catch (err) {
       showToast('danger', err?.message || 'Gagal memproses persetujuan.');
+    } finally {
+      setProcessingId(null);
     }
   };
 
   const handleAction = async (id, status, reason = null) => {
+    if (processingId) return;
     if (!canApprove) {
       return showToast(
         'danger',
@@ -121,7 +131,7 @@ export default function ApprovalsPage() {
     }
 
     // Jika Approver telah mengaktifkan 2FA tetapi sesi masih AAL1, minta verifikasi OTP dulu
-    if (mfaStatus?.needsChallenge && mfaStatus.verifiedFactors[0]?.id) {
+    if (mfaStatus?.needsChallenge && mfaStatus.verifiedFactors?.[0]?.id) {
       setPendingAction({ id, status, reason });
       setMfaOtp('');
       setMfaModalOpen(true);
@@ -133,6 +143,7 @@ export default function ApprovalsPage() {
 
   const handleVerifyMfaAndProceed = async (e) => {
     e.preventDefault();
+    if (verifyingMfa) return;
     const factorId = mfaStatus?.verifiedFactors?.[0]?.id;
     if (!factorId || !pendingAction) return;
 
@@ -290,17 +301,22 @@ export default function ApprovalsPage() {
                       {eligibleForStep ? (
                         <div className="flex gap-2 justify-center">
                           <button
+                            type="button"
+                            disabled={processingId === f.id}
                             onClick={() => handleAction(f.id, 'Approved')}
-                            className="bg-green-100 text-green-700 hover:bg-green-200 px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1"
+                            className="bg-green-100 text-green-700 hover:bg-green-200 disabled:opacity-50 px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1"
                           >
-                            <ShieldCheck size={14} /> Approve
+                            {processingId === f.id ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
+                            {processingId === f.id ? 'Memproses...' : 'Approve'}
                           </button>
                           <button
+                            type="button"
+                            disabled={processingId === f.id}
                             onClick={() => {
                               setRejectId(f.id);
                               setIsRejectModalOpen(true);
                             }}
-                            className="bg-red-100 text-red-700 hover:bg-red-200 px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1"
+                            className="bg-red-100 text-red-700 hover:bg-red-200 disabled:opacity-50 px-3 py-1.5 rounded text-xs font-bold flex items-center gap-1"
                           >
                             <X size={14} /> Reject
                           </button>
@@ -402,16 +418,21 @@ export default function ApprovalsPage() {
               </div>
               <div className="flex justify-end gap-3 pt-2">
                 <button
+                  type="button"
+                  disabled={Boolean(processingId)}
                   onClick={() => setIsRejectModalOpen(false)}
-                  className="px-4 py-2 text-sm font-bold text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50"
+                  className="px-4 py-2 text-sm font-bold text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50"
                 >
                   Batal
                 </button>
                 <button
+                  type="button"
+                  disabled={Boolean(processingId)}
                   onClick={confirmReject}
-                  className="px-6 py-2 text-sm font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg shadow-md"
+                  className="px-6 py-2 text-sm font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-lg shadow-md inline-flex items-center gap-1.5"
                 >
-                  Tolak Transaksi
+                  {processingId && <Loader2 size={15} className="animate-spin" />}
+                  {processingId ? 'Memproses...' : 'Tolak Transaksi'}
                 </button>
               </div>
             </div>
@@ -421,3 +442,4 @@ export default function ApprovalsPage() {
     </div>
   );
 }
+

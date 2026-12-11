@@ -12,6 +12,7 @@ export default function AssignmentsPage() {
   const [assignments, setAssignments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState(null);
+  const [updatingVolId, setUpdatingVolId] = useState(null);
   const [toast, setToast] = useState(null);
 
   const showToast = (type, message) => {
@@ -75,48 +76,64 @@ export default function AssignmentsPage() {
   }, [activeProjectId]);
 
   const handleAssignAhsp = async (taskId, ahspId) => {
+    if (savingId) return;
+    const previousTasks = [...tasks];
     setSavingId(taskId);
-    
+
     // Optimistic UI Update
     setTasks(prev => prev.map(t => t.id === taskId ? { ...t, ahsp_template_id: ahspId || null } : t));
 
-    const { error } = await supabase
-      .from('wbs_tasks')
-      .update({ ahsp_template_id: ahspId || null })
-      .eq('id', taskId);
+    try {
+      const { error } = await supabase
+        .from('wbs_tasks')
+        .update({ ahsp_template_id: ahspId || null })
+        .eq('id', taskId);
 
-    if (error) {
-      showToast('danger', "Gagal menyimpan assignment: " + error.message);
-      fetchData(); // Rollback
-    } else {
-      showToast('success', "AHSP berhasil di-assign!");
+      if (error) throw error;
+
+      showToast('success', 'AHSP berhasil di-assign!');
       // Tarik ulang data assignment khusus proyek aktif karena DB Trigger baru saja bekerja
-      const currentTaskIds = tasks.map(t => t.id);
+      const currentTaskIds = previousTasks.map(t => t.id);
       if (currentTaskIds.length > 0) {
         const { data: assignData } = await supabase
           .from('task_assignments')
           .select('task_id, project_resources(name, role)')
           .in('task_id', currentTaskIds);
-        if (assignData) setAssignments(assignData);
+        if (Array.isArray(assignData)) setAssignments(assignData);
       }
+    } catch (err) {
+      setTasks(previousTasks);
+      showToast('danger', 'Gagal menyimpan assignment: ' + (err?.message || 'Gangguan jaringan'));
+    } finally {
+      setSavingId(null);
     }
-    
-    setSavingId(null);
   };
 
   const handleUpdateVolume = async (taskId, newVolume) => {
-    const numVolume = Number(newVolume) || 0;
+    const current = tasks.find(t => t.id === taskId);
+    if (!current) return;
+
+    const parsed = Number(newVolume);
+    const numVolume = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+    if (Math.abs(numVolume - (Number(current.volume) || 0)) < 0.000001) return;
+
+    const previousTasks = [...tasks];
+    setUpdatingVolId(taskId);
     setTasks(prev => prev.map(t => t.id === taskId ? { ...t, volume: numVolume } : t));
 
-    const { error } = await supabase
-      .from('wbs_tasks')
-      .update({ volume: numVolume })
-      .eq('id', taskId);
+    try {
+      const { error } = await supabase
+        .from('wbs_tasks')
+        .update({ volume: numVolume })
+        .eq('id', taskId);
 
-    if (error) {
-      showToast('danger', "Gagal update volume: " + error.message);
-    } else {
-      showToast('success', "Volume berhasil diperbarui!");
+      if (error) throw error;
+      showToast('success', 'Volume berhasil diperbarui!');
+    } catch (err) {
+      setTasks(previousTasks);
+      showToast('danger', 'Gagal update volume: ' + (err?.message || 'Gangguan jaringan'));
+    } finally {
+      setUpdatingVolId(null);
     }
   };
 
@@ -180,13 +197,20 @@ export default function AssignmentsPage() {
                       {isSummary ? (
                         <span className="text-slate-400">-</span>
                       ) : (
-                        <input 
-                          type="number" 
-                          defaultValue={t.volume || 0} 
-                          onBlur={(e) => handleUpdateVolume(t.id, e.target.value)}
-                          onFocus={(e) => e.target.select()}
-                          className="w-20 border border-slate-300 hover:border-slate-400 focus:border-blue-500 rounded text-center text-sm py-1 focus:ring-2 focus:ring-blue-200 outline-none transition-all"
-                        />
+                        <div className="relative inline-flex items-center">
+                          <input
+                            key={`${t.id}-${Number(t.volume) || 0}`}
+                            type="number"
+                            defaultValue={t.volume || 0}
+                            disabled={updatingVolId === t.id}
+                            onBlur={(e) => handleUpdateVolume(t.id, e.target.value)}
+                            onFocus={(e) => e.target.select()}
+                            className="w-20 border border-slate-300 hover:border-slate-400 focus:border-blue-500 rounded text-center text-sm py-1 focus:ring-2 focus:ring-blue-200 outline-none transition-all disabled:opacity-50"
+                          />
+                          {updatingVolId === t.id && (
+                            <Loader2 size={14} className="animate-spin text-blue-600 ml-1" />
+                          )}
+                        </div>
                       )}
                     </td>
                     
@@ -247,3 +271,4 @@ export default function AssignmentsPage() {
     </div>
   );
 }
+

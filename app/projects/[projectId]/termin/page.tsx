@@ -43,8 +43,9 @@ export default function TerminPage() {
   const [isContractModalOpen, setIsContractModalOpen] = useState(false);
   const [isPencairanModalOpen, setIsPencairanModalOpen] = useState(false);
 
-  const [selectedTermin, setSelectedTermin] = useState<ProjectTermin | null>(null); 
+  const [selectedTermin, setSelectedTermin] = useState<ProjectTermin | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<ClientReceipt | null>(null);
+  const [approvingId, setApprovingId] = useState<string | null>(null);
 
   const showToast = (msg: string, type: 'success' | 'error') => {
     setToast({ msg, type });
@@ -52,7 +53,15 @@ export default function TerminPage() {
   };
 
   const loadData = async () => {
-    if (!projectId) return;
+    if (!projectId) {
+      setContract(null);
+      setTermins([]);
+      setReceipts([]);
+      setReleases([]);
+      setGuarantees([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const c = await getContractByProject(projectId);
@@ -64,15 +73,19 @@ export default function TerminPage() {
           listReleases(c.id),
           listBankGuarantees(projectId).catch(() => []),
         ]);
-        setTermins(t);
-        setReceipts(r);
-        setReleases(rel);
-        setGuarantees(bgs);
+        setTermins(Array.isArray(t) ? t : []);
+        setReceipts(Array.isArray(r) ? r : []);
+        setReleases(Array.isArray(rel) ? rel : []);
+        setGuarantees(Array.isArray(bgs) ? bgs : []);
       } else {
         setContract(null);
+        setTermins([]);
+        setReceipts([]);
+        setReleases([]);
+        setGuarantees([]);
       }
     } catch (error: any) {
-      showToast(error.message, 'error');
+      showToast(error?.message || 'Gagal memuat data termin.', 'error');
     } finally {
       setLoading(false);
     }
@@ -83,12 +96,16 @@ export default function TerminPage() {
   }, [projectId]);
 
   const handleApproveTermin = async (id: string) => {
+    if (approvingId) return;
+    setApprovingId(id);
     try {
       await approveTermin(id);
       showToast('Termin berhasil di-approve', 'success');
-      loadData();
+      await loadData();
     } catch (error: any) {
-      showToast(error.message, 'error');
+      showToast(error?.message || 'Gagal menyetujui termin.', 'error');
+    } finally {
+      setApprovingId(null);
     }
   };
 
@@ -268,8 +285,8 @@ export default function TerminPage() {
                         </td>
                         <td className="p-4 text-right flex justify-end gap-2">
                           {t.status === 'Draft' && can('TERMIN_CREATE') ? (
-                            <button onClick={() => handleApproveTermin(t.id)} className="text-emerald-600 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-colors">
-                              <CheckCircle size={14} /> Approve
+                            <button type="button" disabled={approvingId === t.id} onClick={() => handleApproveTermin(t.id)} className="text-emerald-600 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-colors disabled:opacity-50">
+                              <CheckCircle size={14} /> {approvingId === t.id ? 'Memproses...' : 'Approve'}
                             </button>
                           ) : t.status === 'Approved' && !hasSp2d ? (
                             <button onClick={() => handleOpenPencairan(t)} className="text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-colors shadow-sm">

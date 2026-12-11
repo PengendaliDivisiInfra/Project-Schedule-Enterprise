@@ -34,25 +34,27 @@ export default function HsdPage() {
 
     // 1. Ambil dari Cache
     const cached = getFromCache(cacheKey);
-    if (cached) setHsdList(cached);
+    if (Array.isArray(cached)) setHsdList(cached);
 
     // 2. Jika Offline
     if (typeof window !== 'undefined' && !navigator.onLine) {
       if (isRefresh) setIsRefreshing(false);
       else setLoading(false);
-      if (!cached) showToast('danger', 'Offline & belum ada data HSD di cache.');
+      if (!Array.isArray(cached)) showToast('danger', 'Offline & belum ada data HSD di cache.');
       return;
     }
 
     // 3. Fetch Online
     try {
       const { data, error } = await supabase.from('master_hsd').select('*').order('nama_item');
-      if (data) {
+      if (error) throw error;
+      if (Array.isArray(data)) {
         setHsdList(data);
         saveToCache(cacheKey, data);
       }
     } catch (err) {
       console.error(err);
+      showToast('danger', 'Gagal memuat data HSD: ' + (err?.message || 'Gangguan jaringan'));
     } finally {
       if (isRefresh) setIsRefreshing(false);
       else setLoading(false);
@@ -77,56 +79,65 @@ export default function HsdPage() {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!navigator.onLine) return showToast('danger', 'Tidak bisa menyimpan saat offline.');
-    
+    if (isSaving) return;
+    if (typeof window !== 'undefined' && !navigator.onLine) {
+      return showToast('danger', 'Tidak bisa menyimpan saat offline.');
+    }
+
+    const hargaNum = Number(formData.harga_dasar);
+    if (!Number.isFinite(hargaNum) || hargaNum < 0) {
+      return showToast('danger', 'Harga dasar harus berupa angka >= 0.');
+    }
+
     setIsSaving(true);
+    try {
+      const payload = {
+        tipe: formData.tipe,
+        kode: formData.kode,
+        nama_item: formData.nama_item,
+        satuan: formData.satuan,
+        harga_dasar: hargaNum
+      };
 
-    const payload = {
-      tipe: formData.tipe, kode: formData.kode, nama_item: formData.nama_item, satuan: formData.satuan, harga_dasar: Number(formData.harga_dasar)
-    };
+      const { error } = editingItem
+        ? await supabase.from('master_hsd').update(payload).eq('id', editingItem.id)
+        : await supabase.from('master_hsd').insert([payload]);
 
-    let errorMsg = null;
+      if (error) throw error;
 
-    if (editingItem) {
-      const { error } = await supabase.from('master_hsd').update(payload).eq('id', editingItem.id);
-      if (error) errorMsg = error.message;
-      else showToast('success', 'Data HSD berhasil diperbarui!');
-    } else {
-      const { error } = await supabase.from('master_hsd').insert([payload]);
-      if (error) errorMsg = error.message;
-      else showToast('success', 'Data HSD berhasil ditambahkan!');
-    }
-
-    if (errorMsg) {
-      showToast('danger', "Gagal menyimpan: " + errorMsg);
-    } else {
       setIsModalOpen(false);
-      fetchHsd();
+      showToast('success', editingItem ? 'Data HSD berhasil diperbarui!' : 'Data HSD berhasil ditambahkan!');
+      await fetchHsd(true);
+    } catch (err) {
+      showToast('danger', 'Gagal menyimpan: ' + (err?.message || 'Gangguan jaringan'));
+    } finally {
+      setIsSaving(false);
     }
-    setIsSaving(false);
   };
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
-    if (!navigator.onLine) return showToast('danger', 'Tidak bisa menghapus saat offline.');
-    
-    setIsDeleting(true);
-    await new Promise(resolve => setTimeout(resolve, 300));
+    if (!deleteTarget || isDeleting) return;
+    if (typeof window !== 'undefined' && !navigator.onLine) {
+      return showToast('danger', 'Tidak bisa menghapus saat offline.');
+    }
 
-    const { error } = await supabase.from('master_hsd').delete().eq('id', deleteTarget.id);
-    if (error) {
-      showToast('danger', "Gagal menghapus: " + error.message);
-    } else {
+    setIsDeleting(true);
+    try {
+      const { error } = await supabase.from('master_hsd').delete().eq('id', deleteTarget.id);
+      if (error) throw error;
       setDeleteTarget(null);
       showToast('success', 'Data HSD berhasil dihapus.');
-      fetchHsd();
+      await fetchHsd(true);
+    } catch (err) {
+      showToast('danger', 'Gagal menghapus: ' + (err?.message || 'Gangguan jaringan'));
+    } finally {
+      setIsDeleting(false);
     }
-    setIsDeleting(false);
   };
 
-  const filteredList = hsdList.filter(h => 
-    h.nama_item?.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    h.kode?.toLowerCase().includes(searchTerm.toLowerCase())
+  const filteredList = (Array.isArray(hsdList) ? hsdList : []).filter(h =>
+    String(h?.nama_item || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+    String(h?.kode || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   if (loading) {

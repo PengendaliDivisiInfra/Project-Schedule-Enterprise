@@ -19,21 +19,29 @@ export default function GanttPage() {
   const [loading, setLoading] = useState(true);
   const [schedulerError, setSchedulerError] = useState(null);
   const isUpdatingRef = useRef(false);
+  const ganttTimerRef = useRef(null);
+
+  const emitToast = (type, message) => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('app-toast', { detail: { type, message } }));
+    }
+  };
 
   const calculateEVM = (data, cwd, cex) => {
+    if (!Array.isArray(data)) return [];
     const today = new Date();
-    today.setHours(0,0,0,0);
-    
+    today.setHours(0, 0, 0, 0);
+
     return data.map(t => {
       const vol = Number(t.volume) || 0;
       const progPct = Number(t.progress_percent) || 0;
       const startDate = t.start_date ? new Date(t.start_date) : null;
       const endDate = t.end_date ? new Date(t.end_date) : null;
-      
+
       let smartTargetPct = 0;
       let sisaHari = t.duration || 1;
 
-      if (t.summary === 'No' && startDate && endDate) {
+      if (t.summary === 'No' && startDate && endDate && !isNaN(startDate.getTime()) && !isNaN(endDate.getTime())) {
         if (today >= endDate) {
           smartTargetPct = 100;
           sisaHari = 0;
@@ -74,12 +82,12 @@ export default function GanttPage() {
     // 1. Tampilkan data dari cache (instan)
     const cached = getFromCache(cacheKey);
     if (cached) {
-      setTasks(cached.tasks || []);
-      setRelations(cached.relations || []);
-      setWorkingDays(cached.workingDays || [1,2,3,4,5]);
-      setExceptions(cached.exceptions || []);
-      setTaskAssignments(cached.taskAssignments || []);
-      setResources(cached.resources || []);
+      setTasks(Array.isArray(cached.tasks) ? cached.tasks : []);
+      setRelations(Array.isArray(cached.relations) ? cached.relations : []);
+      setWorkingDays(Array.isArray(cached.workingDays) ? cached.workingDays : [1, 2, 3, 4, 5]);
+      setExceptions(Array.isArray(cached.exceptions) ? cached.exceptions : []);
+      setTaskAssignments(Array.isArray(cached.taskAssignments) ? cached.taskAssignments : []);
+      setResources(Array.isArray(cached.resources) ? cached.resources : []);
     }
 
     // 2. Jika offline, hentikan proses (jangan panggil supabase)
@@ -111,7 +119,8 @@ export default function GanttPage() {
       setWorkingDays(currentWorkingDays);
       setExceptions(currentExceptions);
 
-      const { data: taskData } = await supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId).order('wbs_code');
+      const { data: taskData, error: taskError } = await supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId).order('wbs_code');
+      if (taskError) throw taskError;
       const { data: assignmentsData } = await supabase.from('task_assignments').select('*');
       const { data: resourcesData } = await supabase.from('project_resources').select('*');
       
@@ -141,13 +150,15 @@ export default function GanttPage() {
         let finalTasks = result.success ? result.tasks : formattedTasks;
         
         finalTasks = calculateEVM(finalTasks, currentWorkingDays, currentExceptions);
-        sortedTasks = finalTasks.sort((a,b) => a.wbs_code.localeCompare(b.wbs_code, undefined, { numeric: true }));
-        
+        sortedTasks = finalTasks.sort((a, b) =>
+          String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
+        );
+
         setTasks(sortedTasks);
 
         taskData.forEach(t => {
           if (t.predecessors && t.summary !== 'Yes') {
-            const predStrings = t.predecessors.split(',').map(s => s.trim());
+            const predStrings = String(t.predecessors).split(',').map(s => s.trim());
             predStrings.forEach(predStr => {
               const match = predStr.match(/^([0-9.]+)(FS|SS|FF|SF)?([+-]\d+)?$/i);
               if (match) {
@@ -171,6 +182,7 @@ export default function GanttPage() {
 
     } catch (err) {
       console.error("Error fetching Gantt:", err);
+      if (!silent) emitToast('error', 'Gagal memuat data Gantt: ' + (err?.message || 'Gangguan jaringan'));
     } finally {
       if (!silent) setLoading(false);
     }
@@ -178,80 +190,124 @@ export default function GanttPage() {
 
   useEffect(() => {
     fetchData();
-    
+
     if (typeof window !== 'undefined' && !navigator.onLine) return;
+
+    const scheduleSilentRefresh = () => {
+      if (ganttTimerRef.current) clearTimeout(ganttTimerRef.current);
+      ganttTimerRef.current = setTimeout(() => { fetchData(true); }, 500);
+    };
 
     const channel = supabase.channel('realtime-gantt-sync')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'wbs_tasks' }, () => {
         if (isUpdatingRef.current) return;
-        if (window.ganttTimer) clearTimeout(window.ganttTimer);
-        window.ganttTimer = setTimeout(() => { fetchData(true); }, 500);
+        scheduleSilentRefresh();
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendars' }, () => {
-        if (window.ganttTimer) clearTimeout(window.ganttTimer);
-        window.ganttTimer = setTimeout(() => { fetchData(true); }, 500);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_exceptions' }, () => {
-        if (window.ganttTimer) clearTimeout(window.ganttTimer);
-        window.ganttTimer = setTimeout(() => { fetchData(true); }, 500);
-      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendars' }, scheduleSilentRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_exceptions' }, scheduleSilentRefresh)
       .subscribe();
-      
-    return () => { supabase.removeChannel(channel); };
+
+    return () => {
+      if (ganttTimerRef.current) clearTimeout(ganttTimerRef.current);
+      supabase.removeChannel(channel);
+    };
   }, [activeProjectId]);
 
   const handleInlineUpdate = async (taskId, field, value) => {
-    isUpdatingRef.current = true; 
-    let updateData = {};
-    let tempTasks = tasks.map(t => {
+    const previousTasks = [...tasks];
+    isUpdatingRef.current = true;
+
+    try {
+      let updateData = {};
+      const tempTasks = tasks.map(t => {
         if (t.id === taskId) {
-            if (field === 'BULK_UPDATE') {
-                updateData = value;
-                return { ...t, ...value };
-            } else {
-                updateData = { [field]: value };
-                if (field === 'start_date' || field === 'end_date' || field === 'duration') {
-                    updateData.task_mode = 'Manually Scheduled';
-                    return { ...t, [field]: value, task_mode: 'Manually Scheduled' };
-                }
-                return { ...t, [field]: value };
+          if (field === 'BULK_UPDATE') {
+            updateData = value || {};
+            return { ...t, ...updateData };
+          } else {
+            updateData = { [field]: value };
+            if (field === 'start_date' || field === 'end_date' || field === 'duration') {
+              updateData.task_mode = 'Manually Scheduled';
+              return { ...t, [field]: value, task_mode: 'Manually Scheduled' };
             }
+            return { ...t, [field]: value };
+          }
         }
         return t;
-    });
-    
-    const currentTask = tempTasks.find(t => t.id === taskId);
+      });
 
-    if (currentTask?.task_mode === 'Manually Scheduled' || field === 'BULK_UPDATE') {
-      setTasks([...tempTasks]);
-      await supabase.from('wbs_tasks').update(updateData).eq('id', taskId);
-      setTimeout(() => { isUpdatingRef.current = false; }, 500);
-      return;
-    }
+      const currentTask = tempTasks.find(t => t.id === taskId);
 
-    const result = updateProjectScheduleSecure(tempTasks, workingDays, exceptions);
-    if (!result.success) {
-      setSchedulerError(result.errorMessage);
-      isUpdatingRef.current = false;
-      return; 
-    }
-    
-    const calculatedTasks = calculateEVM(result.tasks, workingDays, exceptions); 
-    setTasks([...calculatedTasks]); 
+      if (currentTask?.task_mode === 'Manually Scheduled' || field === 'BULK_UPDATE') {
+        const recalculated = calculateEVM(tempTasks, workingDays, exceptions);
+        setTasks(recalculated);
 
-    const changedTasks = calculatedTasks.filter(t => {
-      const original = tasks.find(o => o.id === t.id);
-      return original && (original.start_date !== t.start_date || original.end_date !== t.end_date || original.duration !== t.duration);
-    });
+        const { error } = await supabase.from('wbs_tasks').update(updateData).eq('id', taskId);
+        if (error) {
+          setTasks(previousTasks);
+          emitToast('error', 'Gagal menyimpan perubahan Gantt: ' + error.message);
+          return;
+        }
 
-    if (changedTasks.length > 0) {
-      for (const task of changedTasks) {
-        await supabase.from('wbs_tasks').update({
-          start_date: task.start_date, end_date: task.end_date, duration: task.duration, predecessors: task.predecessors
-        }).eq('id', task.id);
+        if (activeProjectId) {
+          saveToCache(`gantt_${activeProjectId}`, {
+            tasks: recalculated, relations, workingDays, exceptions, taskAssignments, resources
+          });
+        }
+        emitToast('success', 'Perubahan jadwal berhasil disimpan.');
+        return;
       }
+
+      const result = updateProjectScheduleSecure(tempTasks, workingDays, exceptions);
+      if (!result.success) {
+        setSchedulerError(result.errorMessage);
+        return;
+      }
+
+      const calculatedTasks = calculateEVM(result.tasks, workingDays, exceptions);
+      setTasks([...calculatedTasks]);
+
+      // Pastikan task utama yang diedit selalu tersimpan meskipun tanggal tidak bergeser
+      const editedCalc = calculatedTasks.find(t => t.id === taskId);
+      if (editedCalc) {
+        const { error: mainErr } = await supabase.from('wbs_tasks').update({
+          ...updateData,
+          start_date: editedCalc.start_date,
+          end_date: editedCalc.end_date,
+          duration: editedCalc.duration,
+          predecessors: editedCalc.predecessors
+        }).eq('id', taskId);
+        if (mainErr) throw mainErr;
+      }
+
+      const changedOtherTasks = calculatedTasks.filter(t => {
+        if (t.id === taskId) return false;
+        const original = previousTasks.find(o => o.id === t.id);
+        return original && (original.start_date !== t.start_date || original.end_date !== t.end_date || original.duration !== t.duration);
+      });
+
+      for (const task of changedOtherTasks) {
+        const { error: cascadeErr } = await supabase.from('wbs_tasks').update({
+          start_date: task.start_date,
+          end_date: task.end_date,
+          duration: task.duration,
+          predecessors: task.predecessors
+        }).eq('id', task.id);
+        if (cascadeErr) throw cascadeErr;
+      }
+
+      if (activeProjectId) {
+        saveToCache(`gantt_${activeProjectId}`, {
+          tasks: calculatedTasks, relations, workingDays, exceptions, taskAssignments, resources
+        });
+      }
+      emitToast('success', 'Jadwal & CPM berhasil diperbarui.');
+    } catch (err) {
+      setTasks(previousTasks);
+      emitToast('error', 'Gagal menyimpan perubahan: ' + (err?.message || 'Gangguan jaringan'));
+    } finally {
+      setTimeout(() => { isUpdatingRef.current = false; }, 600);
     }
-    setTimeout(() => { isUpdatingRef.current = false; }, 1000);
   };
 
   if (loading) return <LoadingSpinner text="Memuat Gantt Workspace..." />;

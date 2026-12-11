@@ -70,24 +70,32 @@ export default function ProfitLossPage() {
   }, []);
 
   const fetchHistory = async () => {
-    const { data: history } = await supabase
-      .from('pnl_snapshots')
-      .select('*')
-      .eq('project_id', projectId)
-      .eq('is_deleted', false) // FILTER SOFT DELETE
-      .order('created_at', { ascending: false });
-    if (history) setHistoryData(history);
+    if (!projectId) return;
+    try {
+      const { data: history } = await supabase
+        .from('pnl_snapshots')
+        .select('*')
+        .eq('project_id', projectId)
+        .eq('is_deleted', false) // FILTER SOFT DELETE
+        .order('created_at', { ascending: false });
+      setHistoryData(Array.isArray(history) ? history : []);
+    } catch (err) {
+      console.error('Gagal memuat riwayat P&L:', err);
+    }
   };
 
   useEffect(() => {
     const fetchData = async () => {
-      if (!projectId) return;
+      if (!projectId) {
+        setLoading(false);
+        return;
+      }
       setLoading(true);
 
       try {
         // 1. Proyek & Kontrak
-        const { data: proj } = await supabase.from('projects').select('*').eq('id', projectId).single();
-        setProject(proj);
+        const { data: proj } = await supabase.from('projects').select('*').eq('id', projectId).maybeSingle();
+        setProject(proj || null);
 
         const { data: contr } = await supabase.from('client_contracts').select('contract_value').eq('project_id', projectId).eq('is_active', true).maybeSingle();
         const contractVal = contr?.contract_value || proj?.contract_value || 0;
@@ -211,7 +219,7 @@ export default function ProfitLossPage() {
         let pocPercent = 0;
         if (qualifiedActualCost > 0 && totalRAP > 0) {
           pocPercent = Math.min(100, (qualifiedActualCost / totalRAP) * 100);
-        } else if (qualifiedActualCost > 0 && totalRAP === 0) {
+        } else if (qualifiedActualCost > 0 && totalRAP === 0 && contractVal > 0) {
           pocPercent = Math.min(100, (qualifiedActualCost / contractVal) * 100);
         }
         
@@ -246,9 +254,10 @@ export default function ProfitLossPage() {
           isDataValid
         });
 
-        fetchHistory();
+        await fetchHistory();
       } catch (err) {
         console.error(err);
+        showToast(err?.message || 'Gagal memuat Laporan Laba Rugi.', 'error');
       } finally {
         setLoading(false);
       }
@@ -258,7 +267,7 @@ export default function ProfitLossPage() {
   }, [projectId]);
 
   const handleDeleteHistory = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isDeleting) return;
     setIsDeleting(true);
     try {
       // ABSOLUTE RULE #2: Soft Delete
@@ -268,22 +277,23 @@ export default function ProfitLossPage() {
         .eq('id', deleteTarget.id);
 
       if (error) throw error;
-      
+
       showToast('Snapshot berhasil dihapus.', 'success');
       setDeleteTarget(null);
-      fetchHistory();
+      await fetchHistory();
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal menghapus snapshot.', 'error');
     } finally {
       setIsDeleting(false);
     }
   };
 
   const handlePrintAndSave = async () => {
+    if (isSaving) return;
     if (!metrics.isDataValid) {
       return showToast('Tidak dapat mencetak: Actual Cost masih Rp 0. Input Penerimaan Barang, Opname Subcon, atau Akrual terlebih dahulu.', 'error');
     }
-    
+
     setIsSaving(true);
     try {
       const { error } = await supabase.from('pnl_snapshots').insert({
@@ -301,10 +311,10 @@ export default function ProfitLossPage() {
 
       if (error) throw error;
       showToast('Snapshot laporan berhasil disimpan.', 'success');
-      fetchHistory();
+      await fetchHistory();
       setTimeout(() => { window.print(); }, 500);
     } catch (err) {
-      showToast('Gagal menyimpan: ' + err.message, 'error');
+      showToast('Gagal menyimpan: ' + (err?.message || 'Gangguan jaringan'), 'error');
     } finally {
       setIsSaving(false);
     }

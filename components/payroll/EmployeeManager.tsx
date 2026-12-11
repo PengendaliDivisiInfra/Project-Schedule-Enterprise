@@ -52,9 +52,9 @@ export function EmployeeManager({ projectId }: { projectId: string }) {
     setLoading(true);
     try {
       const data = await getEmployees(projectId);
-      setEmployees(data);
+      setEmployees(Array.isArray(data) ? data : []);
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal memuat data karyawan.', 'error');
     } finally {
       setLoading(false);
     }
@@ -89,9 +89,9 @@ export function EmployeeManager({ projectId }: { projectId: string }) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!projectId) return;
+    if (!projectId || isSaving) return;
     if (!form.name || !form.role_title) return showToast("Nama dan Jabatan wajib diisi!", "error");
-    
+
     setIsSaving(true);
     try {
       const payload = {
@@ -110,22 +110,23 @@ export function EmployeeManager({ projectId }: { projectId: string }) {
       setIsModalOpen(false);
       await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal menyimpan data karyawan.', 'error');
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!selectedEmp) return;
+    if (!selectedEmp || isDeleting) return;
     setIsDeleting(true);
     try {
       await softDeleteEmployee(selectedEmp.id);
       showToast("Data Karyawan telah diarsipkan.");
+      setShowDeleteConfirm(false);
       setIsModalOpen(false);
       await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal mengarsipkan karyawan.', 'error');
     } finally {
       setIsDeleting(false);
     }
@@ -357,8 +358,8 @@ export function EmployeeManager({ projectId }: { projectId: string }) {
               </div>
 
               <div className="p-3 border-t bg-slate-50 flex justify-end gap-2 mt-auto">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-sm font-bold text-slate-600 bg-white border rounded-md">Batal</button>
-                <button type="submit" disabled={isSaving} className="px-5 py-2 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-md shadow-sm flex items-center gap-2">
+                <button type="button" disabled={isSaving} onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-sm font-bold text-slate-600 bg-white border rounded-md disabled:opacity-50">Batal</button>
+                <button type="submit" disabled={isSaving} className="px-5 py-2 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-md shadow-sm flex items-center gap-2">
                   {isSaving ? 'Menyimpan...' : <><Save className="w-4 h-4"/> Simpan Karyawan</>}
                 </button>
               </div>
@@ -375,8 +376,8 @@ export function EmployeeManager({ projectId }: { projectId: string }) {
             <h3 className="text-lg font-bold text-slate-800">Arsipkan Karyawan?</h3>
             <p className="text-sm text-slate-600 mt-2 mb-6">Data akan disembunyikan dari sistem (Soft Delete). Riwayat absensi dan gaji tetap tersimpan untuk audit.</p>
             <div className="flex justify-center gap-3">
-              <button onClick={() => setShowDeleteConfirm(false)} className="px-4 py-2 text-sm font-bold text-slate-600 bg-slate-100 rounded-lg">Batal</button>
-              <button onClick={handleDelete} disabled={isDeleting} className="px-4 py-2 text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg flex items-center gap-2 shadow-sm">
+              <button type="button" disabled={isDeleting} onClick={() => setShowDeleteConfirm(false)} className="px-4 py-2 text-sm font-bold text-slate-600 bg-slate-100 rounded-lg disabled:opacity-50">Batal</button>
+              <button type="button" onClick={handleDelete} disabled={isDeleting} className="px-4 py-2 text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-60 rounded-lg flex items-center gap-2 shadow-sm">
                 {isDeleting ? 'Memproses...' : 'Ya, Arsipkan'}
               </button>
             </div>

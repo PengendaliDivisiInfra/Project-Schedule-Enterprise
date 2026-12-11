@@ -48,10 +48,18 @@ const EnterpriseGanttTable = ({ data, timescale, dateFrom, dateTo, isPrintMode =
   const allDates = filteredData
     .filter(t => t.start_date && t.end_date)
     .map(t => [new Date(t.start_date).getTime(), new Date(t.end_date).getTime()])
-    .flat();
+    .flat()
+    .filter(ts => Number.isFinite(ts));
+
+  if (!dateFrom && !dateTo && allDates.length === 0) {
+    return <div className="text-center p-4 text-slate-500">Belum ada jadwal dengan tanggal valid.</div>;
+  }
 
   let start = dateFrom ? new Date(dateFrom) : new Date(Math.min(...allDates));
   let end = dateTo ? new Date(dateTo) : new Date(Math.max(...allDates));
+  if (isNaN(start.getTime()) || isNaN(end.getTime()) || start > end) {
+    return <div className="text-center p-4 text-slate-500">Rentang tanggal jadwal tidak valid.</div>;
+  }
 
   const columns = [];
   if (timescale === 'Harian') {
@@ -95,10 +103,15 @@ const EnterpriseGanttTable = ({ data, timescale, dateFrom, dateTo, isPrintMode =
     return (s <= colEnd && e >= colStart);
   };
 
+  if (columns.length === 0) {
+    return <div className="text-center p-4 text-slate-500">Tidak ada rentang waktu untuk ditampilkan.</div>;
+  }
+
   if (isPrintMode) {
     const getColIndex = (dateStr) => {
-      if (!dateStr) return 0;
+      if (!dateStr || columns.length === 0) return 0;
       const date = new Date(dateStr);
+      if (isNaN(date.getTime())) return 0;
       let idx = columns.findIndex(c => date >= c.start && date <= c.end);
       if (idx === -1) idx = date < columns[0].start ? 0 : columns.length - 1;
       return idx;
@@ -173,12 +186,12 @@ const EnterpriseGanttTable = ({ data, timescale, dateFrom, dateTo, isPrintMode =
                   <td className="text-center">{formatDateShort(t.start_date)}</td>
                   <td className="text-center">{formatDateShort(t.end_date)}</td>
                   <td className="text-center">{t.predecessors || '-'}</td>
-                  <td className="text-right">{Number(t.progress_percent || 0).toFixed(1)}%</td>
-                  <td className="text-right">{t.smart_target ? t.smart_target.toFixed(1) : 0}%</td>
-                  <td className="text-right">{t.varian_pct > 0 ? '+' : ''}{t.varian_pct ? t.varian_pct.toFixed(1) : 0}%</td>
-                  <td className="text-right">{t.butuh_t_hr ? t.butuh_t_hr.toFixed(2) : '-'}</td>
+                  <td className="text-right">{(Number(t.progress_percent) || 0).toFixed(1)}%</td>
+                  <td className="text-right">{(Number(t.smart_target) || 0).toFixed(1)}%</td>
+                  <td className="text-right">{(Number(t.varian_pct) || 0) > 0 ? '+' : ''}{(Number(t.varian_pct) || 0).toFixed(1)}%</td>
+                  <td className="text-right">{Number(t.butuh_t_hr) ? Number(t.butuh_t_hr).toFixed(2) : '-'}</td>
                   
-                  {Array.from({ length: startColIdx }).map((_, idx) => (
+                  {Array.from({ length: Math.max(0, startColIdx) }).map((_, idx) => (
                     <td key={`empty-start-${idx}`} className="empty-cell"></td>
                   ))}
 
@@ -192,7 +205,7 @@ const EnterpriseGanttTable = ({ data, timescale, dateFrom, dateTo, isPrintMode =
                     </div>
                   </td>
 
-                  {Array.from({ length: columns.length - (startColIdx + span) }).map((_, idx) => (
+                  {Array.from({ length: Math.max(0, columns.length - (startColIdx + span)) }).map((_, idx) => (
                     <td key={`empty-end-${idx}`} className="empty-cell"></td>
                   ))}
                 </tr>
@@ -310,20 +323,23 @@ export default function MasterReportPage() {
   });
 
   const recalculateRollupDates = (tasks) => {
+    if (!Array.isArray(tasks)) return [];
     let tasksCopy = JSON.parse(JSON.stringify(tasks));
-    tasksCopy.sort((a, b) => (b.wbs_code || '').length - (a.wbs_code || '').length);
-    
+    tasksCopy.sort((a, b) => String(b?.wbs_code || '').length - String(a?.wbs_code || '').length);
+
     tasksCopy.forEach(parent => {
-      if (parent.summary !== 'No') {
-        const prefix = parent.wbs_code + '.';
-        const directChildren = tasksCopy.filter(child => 
-          child.wbs_code.startsWith(prefix) && 
-          child.wbs_code.split('.').length === parent.wbs_code.split('.').length + 1
-        );
+      const parentCode = String(parent?.wbs_code || '');
+      if (parent.summary !== 'No' && parentCode) {
+        const prefix = parentCode + '.';
+        const parentDepth = parentCode.split('.').length;
+        const directChildren = tasksCopy.filter(child => {
+          const childCode = String(child?.wbs_code || '');
+          return childCode.startsWith(prefix) && childCode.split('.').length === parentDepth + 1;
+        });
         if (directChildren.length > 0) {
-          const validStarts = directChildren.map(c => new Date(c.start_date).getTime()).filter(t => !isNaN(t));
-          const validEnds = directChildren.map(c => new Date(c.end_date).getTime()).filter(t => !isNaN(t));
-          
+          const validStarts = directChildren.map(c => new Date(c.start_date).getTime()).filter(ts => !isNaN(ts));
+          const validEnds = directChildren.map(c => new Date(c.end_date).getTime()).filter(ts => !isNaN(ts));
+
           if (validStarts.length > 0 && validEnds.length > 0) {
             parent.start_date = new Date(Math.min(...validStarts)).toISOString();
             parent.end_date = new Date(Math.max(...validEnds)).toISOString();
@@ -333,7 +349,9 @@ export default function MasterReportPage() {
         }
       }
     });
-    return tasksCopy.sort((a, b) => a.wbs_code.localeCompare(b.wbs_code, undefined, { numeric: true }));
+    return tasksCopy.sort((a, b) =>
+      String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
+    );
   };
 
   const calculateEVM = (data, cwd, cex) => {
@@ -486,8 +504,16 @@ export default function MasterReportPage() {
         if (matRes.data) setMaterials(matRes.data);
       }
 
-    } catch (err) { console.error("Fetch Data Error:", err); } 
-    finally { if (!isBackground) setLoading(false); }
+    } catch (err) {
+      console.error("Fetch Data Error:", err);
+      if (!isBackground && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('app-toast', {
+          detail: { message: 'Gagal memuat Master Report: ' + (err?.message || 'Gangguan jaringan'), type: 'error' }
+        }));
+      }
+    } finally {
+      if (!isBackground) setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -512,18 +538,28 @@ export default function MasterReportPage() {
   const varianPct = actualPct - plannedPct;
 
   const handlePrint = async () => {
+    if (isGeneratingPrint) return;
     setIsPrintModalOpen(false);
     setIsGeneratingPrint(true);
 
     try {
-      await new Promise(resolve => setTimeout(resolve, 300)); 
+      await new Promise(resolve => setTimeout(resolve, 300));
 
       const printContent = document.getElementById('print-section');
       if (!printContent) return;
 
-      const allDates = allTasks.filter(t => t.start_date && t.end_date).map(t => [new Date(t.start_date).getTime(), new Date(t.end_date).getTime()]).flat();
-      let start = printConfig.dateFrom ? new Date(printConfig.dateFrom) : new Date(Math.min(...allDates));
-      let end = printConfig.dateTo ? new Date(printConfig.dateTo) : new Date(Math.max(...allDates));
+      const allDates = allTasks
+        .filter(t => t.start_date && t.end_date)
+        .map(t => [new Date(t.start_date).getTime(), new Date(t.end_date).getTime()])
+        .flat()
+        .filter(ts => Number.isFinite(ts));
+      const fallbackNow = new Date();
+      let start = printConfig.dateFrom
+        ? new Date(printConfig.dateFrom)
+        : allDates.length > 0 ? new Date(Math.min(...allDates)) : fallbackNow;
+      let end = printConfig.dateTo
+        ? new Date(printConfig.dateTo)
+        : allDates.length > 0 ? new Date(Math.max(...allDates)) : fallbackNow;
       
       let estimatedColumns = 12;
       if (printConfig.timescale === 'Harian') {

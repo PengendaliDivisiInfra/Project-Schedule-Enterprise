@@ -31,52 +31,65 @@ export default function WeeklyReportPage() {
       return;
     }
     setLoading(true);
-    
-    // Ambil Data Proyek Aktif
-    const { data: pData } = await supabase.from('projects').select('*').eq('id', activeProjectId).maybeSingle();
-    if (pData) {
-      setProjectInfo(pData);
-      if (pData.contract_start) {
-        setDateStart(pData.contract_start);
-        const end = new Date(pData.contract_start);
-        end.setDate(end.getDate() + 7);
-        setDateEnd(end.toISOString().split('T')[0]);
-        const prevEnd = new Date(pData.contract_start);
-        prevEnd.setDate(prevEnd.getDate() - 1);
-        const prevStart = new Date(prevEnd);
-        prevStart.setDate(prevStart.getDate() - 7);
-        setPrevDateStart(prevStart.toISOString().split('T')[0]);
-        setPrevDateEnd(prevEnd.toISOString().split('T')[0]);
+    try {
+      // Ambil Data Proyek Aktif
+      const { data: pData } = await supabase.from('projects').select('*').eq('id', activeProjectId).maybeSingle();
+      if (pData) {
+        setProjectInfo(pData);
+        if (pData.contract_start) {
+          setDateStart(pData.contract_start);
+          const end = new Date(pData.contract_start);
+          end.setDate(end.getDate() + 7);
+          setDateEnd(end.toISOString().split('T')[0]);
+          const prevEnd = new Date(pData.contract_start);
+          prevEnd.setDate(prevEnd.getDate() - 1);
+          const prevStart = new Date(prevEnd);
+          prevStart.setDate(prevStart.getDate() - 7);
+          setPrevDateStart(prevStart.toISOString().split('T')[0]);
+          setPrevDateEnd(prevEnd.toISOString().split('T')[0]);
+        }
       }
-    }
 
-    // Ambil Data Tasks
-    const { data: tData } = await supabase.from('wbs_tasks').select(`id, name, wbs_code, summary, volume, cost, mata_varian, ahsp_templates(unit)`).eq('project_id', activeProjectId).order('wbs_code');
-    if (tData) {
-      const uniqueTasks = Array.from(new Map(tData.map(item => [item.wbs_code, item])).values());
-      
-      // ⚠️ PERBAIKAN: Tandai isSummary dengan benar berdasarkan anak-anaknya
-      const processedTasks = uniqueTasks.map(task => {
-        const hasChildren = uniqueTasks.some(other => other.wbs_code !== task.wbs_code && other.wbs_code.startsWith(task.wbs_code + '.'));
-        return {
-          ...task,
-          isSummary: hasChildren || task.summary === 'Yes',
-          satuan_hsd: task.ahsp_templates?.unit || 'unit',
-          volume: Number(task.volume) || 0,
-          cost: Number(task.cost) || 0
-        };
-      });
-      setTasks(processedTasks);
+      // Ambil Data Tasks
+      const { data: tData } = await supabase.from('wbs_tasks').select(`id, name, wbs_code, summary, volume, cost, mata_varian, ahsp_templates(unit)`).eq('project_id', activeProjectId).order('wbs_code');
+      if (Array.isArray(tData)) {
+        const uniqueTasks = Array.from(new Map(tData.map(item => [item.wbs_code, item])).values());
+
+        // Tandai isSummary dengan benar berdasarkan anak-anaknya (guard null wbs_code)
+        const processedTasks = uniqueTasks.map(task => {
+          const code = String(task?.wbs_code || '');
+          const hasChildren = code
+            ? uniqueTasks.some(other => {
+                const otherCode = String(other?.wbs_code || '');
+                return otherCode !== code && otherCode.startsWith(code + '.');
+              })
+            : false;
+          return {
+            ...task,
+            wbs_code: code,
+            isSummary: hasChildren || task.summary === 'Yes',
+            satuan_hsd: task.ahsp_templates?.unit || 'unit',
+            volume: Number(task.volume) || 0,
+            cost: Number(task.cost) || 0
+          };
+        });
+        setTasks(processedTasks);
+      } else {
+        setTasks([]);
+      }
+
+      const projectTaskIds = (tData || []).map(t => t.id);
+      if (projectTaskIds.length > 0) {
+        const { data: rData } = await supabase.from('daily_progress').select('*').in('task_id', projectTaskIds);
+        setRecords(Array.isArray(rData) ? rData : []);
+      } else {
+        setRecords([]);
+      }
+    } catch (err) {
+      console.error('Gagal memuat laporan mingguan:', err);
+    } finally {
+      setLoading(false);
     }
-    
-    const projectTaskIds = (tData || []).map(t => t.id);
-    if (projectTaskIds.length > 0) {
-      const { data: rData } = await supabase.from('daily_progress').select('*').in('task_id', projectTaskIds);
-      setRecords(rData || []);
-    } else {
-      setRecords([]);
-    }
-    setLoading(false);
   };
 
   useEffect(() => { fetchData(); }, [activeProjectId]);
@@ -101,9 +114,9 @@ export default function WeeklyReportPage() {
       const isSummary = t.isSummary;
       const taskRecords = records.filter(r => r.task_id === t.id);
 
-      const volSdIni = taskRecords.filter(r => new Date(r.record_date) <= new Date(dateEnd)).reduce((sum, r) => sum + Number(r.completed_volume), 0);
-      const volLalu = taskRecords.filter(r => new Date(r.record_date) <= new Date(prevDateEnd)).reduce((sum, r) => sum + Number(r.completed_volume), 0);
-      const volMingguIni = taskRecords.filter(r => new Date(r.record_date) >= new Date(dateStart) && new Date(r.record_date) <= new Date(dateEnd)).reduce((sum, r) => sum + Number(r.completed_volume), 0);
+      const volSdIni = taskRecords.filter(r => new Date(r.record_date) <= new Date(dateEnd)).reduce((sum, r) => sum + (Number(r.completed_volume) || 0), 0);
+      const volLalu = taskRecords.filter(r => new Date(r.record_date) <= new Date(prevDateEnd)).reduce((sum, r) => sum + (Number(r.completed_volume) || 0), 0);
+      const volMingguIni = taskRecords.filter(r => new Date(r.record_date) >= new Date(dateStart) && new Date(r.record_date) <= new Date(dateEnd)).reduce((sum, r) => sum + (Number(r.completed_volume) || 0), 0);
 
       const hargaSatuan = t.volume > 0 ? (t.cost / t.volume) : 0;
       
@@ -276,3 +289,4 @@ export default function WeeklyReportPage() {
     </>
   );
 }
+

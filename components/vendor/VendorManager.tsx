@@ -24,9 +24,10 @@ export function VendorManager({ projectId }: { projectId: string }) {
     bank_account_name: ''
   });
 
-  // State Modal Konfirmasi Nonaktifkan
+  // State Modal Konfirmasi Nonaktifkan & Simpan
   const [deactivateTarget, setDeactivateTarget] = useState<{ id: string; name: string } | null>(null);
   const [isDeactivating, setIsDeactivating] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   const showToast = (type: 'success' | 'error', message: string) => {
     setToast({ type, message });
@@ -34,11 +35,15 @@ export function VendorManager({ projectId }: { projectId: string }) {
   };
 
   const loadData = async () => {
-    if (!projectId) return;
+    if (!projectId) {
+      setVendors([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await getVendors(projectId);
-      setVendors(data);
+      setVendors(Array.isArray(data) ? data : []);
     } catch (e: any) {
       showToast('error', e?.message || 'Gagal memuat data vendor');
     } finally {
@@ -69,8 +74,10 @@ export function VendorManager({ projectId }: { projectId: string }) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     if (!formData.name.trim()) return showToast('error', 'Nama Vendor wajib diisi!');
 
+    setIsSaving(true);
     try {
       if (editingVendor) {
         await updateVendor(editingVendor.id, formData);
@@ -80,20 +87,22 @@ export function VendorManager({ projectId }: { projectId: string }) {
         showToast('success', 'Vendor baru berhasil ditambahkan');
       }
       setIsModalOpen(false);
-      loadData();
+      await loadData();
     } catch (err: any) {
       showToast('error', err?.message || 'Gagal menyimpan data vendor');
+    } finally {
+      setIsSaving(false);
     }
   };
 
   const confirmDeactivate = async () => {
-    if (!deactivateTarget) return;
+    if (!deactivateTarget || isDeactivating) return;
     setIsDeactivating(true);
     try {
       await deactivateVendor(deactivateTarget.id);
       showToast('success', `Vendor "${deactivateTarget.name}" berhasil dinonaktifkan`);
       setDeactivateTarget(null);
-      loadData();
+      await loadData();
     } catch (err: any) {
       showToast('error', err?.message || 'Gagal menonaktifkan vendor');
     } finally {
@@ -230,8 +239,10 @@ export function VendorManager({ projectId }: { projectId: string }) {
               </div>
 
               <div className="flex justify-end gap-2 pt-4 border-t">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border rounded text-sm font-semibold hover:bg-slate-50">Batal</button>
-                <button type="submit" className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-semibold shadow-sm">Simpan Vendor</button>
+                <button type="button" disabled={isSaving} onClick={() => setIsModalOpen(false)} className="px-4 py-2 border rounded text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">Batal</button>
+                <button type="submit" disabled={isSaving} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded text-sm font-semibold shadow-sm">
+                  {isSaving ? 'Menyimpan...' : 'Simpan Vendor'}
+                </button>
               </div>
             </form>
           </div>

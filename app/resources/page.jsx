@@ -27,6 +27,7 @@ export default function ResourcesPage() {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingResource, setEditingResource] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
   const [formData, setFormData] = useState({ name: '', role: '', daily_rate: 0, daily_capacity: 8 });
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
 
@@ -44,14 +45,24 @@ export default function ResourcesPage() {
 
   const fetchResources = async () => {
     setLoading(true);
-    const { data, error } = await supabase.from('project_resources').select('*').order('role').order('name');
-    if (data) setResources(data);
-    if (error) console.error(error);
-    setLoading(false);
+    try {
+      const { data, error } = await supabase.from('project_resources').select('*').order('role').order('name');
+      if (error) throw error;
+      setResources(Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.error(err);
+      showToast('Gagal memuat master resource: ' + (err?.message || 'Gangguan jaringan'), 'error');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const fetchPlanData = async () => {
-    if (!activeProjectId) return;
+    if (!activeProjectId) {
+      setPlanData([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
 
     try {
@@ -132,6 +143,7 @@ export default function ResourcesPage() {
       }
     } catch (error) {
       console.error(error);
+      showToast('Gagal memuat rencana kebutuhan resource: ' + (error?.message || 'Gangguan jaringan'), 'error');
     } finally {
       setLoading(false);
     }
@@ -169,8 +181,11 @@ export default function ResourcesPage() {
 
     const activeTasks = planData.filter(p => {
       if (!p.start_date || !p.end_date || p.resource_type === 'Bahan' || p.jumlah_tim <= 0) return false;
-      const pStart = new Date(p.start_date).toISOString().split('T')[0];
-      const pEnd = new Date(p.end_date).toISOString().split('T')[0];
+      const sDate = new Date(p.start_date);
+      const eDate = new Date(p.end_date);
+      if (isNaN(sDate.getTime()) || isNaN(eDate.getTime())) return false;
+      const pStart = sDate.toISOString().split('T')[0];
+      const pEnd = eDate.toISOString().split('T')[0];
       return peakDateStr >= pStart && peakDateStr <= pEnd;
     });
 
@@ -186,7 +201,7 @@ export default function ResourcesPage() {
   };
 
   const executeLeveling = async () => {
-    if (!levelingSuggestion) return;
+    if (!levelingSuggestion || isExecutingLeveling) return;
     setIsExecutingLeveling(true);
     try {
       const { error } = await supabase.from('wbs_tasks').update({ start_date: levelingSuggestion.new_start, end_date: levelingSuggestion.new_end }).eq('id', levelingSuggestion.task_id);
@@ -195,7 +210,7 @@ export default function ResourcesPage() {
       setIsLevelingModalOpen(false);
       await fetchPlanData();
     } catch (err) {
-      showToast('Gagal menggeser jadwal: ' + err.message, 'error');
+      showToast('Gagal menggeser jadwal: ' + (err?.message || 'Gangguan jaringan'), 'error');
     } finally {
       setIsExecutingLeveling(false);
     }
@@ -209,22 +224,44 @@ export default function ResourcesPage() {
 
   const handleSaveEdit = async (e) => {
     e.preventDefault();
-    setLoading(true);
-    const { error } = await supabase.from('project_resources').update({
-      name: formData.name, role: formData.role, daily_rate: Number(formData.daily_rate), daily_capacity: Number(formData.daily_capacity)
-    }).eq('id', editingResource.id);
+    if (!editingResource?.id || isSaving) return;
+    setIsSaving(true);
+    try {
+      const { error } = await supabase.from('project_resources').update({
+        name: formData.name,
+        role: formData.role,
+        daily_rate: Number(formData.daily_rate) || 0,
+        daily_capacity: Number(formData.daily_capacity) || 8
+      }).eq('id', editingResource.id);
 
-    if (error) showToast('Gagal menyimpan: ' + error.message, 'error');
-    else { showToast('Resource berhasil diperbarui!', 'success'); setIsModalOpen(false); fetchResources(); }
-    setLoading(false);
+      if (error) throw error;
+
+      showToast('Resource berhasil diperbarui!', 'success');
+      setIsModalOpen(false);
+      await fetchResources();
+    } catch (err) {
+      showToast('Gagal menyimpan: ' + (err?.message || 'Gangguan jaringan'), 'error');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const formatRp = (num) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(num || 0);
   const formatNum = (num) => new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(num || 0);
-  const formatDate = (dateStr) => dateStr ? new Date(dateStr).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+  const formatDate = (dateStr) => {
+    if (!dateStr) return '-';
+    const d = new Date(dateStr);
+    return isNaN(d.getTime()) ? '-' : d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+  };
 
-  const filteredResources = resources.filter(r => r.name?.toLowerCase().includes(searchTerm.toLowerCase()) || r.role?.toLowerCase().includes(searchTerm.toLowerCase()));
-  const filteredPlan = planData.filter(p => p.task_name?.toLowerCase().includes(searchTerm.toLowerCase()) || p.resource_type?.toLowerCase().includes(searchTerm.toLowerCase()));
+  const filteredResources = (Array.isArray(resources) ? resources : []).filter(r =>
+    String(r?.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+    String(r?.role || '').toLowerCase().includes(searchTerm.toLowerCase())
+  );
+  const filteredPlan = (Array.isArray(planData) ? planData : []).filter(p =>
+    String(p?.task_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+    String(p?.resource_type || '').toLowerCase().includes(searchTerm.toLowerCase())
+  );
 
   const tabClass = (isActive) =>
     `executive-tab-item ${isActive ? 'executive-tab-active' : ''}`;
@@ -546,8 +583,11 @@ export default function ResourcesPage() {
                 </div>
               </div>
               <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-3">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-bold text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors">Batal</button>
-                <button type="submit" className="px-6 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-md shadow-indigo-500/20 transition-all">Simpan Perubahan</button>
+                <button type="button" disabled={isSaving} onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-bold text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors disabled:opacity-50">Batal</button>
+                <button type="submit" disabled={isSaving} className="px-6 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-xl shadow-md shadow-indigo-500/20 transition-all flex items-center gap-2">
+                  {isSaving && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {isSaving ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
               </div>
             </form>
           </div>

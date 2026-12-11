@@ -52,43 +52,49 @@ export default function QhsePage() {
       return;
     }
     setLoading(true);
+    try {
+      // Query QA/QC khusus proyek aktif (dengan fallback aman bila kolom project_id belum dimigrasi)
+      let qcRes = await supabase
+        .from('qc_inspections')
+        .select('*')
+        .eq('project_id', activeProjectId)
+        .order('created_at', { ascending: false });
 
-    // Query QA/QC khusus proyek aktif (dengan fallback aman bila kolom project_id belum dimigrasi)
-    let qcRes = await supabase
-      .from('qc_inspections')
-      .select('*')
-      .eq('project_id', activeProjectId)
-      .order('created_at', { ascending: false });
+      let qcHasCol = true;
+      if (isMissingProjectColError(qcRes.error)) {
+        qcHasCol = false;
+        qcRes = await supabase.from('qc_inspections').select('*').order('created_at', { ascending: false });
+      }
+      if (qcRes.error) showToast('danger', 'Gagal memuat QA/QC: ' + qcRes.error.message);
+      setQcData(Array.isArray(qcRes.data) ? qcRes.data : []);
 
-    let qcHasCol = true;
-    if (isMissingProjectColError(qcRes.error)) {
-      qcHasCol = false;
-      qcRes = await supabase.from('qc_inspections').select('*').order('created_at', { ascending: false });
+      // Query HSE khusus proyek aktif (dengan fallback aman bila kolom project_id belum dimigrasi)
+      let hseRes = await supabase
+        .from('hse_logs')
+        .select('*')
+        .eq('project_id', activeProjectId)
+        .order('created_at', { ascending: false });
+
+      let hseHasCol = true;
+      if (isMissingProjectColError(hseRes.error)) {
+        hseHasCol = false;
+        hseRes = await supabase.from('hse_logs').select('*').order('created_at', { ascending: false });
+      }
+      if (hseRes.error) showToast('danger', 'Gagal memuat HSE: ' + hseRes.error.message);
+      setHseData(Array.isArray(hseRes.data) ? hseRes.data : []);
+      setHasProjectColumn({ qc: qcHasCol, hse: hseHasCol });
+    } catch (err) {
+      showToast('danger', 'Gagal memuat data QHSE: ' + (err?.message || 'Gangguan jaringan'));
+    } finally {
+      setLoading(false);
     }
-    setQcData(qcRes.data || []);
-
-    // Query HSE khusus proyek aktif (dengan fallback aman bila kolom project_id belum dimigrasi)
-    let hseRes = await supabase
-      .from('hse_logs')
-      .select('*')
-      .eq('project_id', activeProjectId)
-      .order('created_at', { ascending: false });
-
-    let hseHasCol = true;
-    if (isMissingProjectColError(hseRes.error)) {
-      hseHasCol = false;
-      hseRes = await supabase.from('hse_logs').select('*').order('created_at', { ascending: false });
-    }
-    setHseData(hseRes.data || []);
-    setHasProjectColumn({ qc: qcHasCol, hse: hseHasCol });
-
-    setLoading(false);
   };
 
   useEffect(() => { fetchData(); }, [activeProjectId]);
 
   const handleSaveQc = async (e) => {
     e.preventDefault();
+    if (isSaving) return;
     setIsSaving(true);
     
     let finalEvidenceUrl = qcForm.evidence_url; // Simpan url lama jika ada
@@ -129,7 +135,7 @@ export default function QhsePage() {
       showToast('success', editingQcId ? 'Data Inspeksi QA/QC berhasil diperbarui!' : 'Data Inspeksi QA/QC berhasil disimpan!');
       setQcForm({ wbs_code: '', inspector_name: '', status: 'Pending', notes: '', testing_method: '', reference_standard: '', evidence_url: '', ncr_action: '' });
       setQcFile(null); // Reset file
-      fetchData();
+      await fetchData();
 
     } catch (error) {
       showToast('danger', error?.message || 'Gagal menyimpan data inspeksi QA/QC.');
@@ -175,18 +181,26 @@ export default function QhsePage() {
 
   const handleSaveHse = async (e) => {
     e.preventDefault();
+    if (isSaving) return;
     setIsSaving(true);
-    const payload = { ...hseForm, ...(hasProjectColumn.hse && activeProjectId ? { project_id: activeProjectId } : {}), log_date: new Date().toISOString() };
-    const { error } = await supabase.from('hse_logs').insert([payload]);
-    
-    if (error) showToast('danger', error.message || 'Gagal menyimpan laporan HSE.');
-    else {
+    try {
+      const payload = {
+        ...hseForm,
+        ...(hasProjectColumn.hse && activeProjectId ? { project_id: activeProjectId } : {}),
+        log_date: new Date().toISOString()
+      };
+      const { error } = await supabase.from('hse_logs').insert([payload]);
+      if (error) throw error;
+
       setIsHseModalOpen(false);
       showToast('success', 'Laporan HSE berhasil disimpan!');
       setHseForm({ type: 'Safety Briefing', description: '', reporter_name: '', severity: 'Low', action_taken: '', preventive_action: '', hse_manager_approval: '' });
-      fetchData();
+      await fetchData();
+    } catch (err) {
+      showToast('danger', err?.message || 'Gagal menyimpan laporan HSE.');
+    } finally {
+      setIsSaving(false);
     }
-    setIsSaving(false);
   };
 
   if (loading) return <LoadingSpinner text="Memuat Data QHSE..." />;

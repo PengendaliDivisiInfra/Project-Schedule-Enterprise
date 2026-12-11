@@ -25,6 +25,7 @@ export default function AhspPage() {
   const [overheadPct, setOverheadPct] = useState(15);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [updatingKoefId, setUpdatingKoefId] = useState(null);
   const [toast, setToast] = useState(null);
 
   const showToast = (type, message) => {
@@ -37,14 +38,21 @@ export default function AhspPage() {
       setProjectInfo(null);
       return;
     }
-    supabase
-      .from('projects')
-      .select('id, name, company_name, contractor_name, contractor_address, logo_url, consultant_name, owner_name, contractor_pic_name, contractor_pic_title, ppk_name')
-      .eq('id', activeProjectId)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data) setProjectInfo(data);
-      });
+    let active = true;
+    const loadProjectMeta = async () => {
+      try {
+        const { data } = await supabase
+          .from('projects')
+          .select('id, name, company_name, contractor_name, contractor_address, logo_url, consultant_name, owner_name, contractor_pic_name, contractor_pic_title, ppk_name')
+          .eq('id', activeProjectId)
+          .maybeSingle();
+        if (active && data) setProjectInfo(data);
+      } catch (err) {
+        console.error('Gagal memuat info proyek:', err);
+      }
+    };
+    loadProjectMeta();
+    return () => { active = false; };
   }, [activeProjectId]);
 
   const branding = resolveProjectBranding(projectInfo);
@@ -55,11 +63,12 @@ export default function AhspPage() {
     const cacheKey = 'ahsp_list_master';
 
     const cached = getFromCache(cacheKey);
-    if (cached && cached.length > 0) {
-      setAhspList(cached);
+    const validCache = Array.isArray(cached) ? cached : null;
+    if (validCache && validCache.length > 0) {
+      setAhspList(validCache);
       if (!selectedAhspId) {
-        setSelectedAhspId(cached[0].id);
-        setSelectedAhsp(cached[0]);
+        setSelectedAhspId(validCache[0].id);
+        setSelectedAhsp(validCache[0]);
       }
     }
 
@@ -69,20 +78,22 @@ export default function AhspPage() {
     }
 
     try {
-      const { data } = await supabase.from('ahsp_templates').select('*').order('name');
-      if (data && data.length > 0) {
+      const { data, error } = await supabase.from('ahsp_templates').select('*').order('name');
+      if (error) throw error;
+      if (Array.isArray(data) && data.length > 0) {
         setAhspList(data);
         saveToCache(cacheKey, data);
         if (!selectedAhspId) {
           setSelectedAhspId(data[0].id);
           setSelectedAhsp(data[0]);
         }
-      } else if (!cached) {
+      } else if (!validCache) {
         setAhspList([]);
         setSelectedAhsp(null);
       }
     } catch (err) {
       console.error(err);
+      showToast('danger', 'Gagal memuat katalog AHSP: ' + (err?.message || 'Gangguan jaringan'));
     } finally {
       setLoading(false);
     }
@@ -94,10 +105,10 @@ export default function AhspPage() {
     const cacheKey = `ahsp_details_${ahspId}`;
 
     const cached = getFromCache(cacheKey);
-    if (cached) setDetails(cached);
+    if (Array.isArray(cached)) setDetails(cached);
 
     if (typeof window !== 'undefined' && !navigator.onLine) {
-      if (!cached) showToast('danger', 'Offline: Detail AHSP belum tersimpan di cache.');
+      if (!Array.isArray(cached)) showToast('danger', 'Offline: Detail AHSP belum tersimpan di cache.');
       return;
     }
 
@@ -106,28 +117,30 @@ export default function AhspPage() {
         .from('ahsp_details')
         .select('*')
         .eq('ahsp_template_id', ahspId);
-        
+
       if (detailError) throw detailError;
 
-      if (detailData) {
-        const hsdIds = detailData.map(d => d.hsd_id).filter(id => id);
+      if (Array.isArray(detailData)) {
+        const hsdIds = detailData.map(d => d.hsd_id).filter(Boolean);
         let hsdData = [];
-        
+
         if (hsdIds.length > 0) {
-          const { data: hsdRes } = await supabase.from('master_hsd').select('*').in('id', hsdIds);
-          hsdData = hsdRes || [];
+          const { data: hsdRes, error: hsdErr } = await supabase.from('master_hsd').select('*').in('id', hsdIds);
+          if (hsdErr) throw hsdErr;
+          hsdData = Array.isArray(hsdRes) ? hsdRes : [];
         }
 
         const merged = detailData.map(d => ({
           ...d,
           master_hsd: hsdData.find(h => h.id === d.hsd_id) || {}
         }));
-        
+
         setDetails(merged);
         saveToCache(cacheKey, merged);
       }
     } catch (err) {
       console.error(err);
+      showToast('danger', 'Gagal memuat detail AHSP: ' + (err?.message || 'Gangguan jaringan'));
     }
   }, []);
 
@@ -164,82 +177,109 @@ export default function AhspPage() {
 
   const handleSaveNewAhsp = async (e) => {
     e.preventDefault();
-    setIsSavingAhsp(true);
-    
-    let error, data;
-    if (editingAhsp) {
-      const res = await supabase.from('ahsp_templates')
-        .update({
-          kode_ahsp: formAhsp.kode_ahsp,
-          name: formAhsp.name,
-          unit: formAhsp.unit
-        })
-        .eq('id', editingAhsp.id)
-        .select().maybeSingle();
-      error = res.error; data = res.data;
-    } else {
-      const res = await supabase.from('ahsp_templates')
-        .insert([{
-          kode_ahsp: formAhsp.kode_ahsp,
-          name: formAhsp.name,
-          unit: formAhsp.unit,
-          total_direct_cost: 0,
-          total_harga_ahsp: 0
-        }])
-        .select().maybeSingle();
-      error = res.error; data = res.data;
+    if (isSavingAhsp) return;
+    if (typeof window !== 'undefined' && !navigator.onLine) {
+      return showToast('danger', 'Tidak bisa menyimpan AHSP saat offline.');
     }
 
-    if (error) {
-      showToast('danger', "Gagal menyimpan AHSP: " + error.message);
-    } else {
+    setIsSavingAhsp(true);
+    try {
+      let res;
+      if (editingAhsp) {
+        res = await supabase.from('ahsp_templates')
+          .update({
+            kode_ahsp: formAhsp.kode_ahsp,
+            name: formAhsp.name,
+            unit: formAhsp.unit
+          })
+          .eq('id', editingAhsp.id)
+          .select().maybeSingle();
+      } else {
+        res = await supabase.from('ahsp_templates')
+          .insert([{
+            kode_ahsp: formAhsp.kode_ahsp,
+            name: formAhsp.name,
+            unit: formAhsp.unit,
+            total_direct_cost: 0,
+            total_harga_ahsp: 0
+          }])
+          .select().maybeSingle();
+      }
+
+      if (res.error) throw res.error;
+
       setIsAhspModalOpen(false);
       setFormAhsp({ kode_ahsp: '', name: '', unit: 'Unit' });
-      showToast('success', 'Master AHSP berhasil disimpan!');
+      showToast('success', editingAhsp ? 'Master AHSP berhasil diperbarui!' : 'Master AHSP berhasil disimpan!');
       await fetchAhspList();
-      if (data) setSelectedAhspId(data.id);
+      if (res.data?.id) setSelectedAhspId(res.data.id);
+    } catch (err) {
+      showToast('danger', 'Gagal menyimpan AHSP: ' + (err?.message || 'Gangguan jaringan'));
+    } finally {
+      setIsSavingAhsp(false);
     }
-    setIsSavingAhsp(false);
   };
 
   const handleUpdateKoefisien = async (detailId, newKoefisien) => {
-    const val = Number(newKoefisien) || 0;
-    setDetails(prev => prev.map(d => d.id === detailId ? { ...d, koefisien: val } : d));
-    
-    if (typeof window !== 'undefined' && navigator.onLine) {
-      const { error } = await supabase.from('ahsp_details').update({ koefisien: val }).eq('id', detailId);
-      if (error) {
-        showToast('danger', "Gagal update koefisien: " + error.message);
-        handleRefresh(); 
-      }
+    const safeDetails = Array.isArray(details) ? details : [];
+    const current = safeDetails.find(d => d.id === detailId);
+    if (!current) return;
+
+    const val = Number(newKoefisien);
+    const cleanVal = Number.isFinite(val) && val >= 0 ? val : 0;
+    if (Math.abs(cleanVal - (Number(current.koefisien) || 0)) < 0.000001) return;
+
+    if (typeof window !== 'undefined' && !navigator.onLine) {
+      showToast('danger', 'Tidak bisa mengubah koefisien saat offline.');
+      setDetails([...safeDetails]);
+      return;
+    }
+
+    const previousDetails = [...safeDetails];
+    const nextDetails = safeDetails.map(d => d.id === detailId ? { ...d, koefisien: cleanVal } : d);
+    setUpdatingKoefId(detailId);
+    setDetails(nextDetails);
+
+    try {
+      const { error } = await supabase.from('ahsp_details').update({ koefisien: cleanVal }).eq('id', detailId);
+      if (error) throw error;
+      if (selectedAhspId) saveToCache(`ahsp_details_${selectedAhspId}`, nextDetails);
+      showToast('success', 'Koefisien diperbarui.');
+    } catch (err) {
+      setDetails(previousDetails);
+      showToast('danger', 'Gagal update koefisien: ' + (err?.message || 'Gangguan jaringan'));
+    } finally {
+      setUpdatingKoefId(null);
     }
   };
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
-    setIsDeleting(true);
-    await new Promise(resolve => setTimeout(resolve, 300));
-    
-    if (typeof window !== 'undefined' && navigator.onLine) {
-      const { error } = await supabase.from('ahsp_details').delete().eq('id', deleteTarget.id);
-      if (error) {
-        showToast('danger', "Gagal menghapus: " + error.message);
-      } else {
-        showToast('success', "Komponen berhasil dihapus.");
-        handleRefresh();
-      }
-    } else {
-      showToast('danger', "Tidak bisa menghapus saat offline.");
+    if (!deleteTarget || isDeleting) return;
+    if (typeof window !== 'undefined' && !navigator.onLine) {
+      showToast('danger', 'Tidak bisa menghapus saat offline.');
+      setDeleteTarget(null);
+      return;
     }
-    
-    setIsDeleting(false);
-    setDeleteTarget(null);
+
+    setIsDeleting(true);
+    try {
+      const { error } = await supabase.from('ahsp_details').delete().eq('id', deleteTarget.id);
+      if (error) throw error;
+      showToast('success', 'Komponen berhasil dihapus.');
+      setDeleteTarget(null);
+      if (selectedAhspId) await fetchAhspDetails(selectedAhspId);
+    } catch (err) {
+      showToast('danger', 'Gagal menghapus: ' + (err?.message || 'Gangguan jaringan'));
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
+  const safeDetails = Array.isArray(details) ? details : [];
   const getTotalByType = (typeString) => {
-    return details
+    return safeDetails
       .filter(d => d.master_hsd?.tipe?.toLowerCase() === typeString.toLowerCase())
-      .reduce((sum, d) => sum + (Number(d.koefisien) * Number(d.master_hsd?.harga_dasar || 0)), 0);
+      .reduce((sum, d) => sum + ((Number(d.koefisien) || 0) * Number(d.master_hsd?.harga_dasar || 0)), 0);
   };
 
   const totalUpah = getTotalByType('Upah');
@@ -390,10 +430,12 @@ export default function AhspPage() {
                         <td className="border border-slate-800 p-1 text-center">{d.master_hsd?.satuan}</td>
                         <td className="border border-slate-800 p-0 text-center relative">
                           <input
-                            type="number" step="any" defaultValue={Number(d.koefisien)}
+                            key={`${d.id}-${Number(d.koefisien) || 0}`}
+                            type="number" step="any" defaultValue={Number(d.koefisien) || 0}
+                            disabled={updatingKoefId === d.id}
                             onBlur={(e) => handleUpdateKoefisien(d.id, e.target.value)}
                             onFocus={(e) => e.target.select()}
-                            className="w-full h-full min-h-[36px] text-center tabular-nums bg-transparent outline-none hover:bg-slate-100 focus:bg-indigo-50 focus:ring-2 focus:ring-inset focus:ring-indigo-500 transition-all cursor-text print:appearance-none print:bg-transparent font-bold"
+                            className="w-full h-full min-h-[36px] text-center tabular-nums bg-transparent outline-none hover:bg-slate-100 focus:bg-indigo-50 focus:ring-2 focus:ring-inset focus:ring-indigo-500 transition-all cursor-text print:appearance-none print:bg-transparent font-bold disabled:opacity-50"
                             title="Klik untuk mengedit koefisien"
                           />
                         </td>
@@ -423,10 +465,12 @@ export default function AhspPage() {
                         <td className="border border-slate-800 p-1 text-center">{d.master_hsd?.satuan}</td>
                         <td className="border border-slate-800 p-0 text-center relative">
                           <input
-                            type="number" step="any" defaultValue={Number(d.koefisien)}
+                            key={`${d.id}-${Number(d.koefisien) || 0}`}
+                            type="number" step="any" defaultValue={Number(d.koefisien) || 0}
+                            disabled={updatingKoefId === d.id}
                             onBlur={(e) => handleUpdateKoefisien(d.id, e.target.value)}
                             onFocus={(e) => e.target.select()}
-                            className="w-full h-full min-h-[36px] text-center tabular-nums bg-transparent outline-none hover:bg-slate-100 focus:bg-indigo-50 focus:ring-2 focus:ring-inset focus:ring-indigo-500 transition-all cursor-text print:appearance-none print:bg-transparent font-bold"
+                            className="w-full h-full min-h-[36px] text-center tabular-nums bg-transparent outline-none hover:bg-slate-100 focus:bg-indigo-50 focus:ring-2 focus:ring-inset focus:ring-indigo-500 transition-all cursor-text print:appearance-none print:bg-transparent font-bold disabled:opacity-50"
                             title="Klik untuk mengedit koefisien"
                           />
                         </td>
@@ -456,10 +500,12 @@ export default function AhspPage() {
                         <td className="border border-slate-800 p-1 text-center">{d.master_hsd?.satuan}</td>
                         <td className="border border-slate-800 p-0 text-center relative">
                           <input
-                            type="number" step="any" defaultValue={Number(d.koefisien)}
+                            key={`${d.id}-${Number(d.koefisien) || 0}`}
+                            type="number" step="any" defaultValue={Number(d.koefisien) || 0}
+                            disabled={updatingKoefId === d.id}
                             onBlur={(e) => handleUpdateKoefisien(d.id, e.target.value)}
                             onFocus={(e) => e.target.select()}
-                            className="w-full h-full min-h-[36px] text-center tabular-nums bg-transparent outline-none hover:bg-slate-100 focus:bg-indigo-50 focus:ring-2 focus:ring-inset focus:ring-indigo-500 transition-all cursor-text print:appearance-none print:bg-transparent font-bold"
+                            className="w-full h-full min-h-[36px] text-center tabular-nums bg-transparent outline-none hover:bg-slate-100 focus:bg-indigo-50 focus:ring-2 focus:ring-inset focus:ring-indigo-500 transition-all cursor-text print:appearance-none print:bg-transparent font-bold disabled:opacity-50"
                             title="Klik untuk mengedit koefisien"
                           />
                         </td>

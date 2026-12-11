@@ -38,8 +38,8 @@ export default function ProgressHarianPage() {
     // 1. Ambil dari Cache
     const cached = getFromCache(cacheKey);
     if (cached) {
-      setData(cached.data || []);
-      setRawTasks(cached.rawTasks || []);
+      setData(Array.isArray(cached.data) ? cached.data : []);
+      setRawTasks(Array.isArray(cached.rawTasks) ? cached.rawTasks : []);
     }
 
     // 2. Cek Offline
@@ -86,9 +86,9 @@ export default function ProgressHarianPage() {
           ? taskProgress.sort((a, b) => new Date(b.record_date) - new Date(a.record_date))[0] 
           : null;
 
-        const totalRealisasi = latestData ? latestData.completed_volume : 0;
-        const realisasiHariIni = todayData ? todayData.completed_volume : 0;
-        const realisasiKemarin = yesterdayData ? yesterdayData.completed_volume : 0;
+        const totalRealisasi = latestData ? (Number(latestData.completed_volume) || 0) : 0;
+        const realisasiHariIni = todayData ? (Number(todayData.completed_volume) || 0) : 0;
+        const realisasiKemarin = yesterdayData ? (Number(yesterdayData.completed_volume) || 0) : 0;
 
         return {
           ...t,
@@ -100,8 +100,10 @@ export default function ProgressHarianPage() {
       });
 
       const filtered = merged.filter(m => m.total_realisasi > 0);
-      filtered.sort((a, b) => a.wbs_code.localeCompare(b.wbs_code, undefined, { numeric: true }));
-      
+      filtered.sort((a, b) =>
+        String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
+      );
+
       setData(filtered);
       setRawTasks(safeTasks);
 
@@ -110,6 +112,9 @@ export default function ProgressHarianPage() {
 
     } catch (err) {
       console.error(err);
+      window.dispatchEvent(new CustomEvent('app-toast', {
+        detail: { type: 'error', message: 'Gagal memuat progres harian: ' + (err?.message || 'Gangguan jaringan') }
+      }));
     } finally {
       setLoading(false);
       setIsRefreshing(false);
@@ -196,8 +201,10 @@ export default function ProgressHarianPage() {
 
   const handleSubmitProgress = async (e) => {
     e.preventDefault();
-    if (!formData.task_id || !formData.volume) {
-      window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'error', message: 'Lengkapi semua data!' } }));
+    if (isSubmitting) return;
+    const parsedVol = parseFloat(formData.volume);
+    if (!formData.task_id || !Number.isFinite(parsedVol) || parsedVol <= 0) {
+      window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'error', message: 'Pilih pekerjaan dan masukkan volume lebih dari 0!' } }));
       return;
     }
 
@@ -207,7 +214,10 @@ export default function ProgressHarianPage() {
     }
 
     setIsSubmitting(true);
-    const progressId = crypto.randomUUID();
+    const progressId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
     const storagePath = compressedPhoto
       ? `${activeProjectId}/prog_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.jpg`
       : null;
@@ -215,7 +225,7 @@ export default function ProgressHarianPage() {
     const payload = {
       id: progressId,
       task_id: formData.task_id,
-      completed_volume: parseFloat(formData.volume),
+      completed_volume: parsedVol,
       record_date: new Date().toISOString().split('T')[0],
       created_at: new Date().toISOString(),
       ...(storagePath ? { photo_url: storagePath } : {}),
@@ -240,7 +250,7 @@ export default function ProgressHarianPage() {
         if (error) throw error;
         
         window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'success', message: compressedPhoto ? `Progres & foto terkompresi (${compressedPhoto.stats.compressedLabel}) berhasil disimpan!` : 'Progres harian berhasil disimpan!' } }));
-        fetchProgress(); 
+        await fetchProgress();
       } else {
         if (compressedPhoto && storagePath) {
           await queueOfflinePhoto({
@@ -274,9 +284,9 @@ export default function ProgressHarianPage() {
 
   const formatNum = (num) => new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(num);
 
-  const filteredData = data.filter(item => 
-    item.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    item.wbs_code.includes(searchTerm)
+  const filteredData = (Array.isArray(data) ? data : []).filter(item =>
+    String(item?.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+    String(item?.wbs_code || '').includes(searchTerm)
   );
 
   return (

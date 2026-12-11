@@ -8,9 +8,9 @@ import { useRealtimeWBS } from '../../hooks/useRealtimeWBS';
 import { useRole } from '../../lib/hooks/useRole';
 import { SkeletonLoader } from '@/components/ui/SkeletonLoader';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
-import { saveToCache, getFromCache } from '../../lib/utils/cache'; // IMPORT CACHE
-import { 
-  ListTree, Plus, Edit, Trash2, X, Settings, Pin, CheckCircle, XCircle, 
+import { saveToCache, getFromCache } from '../../lib/utils/cache';
+import {
+  ListTree, Plus, Edit, Trash2, X, Settings, Pin, CheckCircle, XCircle,
   TrendingDown, TrendingUp, Minus, Eye, EyeOff, Info, Link2, Folder, AlertTriangle, Diamond, Loader2
 } from 'lucide-react';
 
@@ -21,21 +21,21 @@ const SATUAN_OPTIONS = [
 export default function TasksPage() {
   const { activeProjectId } = useProject();
   useRealtimeWBS(activeProjectId);
-  
+
   const { can } = useRole(activeProjectId);
-  const canEdit = can('EDIT_PROGRESS'); 
-  
+  const canEdit = can('EDIT_PROGRESS');
+
   const { tasks, setTasks } = useProjectStore();
-  
+
   const [loading, setLoading] = useState(true);
-  const [workingDays, setWorkingDays] = useState([1,2,3,4,5]);
+  const [workingDays, setWorkingDays] = useState([1, 2, 3, 4, 5]);
   const [exceptions, setExceptions] = useState([]);
 
   const [showCPM, setShowCPM] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [currentTask, setCurrentTask] = useState(null);
   const [activeTab, setActiveTab] = useState('general');
-  
+
   const [formData, setFormData] = useState({});
   const [predList, setPredList] = useState([]);
   const [newPred, setNewPred] = useState({ wbs: '', type: 'FS', lag: 0 });
@@ -44,6 +44,20 @@ export default function TasksPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
 
   const [editingTaskId, setEditingTaskId] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const safeTasks = Array.isArray(tasks) ? tasks : [];
+
+  const sortByWbs = (list) =>
+    [...(Array.isArray(list) ? list : [])].sort((a, b) =>
+      String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
+    );
+
+  const persistTasksCache = (nextTasks, cwd = workingDays, cex = exceptions) => {
+    if (!activeProjectId) return;
+    saveToCache(`tasks_${activeProjectId}`, { tasks: nextTasks, workingDays: cwd, exceptions: cex });
+  };
 
   const showToast = (message, type = 'success') => {
     setToast({ show: true, message, type });
@@ -56,7 +70,7 @@ export default function TasksPage() {
 
   useEffect(() => {
     if (!activeProjectId) return;
-    
+
     // Jika offline, jangan buka koneksi realtime
     if (typeof window !== 'undefined' && !navigator.onLine) return;
 
@@ -73,40 +87,43 @@ export default function TasksPage() {
 
   const parsePreds = (str) => {
     if (!str) return [];
-    return str.split(',').map(s => {
-        const match = s.trim().match(/^([0-9.]+)(FS|SS|FF|SF)?([+-]\d+)?$/i);
-        if (match) return { wbs: match[1], type: match[2] || 'FS', lag: parseInt(match[3] || '0', 10) };
-        return null;
+    return String(str).split(',').map(s => {
+      const match = s.trim().match(/^([0-9.]+)(FS|SS|FF|SF)?([+-]\d+)?$/i);
+      if (match) return { wbs: match[1], type: match[2] || 'FS', lag: parseInt(match[3] || '0', 10) };
+      return null;
     }).filter(Boolean);
   };
 
   const stringifyPreds = (list) => {
-    return list.map(p => `${p.wbs}${p.type}${p.lag > 0 ? '+' + p.lag : p.lag < 0 ? p.lag : ''}`).join(', ');
+    return (Array.isArray(list) ? list : [])
+      .map(p => `${p.wbs}${p.type}${p.lag > 0 ? '+' + p.lag : p.lag < 0 ? p.lag : ''}`)
+      .join(', ');
   };
 
   const calculateEVM = (data, cwd, cex) => {
+    if (!Array.isArray(data)) return [];
     const today = new Date();
-    today.setHours(0,0,0,0);
-    
+    today.setHours(0, 0, 0, 0);
+
     return data.map(t => {
       const vol = Number(t.volume) || 0;
       const progPct = Number(t.progress_percent) || 0;
       const startDate = t.start_date ? new Date(t.start_date) : null;
       const endDate = t.end_date ? new Date(t.end_date) : null;
-      
+
       let smartTargetPct = 0;
       let sisaHari = t.duration || 1;
 
-      if (t.summary === 'No' && startDate && endDate) {
+      if (t.summary === 'No' && startDate && endDate && !isNaN(startDate.getTime()) && !isNaN(endDate.getTime())) {
         if (today >= endDate) {
           smartTargetPct = 100;
           sisaHari = 0;
         } else if (today > startDate) {
           const totalWorkingDays = countWorkingDays(startDate, endDate, cwd, cex) || 1;
           const elapsedWorkingDays = countWorkingDays(startDate, today, cwd, cex);
-          
+
           smartTargetPct = Math.min(100, Math.max(0, (elapsedWorkingDays / totalWorkingDays) * 100));
-          sisaHari = Math.max(0, totalWorkingDays - elapsedWorkingDays); 
+          sisaHari = Math.max(0, totalWorkingDays - elapsedWorkingDays);
         } else {
           sisaHari = countWorkingDays(startDate, endDate, cwd, cex);
         }
@@ -117,11 +134,20 @@ export default function TasksPage() {
       const varianPct = progPct - smartTargetPct;
       const butuhTHr = sisaHari > 0 ? (sisaVol / sisaHari) : 0;
 
-      return { ...t, smart_target: Number(smartTargetPct.toFixed(1)), sisa_hari_efektif: sisaHari, actual_vol: actualVol, sisa_vol: sisaVol, varian_pct: Number(varianPct.toFixed(1)), butuh_t_hr: Number(butuhTHr.toFixed(3)) };
+      return {
+        ...t,
+        smart_target: Number(smartTargetPct.toFixed(1)),
+        sisa_hari_efektif: sisaHari,
+        actual_vol: actualVol,
+        sisa_vol: sisaVol,
+        varian_pct: Number(varianPct.toFixed(1)),
+        butuh_t_hr: Number(butuhTHr.toFixed(3))
+      };
     });
   };
 
   const syncScheduleToDB = async (tasksToSync) => {
+    if (!Array.isArray(tasksToSync)) return;
     try {
       for (const t of tasksToSync) {
         if (t.summary === 'No') {
@@ -138,22 +164,22 @@ export default function TasksPage() {
         }
       }
     } catch (error) {
-      console.error("Gagal sinkronisasi jadwal:", error);
+      console.error('Gagal sinkronisasi jadwal:', error);
     }
   };
 
   const fetchTasksAndCalendar = async () => {
     if (!activeProjectId) { setLoading(false); return; }
-    
+
     setLoading(true);
     const cacheKey = `tasks_${activeProjectId}`;
 
     // 1. Tampilkan dari Cache dulu
     const cached = getFromCache(cacheKey);
     if (cached) {
-      setWorkingDays(cached.workingDays || [1,2,3,4,5]);
-      setExceptions(cached.exceptions || []);
-      if (cached.tasks) setTasks(cached.tasks);
+      setWorkingDays(Array.isArray(cached.workingDays) ? cached.workingDays : [1, 2, 3, 4, 5]);
+      setExceptions(Array.isArray(cached.exceptions) ? cached.exceptions : []);
+      if (Array.isArray(cached.tasks)) setTasks(cached.tasks);
     }
 
     // 2. Jika offline, hentikan proses
@@ -167,78 +193,92 @@ export default function TasksPage() {
 
     // 3. Fetch Online
     try {
-      let cwd = [1,2,3,4,5];
+      let cwd = [1, 2, 3, 4, 5];
       let cex = [];
-      
+
       const { data: calData } = await supabase.from('calendars').select('id, work_days').eq('project_id', activeProjectId).maybeSingle();
-      
+
       if (calData) {
         if (calData.work_days) {
-          const parsed = calData.work_days.split(',').map(Number).filter(n => !isNaN(n));
+          const parsed = String(calData.work_days).split(',').map(Number).filter(n => !isNaN(n));
           if (parsed.length > 0) cwd = parsed;
         }
-        
+
         const { data: excData } = await supabase.from('calendar_exceptions').select('exception_date, description').eq('calendar_id', calData.id);
-        if (excData) cex = excData;
+        if (Array.isArray(excData)) cex = excData;
       }
-      
+
       setWorkingDays(cwd);
       setExceptions(cex);
 
-      const { data, error } = await supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId).order('wbs_code', { ascending: true }); 
-      
-      if (data) {
+      const { data, error } = await supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId).order('wbs_code', { ascending: true });
+
+      if (error) {
+        console.error(error);
+        showToast('Gagal memuat tugas: ' + error.message, 'error');
+        return;
+      }
+
+      if (Array.isArray(data)) {
         const engineResult = updateProjectScheduleSecure(data, cwd, cex);
         let finalTasks = [];
-        if (engineResult.success) {
+        if (engineResult.success && Array.isArray(engineResult.tasks)) {
           finalTasks = calculateEVM(engineResult.tasks, cwd, cex);
-          await syncScheduleToDB(engineResult.tasks); 
+          await syncScheduleToDB(engineResult.tasks);
         } else {
           finalTasks = calculateEVM(data, cwd, cex);
         }
-        const sorted = finalTasks.sort((a, b) => a.wbs_code.localeCompare(b.wbs_code, undefined, { numeric: true }));
-        
+        const sorted = sortByWbs(finalTasks);
+
         setTasks(sorted);
-        
-        // 4. Simpan ke Cache
-        saveToCache(cacheKey, { tasks: sorted, workingDays: cwd, exceptions: cex });
+        persistTasksCache(sorted, cwd, cex);
       }
-      if (error) console.error(error);
     } catch (err) {
-      console.error("Fetch error:", err);
+      console.error('Fetch error:', err);
+      showToast('Gagal memuat data tugas: ' + (err?.message || 'Gangguan jaringan'), 'error');
     } finally {
       setLoading(false);
     }
   };
 
   const handleVolumeUpdate = async (taskId, inputVolume) => {
-    const task = tasks.find(t => t.id === taskId);
+    const task = safeTasks.find(t => t.id === taskId);
     if (!task) return;
     const totalVol = Number(task.volume) || 0;
     if (totalVol === 0) return;
-    
+
     let newVol = Number(inputVolume);
     if (isNaN(newVol) || newVol < 0) newVol = 0;
     if (newVol > totalVol) newVol = totalVol;
     const newPct = (newVol / totalVol) * 100;
-    const previousTasks = [...tasks];
+
+    if (Math.abs(newPct - (Number(task.progress_percent) || 0)) < 0.0001) return;
+
+    const previousTasks = [...safeTasks];
+    const optimisticTasks = calculateEVM(
+      safeTasks.map(t => t.id === taskId ? { ...t, progress_percent: newPct } : t),
+      workingDays,
+      exceptions
+    );
 
     setEditingTaskId(taskId);
+    setTasks(optimisticTasks);
 
-    setTasks(prev => {
-        const updated = prev.map(t => t.id === taskId ? { ...t, progress_percent: newPct } : t);
-        return calculateEVM(updated, workingDays, exceptions);
-    });
+    try {
+      const { error } = await supabase.from('wbs_tasks').update({ progress_percent: newPct }).eq('id', taskId);
 
-    const { error } = await supabase.from('wbs_tasks').update({ progress_percent: newPct }).eq('id', taskId);
-    
-    setEditingTaskId(null);
-
-    if (error) { 
-      setTasks(previousTasks); 
-      showToast('Gagal update: ' + error.message, 'error'); 
-    } else {
-      showToast(`Progres diupdate: ${newPct.toFixed(1)}%`, 'success');
+      if (error) {
+        setTasks(previousTasks);
+        showToast('Gagal update: ' + error.message, 'error');
+      } else {
+        persistTasksCache(optimisticTasks);
+        showToast(`Progres diupdate: ${newPct.toFixed(1)}%`, 'success');
+      }
+    } catch (err) {
+      setTasks(previousTasks);
+      showToast('Gagal update: ' + (err?.message || 'Gangguan koneksi'), 'error');
+    } finally {
+      setEditingTaskId(null);
     }
   };
 
@@ -250,13 +290,30 @@ export default function TasksPage() {
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
-    const previousTasks = [...tasks];
-    setTasks(prev => prev.filter(t => t.id !== deleteTarget));
-    showToast('Task berhasil dihapus', 'success');
-    const { error } = await supabase.from('wbs_tasks').delete().eq('id', deleteTarget);
-    if (error) { setTasks(previousTasks); showToast('Gagal menghapus task: ' + error.message, 'error'); }
-    setDeleteTarget(null);
+    if (!deleteTarget || isDeleting) return;
+    const targetId = deleteTarget;
+    const previousTasks = [...safeTasks];
+    const remainingTasks = safeTasks.filter(t => t.id !== targetId);
+
+    setIsDeleting(true);
+    setTasks(remainingTasks);
+
+    try {
+      const { error } = await supabase.from('wbs_tasks').delete().eq('id', targetId);
+      if (error) {
+        setTasks(previousTasks);
+        showToast('Gagal menghapus task: ' + error.message, 'error');
+      } else {
+        persistTasksCache(remainingTasks);
+        showToast('Task berhasil dihapus', 'success');
+      }
+    } catch (err) {
+      setTasks(previousTasks);
+      showToast('Gagal menghapus task: ' + (err?.message || 'Gangguan koneksi'), 'error');
+    } finally {
+      setIsDeleting(false);
+      setDeleteTarget(null);
+    }
   };
 
   const openModal = (task = null) => {
@@ -276,19 +333,19 @@ export default function TasksPage() {
     let newData = { ...formData, [name]: newValue };
 
     if (name === 'start_date' && newValue && formData.duration) {
-        const dur = Number(formData.duration);
-        newData.end_date = addWorkingDays(newValue, dur - 1, workingDays, exceptions);
+      const dur = Number(formData.duration);
+      newData.end_date = addWorkingDays(newValue, dur - 1, workingDays, exceptions);
     } else if (name === 'end_date' && newValue && formData.start_date) {
-        const newDur = countWorkingDays(formData.start_date, newValue, workingDays, exceptions);
-        newData.duration = newDur;
+      const newDur = countWorkingDays(formData.start_date, newValue, workingDays, exceptions);
+      newData.duration = newDur;
     } else if (name === 'duration' && newValue && formData.start_date) {
-        const dur = Number(newValue);
-        newData.end_date = addWorkingDays(formData.start_date, dur - 1, workingDays, exceptions);
+      const dur = Number(newValue);
+      newData.end_date = addWorkingDays(formData.start_date, dur - 1, workingDays, exceptions);
     }
 
     if (name === 'is_milestone' && newValue === true) {
-        newData.duration = 0;
-        if (formData.start_date) newData.end_date = formData.start_date;
+      newData.duration = 0;
+      if (formData.start_date) newData.end_date = formData.start_date;
     }
 
     setFormData(newData);
@@ -298,7 +355,7 @@ export default function TasksPage() {
     if (!newPred.wbs) return showToast('Pilih task pendahulu!', 'error');
     if (newPred.wbs === currentTask?.wbs_code) return showToast('Task tidak bisa menjadi pendahulu dirinya sendiri!', 'error');
     if (predList.some(p => p.wbs === newPred.wbs)) {
-        return showToast('Predecessor ini sudah ditambahkan!', 'error');
+      return showToast('Predecessor ini sudah ditambahkan!', 'error');
     }
     setPredList([...predList, newPred]);
     setNewPred({ wbs: '', type: 'FS', lag: 0 });
@@ -310,74 +367,102 @@ export default function TasksPage() {
 
   const handleSaveModal = async (e) => {
     e.preventDefault();
-    
+    if (isSaving) return;
+    if (!activeProjectId) {
+      showToast('Proyek aktif belum dipilih.', 'error');
+      return;
+    }
+
     let finalData = { ...formData };
     if (finalData.start_date && finalData.end_date) {
-        finalData.duration = countWorkingDays(finalData.start_date, finalData.end_date, workingDays, exceptions);
+      finalData.duration = countWorkingDays(finalData.start_date, finalData.end_date, workingDays, exceptions);
     }
-    
+
     let finalPredList = [...predList];
     if (newPred.wbs) {
-        finalPredList.push(newPred);
+      finalPredList.push(newPred);
     }
     finalData.predecessors = stringifyPreds(finalPredList);
 
     const saveData = {
-      name: finalData.name, 
-      volume: Number(finalData.volume) || 0, 
+      name: finalData.name,
+      volume: Number(finalData.volume) || 0,
       duration: Number(finalData.duration) || 1,
-      start_date: finalData.start_date || null, 
+      start_date: finalData.start_date || null,
       end_date: finalData.end_date || null,
-      progress_percent: Number(Number(finalData.progress_percent).toFixed(2)) || 0, 
+      progress_percent: Number(Number(finalData.progress_percent).toFixed(2)) || 0,
       task_mode: finalData.task_mode,
-      constraint_type: finalData.constraint_type, 
+      constraint_type: finalData.constraint_type,
       constraint_date: finalData.constraint_date || null,
-      task_type: finalData.task_type, 
-      priority: finalData.priority, 
+      task_type: finalData.task_type,
+      priority: finalData.priority,
       is_milestone: finalData.is_milestone,
-      predecessors: finalData.predecessors, 
-      tags: finalData.tags, 
-      assignee: finalData.assignee, 
+      predecessors: finalData.predecessors,
+      tags: finalData.tags,
+      assignee: finalData.assignee,
       wbs_dictionary: finalData.wbs_dictionary,
       satuan_hsd: finalData.summary === 'Yes' ? null : (finalData.satuan_hsd || null)
     };
 
-    setIsModalOpen(false);
+    setIsSaving(true);
+    try {
+      if (currentTask?.id) {
+        const previousTasks = [...safeTasks];
+        let updatedTasks = safeTasks.map(t => t.id === currentTask.id ? { ...t, ...saveData } : t);
 
-    if (currentTask?.id) {
-      const previousTasks = [...tasks];
-      let updatedTasks = tasks.map(t => t.id === currentTask.id ? { ...t, ...saveData } : t);
-      
-      const cpmResult = updateProjectScheduleSecure(updatedTasks, workingDays, exceptions);
-      if (cpmResult.success) updatedTasks = cpmResult.tasks;
-      
-      const evmTasks = calculateEVM(updatedTasks, workingDays, exceptions);
-      const sorted = evmTasks.sort((a, b) => a.wbs_code.localeCompare(b.wbs_code, undefined, { numeric: true }));
-      
-      setTasks(sorted);
-      showToast('Task diperbarui', 'success');
-
-      const { error } = await supabase.from('wbs_tasks').update(saveData).eq('id', currentTask.id);
-      if (!error) await syncScheduleToDB(updatedTasks); 
-      if (error) { setTasks(previousTasks); showToast('Gagal: ' + error.message, 'error'); }
-
-    } else {
-      const newTaskData = { ...saveData, project_id: activeProjectId, wbs_code: '99.' + Math.floor(Math.random() * 100), summary: 'No' };
-      const { data: insertedData, error } = await supabase.from('wbs_tasks').insert([newTaskData]).select().maybeSingle();
-
-      if (error) {
-        showToast('Gagal: ' + error.message, 'error');
-      } else if (insertedData) {
-        let updatedTasks = [...tasks, insertedData];
         const cpmResult = updateProjectScheduleSecure(updatedTasks, workingDays, exceptions);
-        if (cpmResult.success) updatedTasks = cpmResult.tasks;
-        
-        const evmTasks = calculateEVM(updatedTasks, workingDays, exceptions);
-        const sorted = evmTasks.sort((a, b) => a.wbs_code.localeCompare(b.wbs_code, undefined, { numeric: true }));
-        
+        if (cpmResult.success && Array.isArray(cpmResult.tasks)) updatedTasks = cpmResult.tasks;
+
+        const sorted = sortByWbs(calculateEVM(updatedTasks, workingDays, exceptions));
+
+        const { error } = await supabase.from('wbs_tasks').update(saveData).eq('id', currentTask.id);
+        if (error) {
+          setTasks(previousTasks);
+          showToast('Gagal: ' + error.message, 'error');
+          return;
+        }
+
+        await syncScheduleToDB(updatedTasks);
         setTasks(sorted);
-        showToast('Task ditambahkan', 'success');
+        persistTasksCache(sorted);
+        setIsModalOpen(false);
+        showToast('Task diperbarui', 'success');
+      } else {
+        const newTaskData = {
+          ...saveData,
+          project_id: activeProjectId,
+          wbs_code: '99.' + Math.floor(Math.random() * 100),
+          summary: 'No'
+        };
+        const { data: insertedData, error } = await supabase
+          .from('wbs_tasks')
+          .insert([newTaskData])
+          .select()
+          .maybeSingle();
+
+        if (error) {
+          showToast('Gagal: ' + error.message, 'error');
+          return;
+        }
+
+        if (insertedData) {
+          const withoutDup = safeTasks.filter(t => t.id !== insertedData.id);
+          let updatedTasks = [...withoutDup, insertedData];
+          const cpmResult = updateProjectScheduleSecure(updatedTasks, workingDays, exceptions);
+          if (cpmResult.success && Array.isArray(cpmResult.tasks)) updatedTasks = cpmResult.tasks;
+
+          const sorted = sortByWbs(calculateEVM(updatedTasks, workingDays, exceptions));
+          await syncScheduleToDB(updatedTasks);
+          setTasks(sorted);
+          persistTasksCache(sorted);
+          setIsModalOpen(false);
+          showToast('Task ditambahkan', 'success');
+        }
       }
+    } catch (err) {
+      showToast('Terjadi kendala jaringan: ' + (err?.message || 'Silakan coba lagi'), 'error');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -391,7 +476,7 @@ export default function TasksPage() {
       )}
 
       <div className="max-w-[1920px] mx-auto px-0 space-y-6 animate-in fade-in duration-300">
-        
+
         <div className="executive-hero p-5 md:p-6">
           <div className="relative z-10 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
             <div className="flex items-start gap-3.5">
@@ -438,22 +523,22 @@ export default function TasksPage() {
                   <th className="p-3 font-bold text-center w-12 sticky top-0 left-0 bg-slate-100 z-30 border-r border-slate-200">Mode</th>
                   <th className="p-3 font-bold w-16 sticky top-0 left-12 bg-slate-100 z-30 border-r border-slate-200">WBS</th>
                   <th className="p-3 font-bold min-w-[300px] sticky top-0 left-28 bg-slate-100 z-30 border-r-2 border-slate-300 shadow-[4px_0_6px_-2px_rgba(0,0,0,0.1)]">Nama Tugas</th>
-                  
+
                   <th className="p-3 font-bold text-center sticky top-0 bg-slate-100 z-20 border-r border-slate-200">Satuan</th>
                   <th className="p-3 font-bold text-center bg-slate-100 sticky top-0 z-20 border-r border-slate-200">Vol Total</th>
-                  
+
                   {showCPM && (
                     <>
                       <th className="p-3 font-bold text-center sticky top-0 bg-slate-50 z-20">Dur</th>
                       <th className="p-3 font-bold text-center sticky top-0 bg-slate-50 z-20">Mulai</th>
                       <th className="p-3 font-bold text-center sticky top-0 bg-slate-50 z-20 border-r-2 border-slate-200">Selesai</th>
-                      
+
                       <th className="p-3 font-bold text-center bg-blue-100 text-blue-800 sticky top-0 z-20 border-l border-blue-200">ES</th>
                       <th className="p-3 font-bold text-center bg-blue-100 text-blue-800 sticky top-0 z-20 border-r border-blue-200">EF</th>
-                      
+
                       <th className="p-3 font-bold text-center bg-amber-100 text-amber-800 sticky top-0 z-20 border-l border-amber-200">LS</th>
                       <th className="p-3 font-bold text-center bg-amber-100 text-amber-800 sticky top-0 z-20 border-r border-amber-200">LF</th>
-                      
+
                       <th className="p-3 font-bold text-center sticky top-0 bg-slate-50 z-20 border-l border-slate-200">Slack</th>
                       <th className="p-3 font-bold text-center sticky top-0 bg-slate-50 z-20 border-r-2 border-slate-300">Crit</th>
                     </>
@@ -477,12 +562,12 @@ export default function TasksPage() {
               </thead>
               <tbody className="divide-y divide-slate-200 text-xs">
                 {loading ? (
-                   <tr>
-                     <td colSpan={showCPM ? 21 : 15} className="p-0">
-                       <SkeletonLoader rows={10} cols={showCPM ? 10 : 7} />
-                     </td>
-                   </tr>
-                ) : tasks.length === 0 ? (
+                  <tr>
+                    <td colSpan={showCPM ? 21 : 15} className="p-0">
+                      <SkeletonLoader rows={10} cols={showCPM ? 10 : 7} />
+                    </td>
+                  </tr>
+                ) : safeTasks.length === 0 ? (
                   <tr>
                     <td colSpan={showCPM ? 21 : 15} className="p-16 text-center">
                       <div className="flex flex-col items-center justify-center text-slate-400">
@@ -492,24 +577,27 @@ export default function TasksPage() {
                       </div>
                     </td>
                   </tr>
-                ) : tasks.map((t) => {
+                ) : safeTasks.map((t) => {
                   const isSummary = t.summary === 'Yes' || t.summary !== 'No';
                   const isMilestone = t.is_milestone || t.duration === 0;
-                  const varian = t.varian_pct || 0;
-                  
-                  const rowBgClass = isSummary ? 'bg-slate-100/70 hover:bg-slate-200/70 transition-colors' : 
-                                     isMilestone ? 'bg-purple-50/30 hover:bg-purple-50/60 transition-colors' :
-                                     t.is_critical ? 'bg-red-50/30 hover:bg-red-50/60 transition-colors' : 
-                                     'bg-white hover:bg-indigo-50/40 transition-colors';
+                  const varian = Number(t.varian_pct) || 0;
+                  const actualVolValue = Number.isFinite(Number(t.actual_vol))
+                    ? Number(t.actual_vol)
+                    : (Number(t.volume) || 0) * ((Number(t.progress_percent) || 0) / 100);
 
-                  const stickyBgClass = isSummary ? 'bg-slate-100 group-hover:bg-slate-200' : 
-                                        isMilestone ? 'bg-purple-50 group-hover:bg-purple-100' :
-                                        t.is_critical ? 'bg-red-50 group-hover:bg-red-100' : 
-                                        'bg-white group-hover:bg-indigo-50';
+                  const rowBgClass = isSummary ? 'bg-slate-100/70 hover:bg-slate-200/70 transition-colors' :
+                    isMilestone ? 'bg-purple-50/30 hover:bg-purple-50/60 transition-colors' :
+                    t.is_critical ? 'bg-red-50/30 hover:bg-red-50/60 transition-colors' :
+                    'bg-white hover:bg-indigo-50/40 transition-colors';
+
+                  const stickyBgClass = isSummary ? 'bg-slate-100 group-hover:bg-slate-200' :
+                    isMilestone ? 'bg-purple-50 group-hover:bg-purple-100' :
+                    t.is_critical ? 'bg-red-50 group-hover:bg-red-100' :
+                    'bg-white group-hover:bg-indigo-50';
 
                   return (
                     <tr key={t.id} className={`group ${rowBgClass}`}>
-                      
+
                       <td className={`p-3 text-center sticky left-0 z-10 transition-colors border-r border-slate-200 ${stickyBgClass}`}>
                         {isSummary ? (
                           <Folder className="w-4 h-4 text-slate-400 mx-auto" />
@@ -521,33 +609,33 @@ export default function TasksPage() {
                           <Settings className="w-3.5 h-3.5 text-blue-500 mx-auto" />
                         )}
                       </td>
-                      
+
                       <td className={`p-3 font-mono font-bold sticky left-12 z-10 border-r border-slate-200 transition-colors ${stickyBgClass} ${t.is_critical && !isSummary ? 'text-red-700' : 'text-slate-500'}`}>{t.wbs_code}</td>
-                      
+
                       <td className={`p-3 sticky left-28 z-10 border-r-2 border-slate-300 shadow-[4px_0_6px_-2px_rgba(0,0,0,0.1)] transition-colors ${stickyBgClass}`}>
-                        <span 
-                          style={{ paddingLeft: `${(t.indent_level || 0) * 16}px` }} 
+                        <span
+                          style={{ paddingLeft: `${(t.indent_level || 0) * 16}px` }}
                           className={`truncate block max-w-[400px] ${isSummary ? 'font-black text-slate-900' : isMilestone ? 'font-bold text-purple-800' : 'font-medium text-slate-700'}`}
                         >
                           {t.name}
                         </span>
                       </td>
-                      
+
                       <td className="p-3 text-center font-mono text-slate-500 border-r border-slate-200">{isSummary ? '-' : (t.satuan_hsd || '-')}</td>
                       <td className="p-3 text-center font-mono tabular-nums font-semibold border-r border-slate-200">{isSummary ? '-' : `${t.volume}`}</td>
-                      
+
                       {showCPM && (
                         <>
                           <td className="p-3 text-center font-mono tabular-nums">{t.duration} d</td>
                           <td className="p-3 text-center font-mono">{formatDateDisplay(t.start_date)}</td>
                           <td className="p-3 text-center font-mono border-r-2 border-slate-200">{formatDateDisplay(t.end_date)}</td>
-                          
+
                           <td className="p-3 text-center font-mono text-blue-700 bg-blue-50/40 border-l border-blue-100">{formatDateDisplay(t.early_start)}</td>
                           <td className="p-3 text-center font-mono text-blue-700 bg-blue-50/40 border-r border-blue-200">{formatDateDisplay(t.early_finish)}</td>
-                          
+
                           <td className="p-3 text-center font-mono text-amber-700 bg-amber-50/40 border-l border-amber-100">{formatDateDisplay(t.late_start)}</td>
                           <td className="p-3 text-center font-mono text-amber-700 bg-amber-50/40 border-r border-amber-200">{formatDateDisplay(t.late_finish)}</td>
-                          
+
                           <td className={`p-3 text-center font-mono tabular-nums font-bold border-l border-slate-200 ${t.slack < 0 ? 'text-red-600' : t.slack === 0 ? 'text-orange-600' : 'text-slate-600'}`}>{isSummary ? '-' : t.slack}</td>
                           <td className="p-3 text-center border-r-2 border-slate-300">
                             {isSummary ? '-' : t.is_critical ? <span className="px-2 py-1 bg-red-100 text-red-700 rounded-md font-bold text-[9px] border border-red-200 shadow-sm">YES</span> : <span className="text-slate-400 text-[9px] font-medium">No</span>}
@@ -563,11 +651,12 @@ export default function TasksPage() {
                       )}
 
                       <td className="p-2 text-center bg-yellow-50/40 border-l-2 border-yellow-200 relative">
-                        {isSummary || t.volume === 0 ? '-' : (
+                        {isSummary || Number(t.volume) === 0 ? '-' : (
                           <div className="relative">
-                            <input 
-                              type="number" 
-                              defaultValue={t.actual_vol.toFixed(2)}
+                            <input
+                              key={`${t.id}-${actualVolValue.toFixed(2)}`}
+                              type="number"
+                              defaultValue={actualVolValue.toFixed(2)}
                               onBlur={(e) => handleVolumeUpdate(t.id, e.target.value)}
                               disabled={!canEdit || editingTaskId === t.id}
                               className={`w-24 px-2 py-1.5 text-center font-mono tabular-nums font-bold border rounded-lg transition-all outline-none ${!canEdit ? 'bg-slate-100 text-slate-500 cursor-not-allowed border-slate-200' : 'bg-white border-slate-300 focus:border-yellow-500 focus:ring-2 focus:ring-yellow-500/20 shadow-sm'}`}
@@ -583,33 +672,33 @@ export default function TasksPage() {
                       </td>
 
                       <td className="p-3 text-center font-mono tabular-nums font-bold text-orange-600 bg-orange-50/20">
-                        {isSummary || t.volume === 0 ? '-' : (t.sisa_vol || 0).toFixed(2)}
+                        {isSummary || Number(t.volume) === 0 ? '-' : (Number(t.sisa_vol) || 0).toFixed(2)}
                       </td>
 
-                      <td className="p-3 text-center font-mono tabular-nums font-bold text-indigo-600 bg-indigo-50/20">{isSummary ? '-' : `${(t.smart_target || 0).toFixed(1)}%`}</td>
-                      
+                      <td className="p-3 text-center font-mono tabular-nums font-bold text-indigo-600 bg-indigo-50/20">{isSummary ? '-' : `${(Number(t.smart_target) || 0).toFixed(1)}%`}</td>
+
                       <td className="p-3 text-center font-mono tabular-nums font-bold text-blue-600 bg-blue-50/20 border-r-2 border-blue-200">
-                          {isSummary ? '-' : (
+                        {isSummary ? '-' : (
                           <div className="flex flex-col items-center gap-1.5 w-full">
-                              <span>{Number(t.progress_percent || 0).toFixed(1)}%</span>
-                              <div className="w-full bg-slate-200 rounded-full h-1.5 relative overflow-hidden">
-                                  <div className={`h-1.5 rounded-full ${varian < 0 ? 'bg-amber-400' : 'bg-blue-500'}`} style={{ width: `${t.progress_percent || 0}%` }}></div>
-                                  <div className="absolute top-0 bottom-0 w-0.5 bg-red-500 z-10" style={{ left: `${t.smart_target || 0}%` }} title={`Target: ${t.smart_target}%`}></div>
-                              </div>
+                            <span>{Number(t.progress_percent || 0).toFixed(1)}%</span>
+                            <div className="w-full bg-slate-200 rounded-full h-1.5 relative overflow-hidden">
+                              <div className={`h-1.5 rounded-full ${varian < 0 ? 'bg-amber-400' : 'bg-blue-500'}`} style={{ width: `${t.progress_percent || 0}%` }}></div>
+                              <div className="absolute top-0 bottom-0 w-0.5 bg-red-500 z-10" style={{ left: `${t.smart_target || 0}%` }} title={`Target: ${t.smart_target}%`}></div>
+                            </div>
                           </div>
-                          )}
+                        )}
                       </td>
-                      
+
                       <td className={`p-3 text-center font-mono tabular-nums font-bold ${varian < 0 ? 'text-red-600' : varian > 0 ? 'text-emerald-600' : 'text-slate-500'}`}>
-                          {isSummary ? '-' : (
+                        {isSummary ? '-' : (
                           <div className="flex items-center justify-center gap-1">
-                              {varian > 0 ? <TrendingUp className="w-3.5 h-3.5" /> : varian < 0 ? <TrendingDown className="w-3.5 h-3.5" /> : <Minus className="w-3.5 h-3.5" />}
-                              {varian > 0 ? '+' : ''}{varian.toFixed(1)}%
+                            {varian > 0 ? <TrendingUp className="w-3.5 h-3.5" /> : varian < 0 ? <TrendingDown className="w-3.5 h-3.5" /> : <Minus className="w-3.5 h-3.5" />}
+                            {varian > 0 ? '+' : ''}{varian.toFixed(1)}%
                           </div>
-                          )}
+                        )}
                       </td>
                       <td className={`p-3 text-center font-mono tabular-nums font-bold bg-emerald-50/20 ${varian < 0 ? 'text-red-600' : 'text-emerald-600'}`}>
-                          {isSummary || t.volume === 0 ? '-' : (t.butuh_t_hr || 0).toFixed(3)}
+                        {isSummary || Number(t.volume) === 0 ? '-' : (Number(t.butuh_t_hr) || 0).toFixed(3)}
                       </td>
 
                       <td className="p-3 text-center border-l border-slate-200">
@@ -633,23 +722,23 @@ export default function TasksPage() {
 
       {/* MODAL TASK INFORMATION (Premium Design) */}
       {isModalOpen && (
-         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-         <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col border border-slate-200/60">
-           
-           <div className="flex justify-between items-center px-6 py-5 border-b border-slate-100 bg-white">
-             <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2"><ListTree className="w-5 h-5 text-indigo-600" /> Informasi Tugas</h2>
-             <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-rose-500 bg-slate-50 hover:bg-rose-50 p-2 rounded-full transition-colors border border-slate-200"><X className="w-5 h-5"/></button>
-           </div>
-           
-           <div className="flex border-b border-slate-200 bg-slate-50/50 px-6 pt-2 gap-2 overflow-x-auto custom-scrollbar">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col border border-slate-200/60">
+
+            <div className="flex justify-between items-center px-6 py-5 border-b border-slate-100 bg-white">
+              <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2"><ListTree className="w-5 h-5 text-indigo-600" /> Informasi Tugas</h2>
+              <button type="button" disabled={isSaving} onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-rose-500 bg-slate-50 hover:bg-rose-50 p-2 rounded-full transition-colors border border-slate-200 disabled:opacity-50"><X className="w-5 h-5" /></button>
+            </div>
+
+            <div className="flex border-b border-slate-200 bg-slate-50/50 px-6 pt-2 gap-2 overflow-x-auto custom-scrollbar">
               <button type="button" onClick={() => setActiveTab('general')} className={`px-4 py-3 text-sm font-bold border-b-2 whitespace-nowrap transition-colors ${activeTab === 'general' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>Info Umum</button>
               <button type="button" onClick={() => setActiveTab('metadata')} className={`px-4 py-3 text-sm font-bold border-b-2 whitespace-nowrap transition-colors ${activeTab === 'metadata' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>Metadata</button>
               <button type="button" onClick={() => setActiveTab('predecessors')} className={`px-4 py-3 text-sm font-bold border-b-2 whitespace-nowrap transition-colors ${activeTab === 'predecessors' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>Pendahulu (Predecessors)</button>
-              <button type="button" onClick={() => setActiveTab('help')} className={`px-4 py-3 text-sm font-bold border-b-2 flex items-center gap-1.5 whitespace-nowrap transition-colors ${activeTab === 'help' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}><Info className="w-4 h-4"/> Panduan</button>
-           </div>
-           
-           <form onSubmit={handleSaveModal} className="flex flex-col flex-1 overflow-hidden">
-             <div className="p-6 overflow-y-auto max-h-[60vh] custom-scrollbar">
+              <button type="button" onClick={() => setActiveTab('help')} className={`px-4 py-3 text-sm font-bold border-b-2 flex items-center gap-1.5 whitespace-nowrap transition-colors ${activeTab === 'help' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}><Info className="w-4 h-4" /> Panduan</button>
+            </div>
+
+            <form onSubmit={handleSaveModal} className="flex flex-col flex-1 overflow-hidden">
+              <div className="p-6 overflow-y-auto max-h-[60vh] custom-scrollbar">
                 {activeTab === 'general' && (
                   <div className="space-y-5">
                     <div>
@@ -683,7 +772,7 @@ export default function TasksPage() {
                         </select>
                       </div>
                     </div>
-                    
+
                     <div className="grid grid-cols-2 gap-5 bg-indigo-50/50 p-4 rounded-xl border border-indigo-100 mt-4">
                       <div>
                         <label className="block text-xs font-bold text-indigo-800 mb-1.5 uppercase tracking-wider">Mode Jadwal</label>
@@ -751,65 +840,65 @@ export default function TasksPage() {
                   <div className="space-y-5">
                     <p className="text-sm text-slate-500">Pilih tugas pendahulu. Tanggal mulai tugas ini akan otomatis mengikuti tugas yang dipilih.</p>
                     <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col md:flex-row gap-3 items-end shadow-sm">
-                        <div className="flex-1 w-full">
-                            <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Tugas Pendahulu</label>
-                            <select value={newPred.wbs} onChange={(e) => setNewPred({...newPred, wbs: e.target.value})} className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white font-medium focus:ring-4 focus:ring-indigo-500/10 outline-none">
-                                <option value="">-- Pilih Tugas --</option>
-                                {tasks.filter(t => t.wbs_code !== currentTask?.wbs_code && t.summary === 'No').map(t => (<option key={t.id} value={t.wbs_code}>{t.wbs_code} - {t.name}</option>))}
-                            </select>
-                        </div>
-                        <div className="w-full md:w-48">
-                            <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Tipe Hubungan</label>
-                            <select value={newPred.type} onChange={(e) => setNewPred({...newPred, type: e.target.value})} className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white font-bold focus:ring-4 focus:ring-indigo-500/10 outline-none">
-                                <option value="FS">FS (Finish-to-Start)</option><option value="SS">SS (Start-to-Start)</option><option value="FF">FF (Finish-to-Finish)</option><option value="SF">SF (Start-to-Finish)</option>
-                            </select>
-                        </div>
-                        <div className="w-full md:w-28">
-                            <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Lag (Hari)</label>
-                            <input type="number" value={newPred.lag} onChange={(e) => setNewPred({...newPred, lag: Number(e.target.value)})} className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white font-bold focus:ring-4 focus:ring-indigo-500/10 outline-none" />
-                        </div>
-                        <button type="button" onClick={addPredecessor} className="bg-slate-800 text-white p-2.5 rounded-lg hover:bg-slate-900 transition-colors shadow-sm"><Plus className="w-5 h-5" /></button>
+                      <div className="flex-1 w-full">
+                        <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Tugas Pendahulu</label>
+                        <select value={newPred.wbs} onChange={(e) => setNewPred({ ...newPred, wbs: e.target.value })} className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white font-medium focus:ring-4 focus:ring-indigo-500/10 outline-none">
+                          <option value="">-- Pilih Tugas --</option>
+                          {safeTasks.filter(t => t.wbs_code !== currentTask?.wbs_code && t.summary === 'No').map(t => (<option key={t.id} value={t.wbs_code}>{t.wbs_code} - {t.name}</option>))}
+                        </select>
+                      </div>
+                      <div className="w-full md:w-48">
+                        <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Tipe Hubungan</label>
+                        <select value={newPred.type} onChange={(e) => setNewPred({ ...newPred, type: e.target.value })} className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white font-bold focus:ring-4 focus:ring-indigo-500/10 outline-none">
+                          <option value="FS">FS (Finish-to-Start)</option><option value="SS">SS (Start-to-Start)</option><option value="FF">FF (Finish-to-Finish)</option><option value="SF">SF (Start-to-Finish)</option>
+                        </select>
+                      </div>
+                      <div className="w-full md:w-28">
+                        <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Lag (Hari)</label>
+                        <input type="number" value={newPred.lag} onChange={(e) => setNewPred({ ...newPred, lag: Number(e.target.value) })} className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white font-bold focus:ring-4 focus:ring-indigo-500/10 outline-none" />
+                      </div>
+                      <button type="button" onClick={addPredecessor} className="bg-slate-800 text-white p-2.5 rounded-lg hover:bg-slate-900 transition-colors shadow-sm"><Plus className="w-5 h-5" /></button>
                     </div>
                     <div className="mt-3 bg-blue-50 border border-blue-200 p-4 rounded-xl flex items-start gap-3">
-                        <Info className="w-5 h-5 text-blue-500 mt-0.5 shrink-0" />
-                        <div className="text-[11px] text-blue-800 leading-relaxed font-medium">
-                            {newPred.type === 'FS' && <span><b>Finish-to-Start (FS):</b> Pekerjaan ini baru bisa dimulai setelah pekerjaan pendahulu selesai 100%.</span>}
-                            {newPred.type === 'SS' && <span><b>Start-to-Start (SS):</b> Pekerjaan ini bisa dimulai secara bersamaan dengan mulainya pekerjaan pendahulu.</span>}
-                            {newPred.type === 'FF' && <span><b>Finish-to-Finish (FF):</b> Pekerjaan ini baru bisa selesai setelah pekerjaan pendahulu selesai.</span>}
-                            {newPred.type === 'SF' && <span><b>Start-to-Finish (SF):</b> Pekerjaan ini baru bisa selesai setelah pekerjaan pendahulu dimulai.</span>}
-                        </div>
+                      <Info className="w-5 h-5 text-blue-500 mt-0.5 shrink-0" />
+                      <div className="text-[11px] text-blue-800 leading-relaxed font-medium">
+                        {newPred.type === 'FS' && <span><b>Finish-to-Start (FS):</b> Pekerjaan ini baru bisa dimulai setelah pekerjaan pendahulu selesai 100%.</span>}
+                        {newPred.type === 'SS' && <span><b>Start-to-Start (SS):</b> Pekerjaan ini bisa dimulai secara bersamaan dengan mulainya pekerjaan pendahulu.</span>}
+                        {newPred.type === 'FF' && <span><b>Finish-to-Finish (FF):</b> Pekerjaan ini baru bisa selesai setelah pekerjaan pendahulu selesai.</span>}
+                        {newPred.type === 'SF' && <span><b>Start-to-Finish (SF):</b> Pekerjaan ini baru bisa selesai setelah pekerjaan pendahulu dimulai.</span>}
+                      </div>
                     </div>
                     <div className="space-y-3 mt-4">
-                        {predList.length === 0 ? (<p className="text-sm text-slate-400 italic text-center p-4 border border-dashed rounded-xl">Belum ada predecessor dipilih.</p>) : (
-                            predList.map((p, idx) => {
-                                const taskRef = tasks.find(t => t.wbs_code === p.wbs);
-                                return (
-                                    <div key={idx} className="flex items-center justify-between bg-white border border-slate-200 p-3 rounded-xl shadow-sm hover:border-indigo-300 transition-colors">
-                                        <div className="flex items-center gap-3">
-                                          <div className="bg-indigo-100 p-2 rounded-lg text-indigo-600"><Link2 className="w-4 h-4" /></div>
-                                          <div>
-                                            <span className="font-bold text-sm text-slate-800">{p.wbs} - {taskRef?.name || 'Unknown'}</span>
-                                            <div className="text-[10px] text-slate-500 font-medium">Tipe: {p.type} | Lag: {p.lag} hari</div>
-                                          </div>
-                                        </div>
-                                        <button type="button" onClick={() => removePredecessor(idx)} className="text-rose-500 hover:bg-rose-50 p-2 rounded-lg transition-colors"><Trash2 className="w-4 h-4" /></button>
-                                    </div>
-                                );
-                            })
-                        )}
+                      {predList.length === 0 ? (<p className="text-sm text-slate-400 italic text-center p-4 border border-dashed rounded-xl">Belum ada predecessor dipilih.</p>) : (
+                        predList.map((p, idx) => {
+                          const taskRef = safeTasks.find(t => t.wbs_code === p.wbs);
+                          return (
+                            <div key={idx} className="flex items-center justify-between bg-white border border-slate-200 p-3 rounded-xl shadow-sm hover:border-indigo-300 transition-colors">
+                              <div className="flex items-center gap-3">
+                                <div className="bg-indigo-100 p-2 rounded-lg text-indigo-600"><Link2 className="w-4 h-4" /></div>
+                                <div>
+                                  <span className="font-bold text-sm text-slate-800">{p.wbs} - {taskRef?.name || 'Unknown'}</span>
+                                  <div className="text-[10px] text-slate-500 font-medium">Tipe: {p.type} | Lag: {p.lag} hari</div>
+                                </div>
+                              </div>
+                              <button type="button" onClick={() => removePredecessor(idx)} className="text-rose-500 hover:bg-rose-50 p-2 rounded-lg transition-colors"><Trash2 className="w-4 h-4" /></button>
+                            </div>
+                          );
+                        })
+                      )}
                     </div>
                   </div>
                 )}
 
                 {activeTab === 'help' && (
                   <div className="space-y-5 text-sm text-slate-700">
-                    <h3 className="font-bold text-indigo-700 text-base flex items-center gap-2"><Info className="w-5 h-5"/> Fungsi Tipe Tugas</h3>
+                    <h3 className="font-bold text-indigo-700 text-base flex items-center gap-2"><Info className="w-5 h-5" /> Fungsi Tipe Tugas</h3>
                     <ul className="list-disc pl-5 space-y-1.5 mb-4 font-medium">
                       <li><strong>Fixed Duration:</strong> Durasi terkunci. Mengubah Start/Finish akan menggeser blok waktu.</li>
                       <li><strong>Fixed Units:</strong> Jumlah pekerja terkunci. Mengubah durasi akan mengubah total jam kerja.</li>
                       <li><strong>Fixed Work:</strong> Total jam kerja terkunci. Memperpendek durasi akan menambah jumlah pekerja.</li>
                     </ul>
-                    <h3 className="font-bold text-indigo-700 text-base flex items-center gap-2"><Info className="w-5 h-5"/> Fungsi Constraint</h3>
+                    <h3 className="font-bold text-indigo-700 text-base flex items-center gap-2"><Info className="w-5 h-5" /> Fungsi Constraint</h3>
                     <p className="font-medium">Constraint = batasan waktu yang memaksa kapan tugas harus mulai/selesai.</p>
                     <ul className="list-disc pl-5 space-y-1.5 font-medium">
                       <li><strong>ASAP</strong> - Ikuti jadwal predecessor murni (Default).</li>
@@ -819,22 +908,23 @@ export default function TasksPage() {
                     </ul>
                   </div>
                 )}
-             </div>
+              </div>
 
-             <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3 mt-auto">
-               <button type="button" onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-bold text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors">Batal</button>
-               <button type="submit" className="px-6 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-lg shadow-indigo-500/20 transition-all flex items-center gap-2">
-                 <CheckCircle className="w-4 h-4" /> Simpan Tugas
-               </button>
-             </div>
-           </form>
-         </div>
-       </div>
+              <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3 mt-auto">
+                <button type="button" disabled={isSaving} onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-bold text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors disabled:opacity-50">Batal</button>
+                <button type="submit" disabled={isSaving} className="px-6 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-lg shadow-indigo-500/20 transition-all flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed">
+                  {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
+                  {isSaving ? 'Menyimpan...' : 'Simpan Tugas'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
-      <ConfirmModal 
+      <ConfirmModal
         isOpen={!!deleteTarget}
-        onClose={() => setDeleteTarget(null)}
+        onClose={() => !isDeleting && setDeleteTarget(null)}
         onConfirm={confirmDelete}
         title="Hapus Tugas"
         message="Apakah Anda yakin ingin menghapus tugas ini? Tindakan ini tidak dapat dibatalkan dan akan mempengaruhi jadwal CPM."

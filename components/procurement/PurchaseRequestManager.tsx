@@ -48,6 +48,7 @@ export function PurchaseRequestManager({ projectId }: { projectId: string }) {
   const [selectedVendorId, setSelectedVendorId] = useState('');
   const [poNumberInput, setPoNumberInput] = useState('');
   const [converting, setConverting] = useState(false);
+  const [updatingPrId, setUpdatingPrId] = useState<string | null>(null);
 
   const emitToast = (type: 'success' | 'error' | 'info', message: string) => {
     if (typeof window !== 'undefined') {
@@ -56,7 +57,14 @@ export function PurchaseRequestManager({ projectId }: { projectId: string }) {
   };
 
   const loadData = async () => {
-    if (!projectId) return;
+    if (!projectId) {
+      setPrs([]);
+      setWbsList([]);
+      setVendors([]);
+      setMaterials([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [prData, budgetData, vendorData, hsdRes] = await Promise.all([
@@ -65,10 +73,10 @@ export function PurchaseRequestManager({ projectId }: { projectId: string }) {
         getVendors(projectId).catch(() => []),
         supabase.from('master_hsd').select('id, nama_item, satuan, harga_dasar').in('tipe', ['bahan', 'material', 'Bahan']),
       ]);
-      setPrs(prData || []);
-      setWbsList(budgetData || []);
-      setVendors(vendorData || []);
-      setMaterials(hsdRes.data || []);
+      setPrs(Array.isArray(prData) ? prData : []);
+      setWbsList(Array.isArray(budgetData) ? budgetData : []);
+      setVendors(Array.isArray(vendorData) ? vendorData : []);
+      setMaterials(Array.isArray(hsdRes.data) ? hsdRes.data : []);
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal memuat Purchase Request.');
     } finally {
@@ -98,6 +106,7 @@ export function PurchaseRequestManager({ projectId }: { projectId: string }) {
 
   const handleSavePr = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     if (!prNumber.trim()) return emitToast('error', 'Nomor PR wajib diisi.');
     const validItems = items.filter((i) => i.item_name.trim() && Number(i.requested_qty) > 0);
     if (validItems.length === 0) return emitToast('error', 'Tambahkan minimal 1 item material.');
@@ -118,13 +127,13 @@ export function PurchaseRequestManager({ projectId }: { projectId: string }) {
           item_name: i.item_name.trim(),
           unit: i.unit.trim() || 'Unit',
           requested_qty: Number(i.requested_qty),
-          estimated_unit_price: Number(i.estimated_unit_price),
-          estimated_total: Number(i.requested_qty) * Number(i.estimated_unit_price),
+          estimated_unit_price: Number(i.estimated_unit_price) || 0,
+          estimated_total: Number(i.requested_qty) * (Number(i.estimated_unit_price) || 0),
         }))
       );
       emitToast('success', `Purchase Request ${prNumber} berhasil diajukan!`);
       setCreateOpen(false);
-      loadData();
+      await loadData();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal menyimpan PR.');
     } finally {
@@ -133,17 +142,22 @@ export function PurchaseRequestManager({ projectId }: { projectId: string }) {
   };
 
   const handleStatusChange = async (prId: string, status: 'Approved' | 'Rejected') => {
+    if (updatingPrId) return;
+    setUpdatingPrId(prId);
     try {
       await updatePurchaseRequestStatus(prId, projectId, status);
       emitToast('success', `PR berhasil diubah menjadi ${status}.`);
-      loadData();
+      await loadData();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal memperbarui status PR.');
+    } finally {
+      setUpdatingPrId(null);
     }
   };
 
   const handleConvert = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (converting) return;
     if (!convertTarget || !selectedVendorId || !poNumberInput.trim()) {
       return emitToast('error', 'Pilih Vendor dan isi Nomor PO.');
     }
@@ -156,7 +170,7 @@ export function PurchaseRequestManager({ projectId }: { projectId: string }) {
       });
       emitToast('success', `PR ${convertTarget.pr_number} berhasil dikonversi menjadi PO ${poNumberInput}!`);
       setConvertTarget(null);
-      loadData();
+      await loadData();
     } catch (err: any) {
       emitToast('error', err?.message || 'Gagal konversi PR ke PO.');
     } finally {
@@ -244,14 +258,18 @@ export function PurchaseRequestManager({ projectId }: { projectId: string }) {
                       {pr.status === 'Pending' && canApprove && (
                         <>
                           <button
+                            type="button"
+                            disabled={updatingPrId === pr.id}
                             onClick={() => handleStatusChange(pr.id, 'Approved')}
-                            className="px-2.5 py-1 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 rounded text-xs font-bold flex items-center gap-1"
+                            className="px-2.5 py-1 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 disabled:opacity-50 rounded text-xs font-bold flex items-center gap-1"
                           >
-                            <CheckCircle2 className="w-3.5 h-3.5" /> Setujui
+                            {updatingPrId === pr.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />} Setujui
                           </button>
                           <button
+                            type="button"
+                            disabled={updatingPrId === pr.id}
                             onClick={() => handleStatusChange(pr.id, 'Rejected')}
-                            className="px-2.5 py-1 bg-rose-100 text-rose-700 hover:bg-rose-200 rounded text-xs font-bold flex items-center gap-1"
+                            className="px-2.5 py-1 bg-rose-100 text-rose-700 hover:bg-rose-200 disabled:opacity-50 rounded text-xs font-bold flex items-center gap-1"
                           >
                             <XCircle className="w-3.5 h-3.5" /> Tolak
                           </button>
@@ -451,3 +469,4 @@ export function PurchaseRequestManager({ projectId }: { projectId: string }) {
     </div>
   );
 }
+

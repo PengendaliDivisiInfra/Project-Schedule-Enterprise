@@ -75,6 +75,8 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
   // State Custom Toast & Confirm Delete Modal
   const [toast, setToast] = useState<{ show: boolean; msg: string; type: 'success' | 'error' } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ show: boolean; poId: string; poNumber: string } | null>(null);
+  const [isSavingPo, setIsSavingPo] = useState(false);
+  const [isDeletingPo, setIsDeletingPo] = useState(false);
 
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
     setToast({ show: true, msg, type });
@@ -82,7 +84,14 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
   };
 
   const loadData = async () => {
-    if (!projectId) return;
+    if (!projectId) {
+      setPos([]);
+      setVendors([]);
+      setMaterials([]);
+      setWbsBudgets([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [poData, vendorData, { data: hsdData }] = await Promise.all([
@@ -90,16 +99,16 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
         getVendors(projectId),
         supabase.from('master_hsd').select('id, nama_item, satuan, harga_dasar').in('tipe', ['bahan', 'material', 'Bahan'])
       ]);
-      setPos(poData);
-      setVendors(vendorData);
-      setMaterials(hsdData || []);
+      setPos(Array.isArray(poData) ? poData : []);
+      setVendors(Array.isArray(vendorData) ? vendorData : []);
+      setMaterials(Array.isArray(hsdData) ? hsdData : []);
       const budgetRows = await getWbsBudget3Layer(projectId).catch(() => []);
-      setWbsBudgets(budgetRows || []);
+      setWbsBudgets(Array.isArray(budgetRows) ? budgetRows : []);
 
-      const { data: projectData } = await supabase.from('projects').select('name, location').eq('id', projectId).single();
-      if (projectData) setShippingAddress(`${projectData.name} - ${projectData.location}`);
+      const { data: projectData } = await supabase.from('projects').select('name, location').eq('id', projectId).maybeSingle();
+      if (projectData) setShippingAddress(`${projectData.name || ''} - ${projectData.location || ''}`);
     } catch (e: any) {
-      showToast(e.message, 'error');
+      showToast(e?.message || 'Gagal memuat data PO.', 'error');
     } finally {
       setLoading(false);
     }
@@ -121,6 +130,12 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
 
   const handleAddItem = () => {
     if (!orderedQty || !unitPrice) return showToast("Qty dan Harga wajib diisi!", "error");
+    if (!Number.isFinite(Number(orderedQty)) || Number(orderedQty) <= 0) {
+      return showToast("Qty harus lebih besar dari 0!", "error");
+    }
+    if (!Number.isFinite(Number(unitPrice)) || Number(unitPrice) < 0) {
+      return showToast("Harga satuan tidak boleh negatif!", "error");
+    }
     
     if (isManualInput) {
       if (!manualName || !manualUnit) return showToast("Nama dan Satuan material manual wajib diisi!", "error");
@@ -202,13 +217,14 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
 
   const handleSavePO = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingPo) return;
     if (!vendorId || poItems.length === 0) return showToast("Vendor dan minimal 1 Item harus diisi!", "error");
-    if (!poNumber) return showToast("Nomor PO wajib diisi!", "error");
+    if (!poNumber.trim()) return showToast("Nomor PO wajib diisi!", "error");
 
     const header: Partial<PurchaseOrder> = {
       project_id: projectId,
       vendor_id: vendorId,
-      po_number: poNumber,
+      po_number: poNumber.trim(),
       po_date: poDate,
       status: 'Ordered',
       subtotal,
@@ -221,6 +237,7 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
       wbs_code: wbsCode || null
     };
 
+    setIsSavingPo(true);
     try {
       if (editingPoId) {
         await updatePurchaseOrder(editingPoId, header, poItems);
@@ -230,9 +247,11 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
         showToast('PO Berhasil Dibuat!');
       }
       setIsModalOpen(false);
-      loadData();
+      await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal menyimpan PO.', 'error');
+    } finally {
+      setIsSavingPo(false);
     }
   };
 
@@ -241,15 +260,18 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
   };
 
   const executeDelete = async () => {
-    if (!confirmDelete) return;
+    if (!confirmDelete || isDeletingPo) return;
+    setIsDeletingPo(true);
     try {
       await deletePurchaseOrder(confirmDelete.poId);
       showToast('PO Berhasil Dihapus');
       setConfirmDelete(null);
-      loadData();
+      await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal menghapus PO.', 'error');
       setConfirmDelete(null);
+    } finally {
+      setIsDeletingPo(false);
     }
   };
 
@@ -294,8 +316,8 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
   };
 
   const handleSaveReceipt = async () => {
-    if (!selectedPoForReceipt || !selectedPoForReceipt.id) return;
-    if (!doNumber) return showToast("Nomor Surat Jalan (DO) wajib diisi!", "error");
+    if (!selectedPoForReceipt || !selectedPoForReceipt.id || isSavingReceipt) return;
+    if (!doNumber.trim()) return showToast("Nomor Surat Jalan (DO) wajib diisi!", "error");
 
     const itemsToReceive = Object.keys(receiptQtys).filter(id => Number(receiptQtys[id]) > 0);
     if (itemsToReceive.length === 0) return showToast("Isi minimal 1 jumlah penerimaan barang.", "error");
@@ -323,9 +345,9 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
       }
       showToast('Penerimaan Barang + Bukti Surat Jalan & GPS Berhasil Dicatat!');
       setIsReceiptModalOpen(false);
-      loadData();
+      await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal menyimpan penerimaan barang.', 'error');
     } finally {
       setIsSavingReceipt(false);
     }
@@ -342,10 +364,12 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
   };
 
   const handlePayPO = async () => {
-    if (!confirmPay || !confirmPay.po) return;
-    if (!payAmount || Number(payAmount) <= 0) return showToast("Nominal bayar tidak valid!", "error");
-    
-    const sisaTagihan = confirmPay.po.grand_total - (confirmPay.po.paid_amount || 0);
+    if (!confirmPay || !confirmPay.po || isPaying) return;
+    if (!payAmount || !Number.isFinite(Number(payAmount)) || Number(payAmount) <= 0) {
+      return showToast("Nominal bayar tidak valid!", "error");
+    }
+
+    const sisaTagihan = (Number(confirmPay.po.grand_total) || 0) - (Number(confirmPay.po.paid_amount) || 0);
     if (Number(payAmount) > sisaTagihan) {
       return showToast(`Nominal melebihi sisa tagihan (Rp ${sisaTagihan.toLocaleString('id-ID')})`, "error");
     }
@@ -353,35 +377,35 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
     setIsPaying(true);
     try {
       await recordPOPayment(
-        confirmPay.po.id, 
-        projectId, 
-        Number(payAmount), 
+        confirmPay.po.id,
+        projectId,
+        Number(payAmount),
         payMethod,
         payDate,
         confirmPay.po.po_number,
-        confirmPay.po.paid_amount || 0,
-        confirmPay.po.grand_total
+        Number(confirmPay.po.paid_amount) || 0,
+        Number(confirmPay.po.grand_total) || 0
       );
       showToast('Realisasi pembayaran berhasil dicatat!');
       setConfirmPay(null);
-      loadData();
+      await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal mencatat pembayaran PO.', 'error');
     } finally {
       setIsPaying(false);
     }
   };
 
   const handleVoidPO = async () => {
-    if (!confirmVoid || !confirmVoid.po) return;
+    if (!confirmVoid || !confirmVoid.po || isVoiding) return;
     setIsVoiding(true);
     try {
-      await voidPOPayment(confirmVoid.po.id, projectId, confirmVoid.po.paid_amount || 0, confirmVoid.po.po_number);
+      await voidPOPayment(confirmVoid.po.id, projectId, Number(confirmVoid.po.paid_amount) || 0, confirmVoid.po.po_number);
       showToast('Pembayaran Dibatalkan (Jurnal Pembalik Tercatat)!');
       setConfirmVoid(null);
-      loadData();
+      await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'Gagal membatalkan pembayaran PO.', 'error');
     } finally {
       setIsVoiding(false);
     }
@@ -457,7 +481,7 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
                     
                     <td className="p-4 text-right font-mono font-bold text-slate-700">
                       {can('VIEW_PRICE') ? (
-                        `Rp ${po.grand_total.toLocaleString('id-ID')}`
+                        `Rp ${(Number(po.grand_total) || 0).toLocaleString('id-ID')}`
                       ) : (
                         <span className="text-slate-400 italic flex items-center justify-end gap-1">
                           <EyeOff className="w-3 h-3" /> Rp ***
@@ -569,7 +593,7 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
               <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 flex justify-between items-center">
                 <div>
                   <p className="text-xs text-slate-500 font-bold">Total PO</p>
-                  <p className="font-mono font-bold text-slate-800">Rp {confirmPay.po.grand_total.toLocaleString('id-ID')}</p>
+                  <p className="font-mono font-bold text-slate-800">Rp {(Number(confirmPay.po.grand_total) || 0).toLocaleString('id-ID')}</p>
                 </div>
                 <div className="text-right">
                   <p className="text-xs text-rose-500 font-bold">Sisa Tagihan</p>
@@ -662,11 +686,11 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
                Anda akan menghapus <b>{confirmDelete.poNumber}</b>. Tindakan ini tidak dapat dibatalkan.
              </p>
              <div className="flex justify-center gap-3">
-               <button onClick={() => setConfirmDelete(null)} className="px-5 py-2 text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors w-full">
+               <button type="button" disabled={isDeletingPo} onClick={() => setConfirmDelete(null)} className="px-5 py-2 text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-lg transition-colors w-full">
                  Batal
                </button>
-               <button onClick={executeDelete} className="px-5 py-2 text-sm font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg shadow-sm transition-colors w-full">
-                 Ya, Hapus PO
+               <button type="button" disabled={isDeletingPo} onClick={executeDelete} className="px-5 py-2 text-sm font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-lg shadow-sm transition-colors w-full">
+                 {isDeletingPo ? 'Menghapus...' : 'Ya, Hapus PO'}
                </button>
              </div>
            </div>
@@ -806,10 +830,10 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
                           </td>
                           <td className="text-right px-3">{item.ordered_qty} {item.master_hsd?.satuan}</td>
                           {can('VIEW_PRICE') && (
-                            <td className="text-right px-3 font-mono">Rp {item.unit_price.toLocaleString('id-ID')}</td>
+                            <td className="text-right px-3 font-mono">Rp {(Number(item.unit_price) || 0).toLocaleString('id-ID')}</td>
                           )}
                           {can('VIEW_PRICE') && (
-                            <td className="text-right px-3 font-mono font-bold">Rp {item.total_price.toLocaleString('id-ID')}</td>
+                            <td className="text-right px-3 font-mono font-bold">Rp {(Number(item.total_price) || 0).toLocaleString('id-ID')}</td>
                           )}
                           <td className="text-center px-3">
                             <button type="button" onClick={() => setPoItems(poItems.filter((_, i) => i !== idx))} className="text-red-500 hover:text-red-700 p-1 rounded hover:bg-red-50 transition-colors">
@@ -844,9 +868,9 @@ export function PurchaseOrderManager({ projectId }: { projectId: string }) {
               )}
 
               <div className="flex justify-end gap-2 pt-2 border-t">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border rounded text-sm font-semibold hover:bg-slate-50">Batal</button>
-                <button type="submit" className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-semibold shadow-sm">
-                  {editingPoId ? 'Simpan Revisi PO' : 'Simpan PO'}
+                <button type="button" disabled={isSavingPo} onClick={() => setIsModalOpen(false)} className="px-4 py-2 border rounded text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">Batal</button>
+                <button type="submit" disabled={isSavingPo} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded text-sm font-semibold shadow-sm">
+                  {isSavingPo ? 'Menyimpan...' : editingPoId ? 'Simpan Revisi PO' : 'Simpan PO'}
                 </button>
               </div>
             </form>

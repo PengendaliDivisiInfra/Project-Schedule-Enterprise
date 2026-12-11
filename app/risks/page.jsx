@@ -33,21 +33,27 @@ export default function RisksPage() {
       return;
     }
     setLoading(true);
-    let res = await supabase
-      .from('project_risks')
-      .select('*')
-      .eq('project_id', activeProjectId)
-      .order('risk_score', { ascending: false });
+    try {
+      let res = await supabase
+        .from('project_risks')
+        .select('*')
+        .eq('project_id', activeProjectId)
+        .order('risk_score', { ascending: false });
 
-    if (res.error && (res.error.code === '42703' || String(res.error.message || '').includes('project_id'))) {
-      setHasProjectColumn(false);
-      res = await supabase.from('project_risks').select('*').order('risk_score', { ascending: false });
-    } else {
-      setHasProjectColumn(true);
+      if (res.error && (res.error.code === '42703' || String(res.error.message || '').includes('project_id'))) {
+        setHasProjectColumn(false);
+        res = await supabase.from('project_risks').select('*').order('risk_score', { ascending: false });
+      } else {
+        setHasProjectColumn(true);
+      }
+
+      if (res.error) showToast('danger', 'Gagal memuat daftar risiko: ' + res.error.message);
+      setRisks(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      showToast('danger', 'Gagal memuat Risk Register: ' + (err?.message || 'Gangguan jaringan'));
+    } finally {
+      setLoading(false);
     }
-
-    setRisks(res.data || []);
-    setLoading(false);
   };
 
   useEffect(() => { fetchRisks(); }, [activeProjectId]);
@@ -66,50 +72,52 @@ export default function RisksPage() {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (isSaving) return;
     setIsSaving(true);
 
-    const payload = {
-      risk_code: formData.risk_code,
-      description: formData.description,
-      category: formData.category,
-      probability: Number(formData.probability),
-      impact: Number(formData.impact),
-      mitigation_plan: formData.mitigation_plan,
-      status: formData.status
-    };
+    try {
+      const payload = {
+        risk_code: formData.risk_code,
+        description: formData.description,
+        category: formData.category,
+        probability: Number(formData.probability),
+        impact: Number(formData.impact),
+        mitigation_plan: formData.mitigation_plan,
+        status: formData.status
+      };
 
-    let errorMsg = null;
-    if (editingRisk) {
-      const { error } = await supabase.from('project_risks').update(payload).eq('id', editingRisk.id);
-      if (error) errorMsg = error.message;
-    } else {
-      const insertPayload = hasProjectColumn && activeProjectId ? { ...payload, project_id: activeProjectId } : payload;
-      const { error } = await supabase.from('project_risks').insert([insertPayload]);
-      if (error) errorMsg = error.message;
-    }
+      const { error } = editingRisk
+        ? await supabase.from('project_risks').update(payload).eq('id', editingRisk.id)
+        : await supabase.from('project_risks').insert([
+            hasProjectColumn && activeProjectId ? { ...payload, project_id: activeProjectId } : payload
+          ]);
 
-    if (errorMsg) {
-      showToast('danger', 'Gagal menyimpan: ' + errorMsg);
-    } else {
+      if (error) throw error;
+
       setIsModalOpen(false);
-      showToast('success', 'Data risiko berhasil disimpan!');
-      fetchRisks();
+      showToast('success', editingRisk ? 'Data risiko berhasil diperbarui!' : 'Data risiko berhasil disimpan!');
+      await fetchRisks();
+    } catch (err) {
+      showToast('danger', 'Gagal menyimpan: ' + (err?.message || 'Gangguan jaringan'));
+    } finally {
+      setIsSaving(false);
     }
-    setIsSaving(false);
   };
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isDeleting) return;
     setIsDeleting(true);
-    const { error } = await supabase.from('project_risks').delete().eq('id', deleteTarget.id);
-    if (error) {
-      showToast('danger', 'Gagal menghapus: ' + error.message);
-    } else {
-      showToast('danger', 'Risiko berhasil dihapus.');
-      fetchRisks();
+    try {
+      const { error } = await supabase.from('project_risks').delete().eq('id', deleteTarget.id);
+      if (error) throw error;
+      showToast('success', 'Risiko berhasil dihapus.');
+      await fetchRisks();
+    } catch (err) {
+      showToast('danger', 'Gagal menghapus: ' + (err?.message || 'Gangguan jaringan'));
+    } finally {
+      setIsDeleting(false);
+      setDeleteTarget(null);
     }
-    setIsDeleting(false);
-    setDeleteTarget(null);
   };
 
   if (loading) return <LoadingSpinner text="Memuat Risk Register..." />;
@@ -332,3 +340,4 @@ export default function RisksPage() {
     </div>
   );
 }
+
