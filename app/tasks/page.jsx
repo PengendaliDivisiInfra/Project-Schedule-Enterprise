@@ -129,13 +129,31 @@ export default function TasksPage() {
         }
       }
 
-      const actualVol = vol * (progPct / 100);
-      const sisaVol = vol - actualVol;
-      const varianPct = progPct - smartTargetPct;
+      const hasExplicitActualVol =
+        t.actual_vol !== null &&
+        t.actual_vol !== undefined &&
+        t.actual_vol !== '' &&
+        Number.isFinite(Number(t.actual_vol));
+      const candidateActualVol = hasExplicitActualVol
+        ? Math.min(vol, Math.max(0, Number(t.actual_vol)))
+        : null;
+      const isActualVolConsistent =
+        candidateActualVol !== null &&
+        vol > 0 &&
+        Math.abs((candidateActualVol / vol) * 100 - progPct) <= 0.02;
+
+      const actualVol = isActualVolConsistent
+        ? candidateActualVol
+        : vol * (progPct / 100);
+      const effectiveProgPct =
+        isActualVolConsistent && vol > 0 ? (actualVol / vol) * 100 : progPct;
+      const sisaVol = Math.max(0, vol - actualVol);
+      const varianPct = effectiveProgPct - smartTargetPct;
       const butuhTHr = sisaHari > 0 ? (sisaVol / sisaHari) : 0;
 
       return {
         ...t,
+        progress_percent: effectiveProgPct,
         smart_target: Number(smartTargetPct.toFixed(1)),
         sisa_hari_efektif: sisaHari,
         actual_vol: actualVol,
@@ -247,16 +265,24 @@ export default function TasksPage() {
     const totalVol = Number(task.volume) || 0;
     if (totalVol === 0) return;
 
-    let newVol = Number(inputVolume);
+    const normalizedInput = String(inputVolume ?? '').trim().replace(',', '.');
+    let newVol = Number(normalizedInput);
     if (isNaN(newVol) || newVol < 0) newVol = 0;
     if (newVol > totalVol) newVol = totalVol;
+    newVol = Number(newVol.toFixed(4));
     const newPct = (newVol / totalVol) * 100;
+    const dbPct = Number(newPct.toFixed(2));
 
-    if (Math.abs(newPct - (Number(task.progress_percent) || 0)) < 0.0001) return;
+    const currentActualVol =
+      task.actual_vol !== null && task.actual_vol !== undefined && Number.isFinite(Number(task.actual_vol))
+        ? Number(task.actual_vol)
+        : totalVol * ((Number(task.progress_percent) || 0) / 100);
+
+    if (Math.abs(newVol - currentActualVol) < 0.0001) return;
 
     const previousTasks = [...safeTasks];
     const optimisticTasks = calculateEVM(
-      safeTasks.map(t => t.id === taskId ? { ...t, progress_percent: newPct } : t),
+      safeTasks.map(t => t.id === taskId ? { ...t, actual_vol: newVol, progress_percent: newPct } : t),
       workingDays,
       exceptions
     );
@@ -265,7 +291,10 @@ export default function TasksPage() {
     setTasks(optimisticTasks);
 
     try {
-      const { error } = await supabase.from('wbs_tasks').update({ progress_percent: newPct }).eq('id', taskId);
+      const { error } = await supabase
+        .from('wbs_tasks')
+        .update({ actual_vol: newVol, progress_percent: dbPct })
+        .eq('id', taskId);
 
       if (error) {
         setTasks(previousTasks);
@@ -384,13 +413,30 @@ export default function TasksPage() {
     }
     finalData.predecessors = stringifyPreds(finalPredList);
 
+    const volNum = Number(finalData.volume) || 0;
+    const modalPct = Number(Number(finalData.progress_percent).toFixed(2)) || 0;
+    const prevPctRounded = Number((Number(currentTask?.progress_percent) || 0).toFixed(2));
+    const prevVolNum = Number(currentTask?.volume) || 0;
+    const isPctOrVolChanged =
+      !currentTask?.id ||
+      Math.abs(modalPct - prevPctRounded) > 0.0001 ||
+      Math.abs(volNum - prevVolNum) > 0.0001;
+    const nextActualVol =
+      !isPctOrVolChanged &&
+      currentTask?.actual_vol !== null &&
+      currentTask?.actual_vol !== undefined &&
+      Number.isFinite(Number(currentTask.actual_vol))
+        ? Number(currentTask.actual_vol)
+        : Number((volNum * (modalPct / 100)).toFixed(4));
+
     const saveData = {
       name: finalData.name,
-      volume: Number(finalData.volume) || 0,
+      volume: volNum,
       duration: Number(finalData.duration) || 1,
       start_date: finalData.start_date || null,
       end_date: finalData.end_date || null,
-      progress_percent: Number(Number(finalData.progress_percent).toFixed(2)) || 0,
+      progress_percent: modalPct,
+      actual_vol: finalData.summary === 'Yes' ? null : nextActualVol,
       task_mode: finalData.task_mode,
       constraint_type: finalData.constraint_type,
       constraint_date: finalData.constraint_date || null,

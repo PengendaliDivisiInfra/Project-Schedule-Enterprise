@@ -16,18 +16,36 @@ const normalizeTaskMetrics = (task, existingTask = null) => {
   const merged = existingTask ? { ...existingTask, ...task } : { ...task };
   const vol = Number(merged.volume) || 0;
   const progPct = Number(merged.progress_percent) || 0;
-  const actualVol = vol * (progPct / 100);
-  const sisaVol = vol - actualVol;
+  const hasExplicitActualVol =
+    merged.actual_vol !== null &&
+    merged.actual_vol !== undefined &&
+    merged.actual_vol !== '' &&
+    Number.isFinite(Number(merged.actual_vol));
+  const candidateActualVol = hasExplicitActualVol
+    ? Math.min(vol, Math.max(0, Number(merged.actual_vol)))
+    : null;
+  const isActualVolConsistent =
+    candidateActualVol !== null &&
+    vol > 0 &&
+    Math.abs((candidateActualVol / vol) * 100 - progPct) <= 0.02;
+
+  const actualVol = isActualVolConsistent
+    ? candidateActualVol
+    : vol * (progPct / 100);
+  const effectiveProgPct =
+    isActualVolConsistent && vol > 0 ? (actualVol / vol) * 100 : progPct;
+  const sisaVol = Math.max(0, vol - actualVol);
   const smartTarget = Number(merged.smart_target) || 0;
   const sisaHari =
     merged.sisa_hari_efektif !== undefined && merged.sisa_hari_efektif !== null
       ? Number(merged.sisa_hari_efektif)
       : Number(merged.duration) || 0;
-  const varianPct = progPct - smartTarget;
+  const varianPct = effectiveProgPct - smartTarget;
   const butuhTHr = sisaHari > 0 ? sisaVol / sisaHari : 0;
 
   return {
     ...merged,
+    progress_percent: effectiveProgPct,
     smart_target: Number(smartTarget.toFixed(1)),
     sisa_hari_efektif: sisaHari,
     actual_vol: actualVol,
