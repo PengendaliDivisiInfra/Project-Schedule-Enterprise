@@ -5,13 +5,13 @@
 # INFRACONTROL PRO
 ### Enterprise Construction ERP, Project Controls & Multi-PM Governance Platform
 
-**Release V39 Luxury Enterprise • High-Fidelity Boardroom Edition**
+**Release V40 Enterprise Hardened • Full Audit, Security & Precision Edition**
 
 ![Next.js](https://img.shields.io/badge/Next.js-14.2.35_App_Router-090d16?style=for-the-badge&logo=nextdotjs&logoColor=e2be67)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.7-141c2f?style=for-the-badge&logo=typescript&logoColor=7dd3fc)
 ![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL_%2B_RLS_%2B_MFA-064e3b?style=for-the-badge&logo=supabase&logoColor=34d399)
-![Tests](https://img.shields.io/badge/Jest-13_Suites_%7C_52_Tests_PASS-0f5c54?style=for-the-badge&logo=jest&logoColor=e5c158)
-![Compliance](https://img.shields.io/badge/Compliance-PUPR_%7C_PSAK_115%2F207_%7C_PP_35-26221a?style=for-the-badge&logoColor=e2be67)
+![Tests](https://img.shields.io/badge/Jest-13_Suites_%7C_54_Tests_PASS-0f5c54?style=for-the-badge&logo=jest&logoColor=e5c158)
+![Compliance](https://img.shields.io/badge/Compliance-PUPR_%7C_PSAK_115%2F207_%7C_PP_35_%7C_PP_9-26221a?style=for-the-badge&logoColor=e2be67)
 ![WCAG](https://img.shields.io/badge/Accessibility-WCAG_2.1_AAA-090d16?style=for-the-badge&logoColor=e2be67)
 ![License](https://img.shields.io/badge/License-Proprietary_%7C_All_Rights_Reserved-881337?style=for-the-badge&logoColor=ffffff)
 
@@ -27,8 +27,9 @@
 
 **InfraControl PRO** dirancang khusus untuk operasional perusahaan konstruksi infrastruktur skala menengah–besar yang mengelola banyak proyek paralel di bawah beberapa *Project Manager* (Multi-PM). Platform ini menggabungkan ketegasan kontrol internal perbankan/ERP global dengan kepatuhan regulasi konstruksi Indonesia:
 
-* **Standar Konstruksi & Regulasi:** Permen PUPR No. 1/2022 & SE DJBK 68/2024 (AHSP–RAP–HSD), **PSAK 115** (Pengakuan Pendapatan Kontrak Konstruksi), **PSAK 207** (Laporan Arus Kas), **PP No. 35/2021** (Perhitungan Lembur), serta **ISO/IEC 18004** (QR Authenticity & Custody Aset offline).
-* **Skala Arsitektur Terverifikasi:** **48 halaman operasional**, **27 domain services**, **19 calculation & control engines**, **9 komponen Design System reusable**, **8 API routes terautentikasi**, **13 migrasi SQL PostgreSQL idempoten**, dan **13 Jest Test Suites (52/52 unit tests PASS)**.
+* **Standar Konstruksi & Regulasi:** Permen PUPR No. 1/2022 & SE DJBK 68/2024 (AHSP–RAP–HSD), **PSAK 115** (Pengakuan Pendapatan Kontrak Konstruksi), **PSAK 207** (Laporan Arus Kas), **PP No. 9/2022** (PPh Final Jasa Konstruksi), **PP No. 35/2021** (Lembur Hari Kerja & Hari Libur Resmi Pasal 31), serta **ISO/IEC 18004** (QR Authenticity & Custody Aset offline).
+* **Skala Arsitektur Terverifikasi:** **48 halaman operasional**, **27 domain services**, **18 calculation & control engines** (bersih tanpa *dead code*), **9 komponen Design System reusable**, **8 API routes terautentikasi**, **14 migrasi SQL PostgreSQL idempoten**, dan **13 Jest Test Suites (54/54 unit tests PASS)**.
+* **Kematangan Audit End-to-End (V40):** Seluruh modul inti, sub-modul Subkontraktor/Termin/Keuangan, *service layer*, dan layanan PDF telah melalui audit penuh mencakup presisi `actual_vol` (`NUMERIC(14,4)`), sinkronisasi kalender hari kerja & AHSP PUPR lintas modul, rekonsiliasi akrual P&L/Neraca, serta pengerasan keamanan OWASP (CSP, anti-Open Redirect, anti-Stored XSS, anti-Audit Spoofing, dan anti-DNS-Rebinding SSRF).
 * **Full Dynamic Corporate Branding:** Logo, nama perusahaan, alamat legal, nomor kontrak, dan penanda tangan dari `/settings/project` tersinkronisasi otomatis ke *Sidebar*, *Header Project Switcher*, *Executive Boardroom Hero Banner*, hingga seluruh kop surat dokumen cetak PDF.
 
 ---
@@ -44,13 +45,13 @@
                                        │
 ┌──────────────────────────────────────▼───────────────────────────────────────┐
 │                 NEXT.JS 14.2.35 APP ROUTER & ENGINE LAYER                    │
-│  48 Modular Pages • 8 Auth-Protected APIs • 27 Services • 19 Pure Engines    │
+│  48 Modular Pages • 8 Auth-Protected APIs • 27 Services • 18 Pure Engines    │
 │  CPM/EVM Engine • 3-Layer Budget • 3-Way Match • ISO QR Stamp • Dexie v3     │
 └──────────────────┬───────────────────────────────────────┬───────────────────┘
                    │                                       │
 ┌──────────────────▼────────────────────┐  ┌───────────────▼───────────────────┐
 │   SUPABASE POSTGRESQL & ZERO-TRUST    │  │     DOCUMENT & PRINT ENGINE       │
-│  • Table-Wide RLS & Hybrid RBAC       │  │  • Railway Headless PDF Service   │
+│  • Table-Wide RLS & 14 SQL Migrations │  │  • Hardened PDF + Anti-SSRF DNS   │
 │  • Pessimistic Lock (FOR UPDATE RPC)  │  │  • Auto Corporate Letterhead      │
 │  • Immutable Audit Log (INSERT ONLY)  │  │  • 64px Wet-Signature Blocks      │
 │  • 2FA TOTP (AAL2) & Signed URL 10m   │  │  • Offline ISO QR Authenticity    │
@@ -72,7 +73,7 @@
 | **07. Vendor Compliance & Scorecard** | `/vendors/compliance` | **Centralized Vendor Master** lintas proyek, trigger **Blacklist & NPWP/PKP/Legal Expiry** (blokir otomatis PO/SPK), dan **Scorecard** tertimbang (Waktu 35%, Mutu 35%, K3 30%). |
 | **08. Fleet Accrual & QR Custody** | `/projects/[projectId]/equipment/*` | **Daily Rental Cost Accrual** idempoten ke `actual_costs`, alarm masa sewa (`H-7`/`H-3`), BBM & BAR, serta **Asset Custody Transfer** + stiker **QR Code offline**. |
 | **09. HSE Gate & Offline Field App** | `/qhse`, `/progress`, `/offline` | **HSE/K3 Compliance Gate** (JSA & Work Permit mengunci progres WBS berisiko tinggi) dan **Offline-First Photo Queue (Dexie v3)** dengan kompresi Canvas & `Permissions-Policy: camera=(self)`. |
-| **10. Anti-Ghost Worker & Payroll** | `/manpower` | Validasi **NIK unik lintas proyek** (blokir absensi ganda pada tanggal sama), perhitungan lembur **PP 35/2021**, dan penautan upah langsung ke `wbs_code` RAB. |
+| **10. Anti-Ghost Worker & Payroll** | `/manpower` | Validasi **NIK unik lintas proyek** (blokir absensi ganda pada tanggal sama), perhitungan lembur bertingkat **PP 35/2021** (Hari Kerja Biasa & Hari Istirahat/Libur Resmi Pasal 31 berbasis kalender proyek), dan penautan upah langsung ke `wbs_code` RAB. |
 
 ---
 
@@ -83,7 +84,7 @@ Seluruh antarmuka distandardisasi mengikuti spesifikasi [`DESIGN_SYSTEM.md`](./D
 | Fitur Pengalaman Eksekutif | Implementasi Teknis & Standar Kualitas |
 | :--- | :--- |
 | **Luxury Metallic Collection** | 3 preset *C-Suite* dengan rasio kontras **WCAG AAA**: **Obsidian Champagne Gold** (`17.59:1`, default), **Midnight Titanium** (`14.60:1`), dan **Imperial Emerald Velvet** (`11.05:1`), dilengkapi 5 *Executive Gradients* + *Custom Brand Hex* & **Auto Warna Font**. |
-| **Boardroom Dark Mode (1-Klik)** | Saklar Bulan/Matahari di *Header* (`html.boardroom-dark`) dengan *luminous typography* WCAG AAA dan **Print Paper Sandbox** (`app/globals.css` Section 9F) agar pratinjau cetak (AHSP, Laba Rugi, Neraca, SPK, BAPP, Kwitansi) tetap kertas putih asli. |
+| **Boardroom Dark Mode (1-Klik)** | Saklar Bulan/Matahari di *Header* (`html.boardroom-dark`) dengan *luminous typography* WCAG AAA, **Solid Opaque Sticky Headers & Frozen Columns** (`app/globals.css` Section 9B-2) agar baris tidak tembus saat di-scroll, serta **Print Paper Sandbox** (Section 9F) agar pratinjau cetak (AHSP, Laba Rugi, Neraca, SPK, BAPP, Kwitansi) tetap kertas putih asli. |
 | **Full Dynamic Corporate Branding** | `ProjectContext.jsx` menyuplai `logo_url`, `company_name`, `location`, dan `contract_number` proyek aktif ke *Sidebar Crest*, *Header Switcher*, *Boardroom Hero Banner*, dan seluruh dokumen cetak. |
 | **Private Wealth KPI & Live Radar** | Kartu KPI `/dashboard` dengan prefix `Rp` proporsional, *margin delta pill*, **SVG Mini-Sparkline** dari data Kurva-S aktual, terintegrasi dengan `ComplianceWidget` dan *Notification Bell* *real-time*. |
 | **QR Authenticity Stamp (7 Dokumen)** | Stempel digital **ISO/IEC 18004 SVG offline** + sidik jari FNV-1a (`VER-XXXXXXXX`) terpasang di **SPK**, **BAPP**, **Kwitansi**, **Invoice**, **Laba Rugi (PSAK 115)**, **Neraca Proyek**, dan **Laporan Arus Kas (PSAK 207)**. |
@@ -93,7 +94,7 @@ Seluruh antarmuka distandardisasi mengikuti spesifikasi [`DESIGN_SYSTEM.md`](./D
 
 ## Ledger Migrasi Database Supabase (`supabase/migrations/`)
 
-Seluruh **13 migrasi SQL** bersifat idempoten dan wajib dijalankan berurutan:
+Seluruh **14 migrasi SQL** bersifat idempoten dan wajib dijalankan berurutan:
 
 | Urutan | File Migrasi | Ruang Lingkup Database |
 | :---: | :--- | :--- |
@@ -110,6 +111,19 @@ Seluruh **13 migrasi SQL** bersifat idempoten dan wajib dijalankan berurutan:
 | `11` | `20261127_11_hse_compliance_gate_and_field_readiness.sql` | HSE JSA & Work Permit Gate untuk WBS Risiko Tinggi |
 | `12` | `20261127_12_anti_ghost_worker_and_wbs_labor_link.sql` | Anti-Ghost Worker NIK Guard & Penautan Upah ke WBS RAB |
 | `13` | `20261128_13_rpc_ringfenced_cashflow_enforcement.sql` | Penegakan Ring-Fenced Cashflow Atomik pada RPC Keuangan |
+| `14` | `20261211_14_wbs_actual_vol_and_audit_rls.sql` | Presisi kolom `wbs_tasks.actual_vol NUMERIC(14,4)` + backfill & pengetatan RLS `INSERT` `audit_logs` |
+
+---
+
+## Catatan Audit Menyeluruh & Pengerasan V40 (11 Desember 2026)
+
+Serangkaian audit forensik kode, akuntansi, keamanan, dan pengujian operasional telah diselesaikan dan dirilis ke `main` dalam 8 commit produksi beruntun (`c882c4d` s/d `dfd16c7`):
+
+* **Stabilitas State & Hardening CRUD End-to-End (`c882c4d`):** Memperbaiki dukungan *functional updater* + normalisasi metrik EVM pada Zustand `store/useProjectStore.js` (menutup error runtime `x.map is not a function`), serta memperkuat *error handling*, *rollback*, dan *double-submit guard* pada 52 file inti (WBS, Gantt, QHSE, Risiko, Progres, AHSP, HSD, Manpower, Material, Alat/BBM, Keuangan, Termin, Subkon, Laporan, dan Settings).
+* **Presisi Volume WBS & Sinkronisasi AHSP + Kalender Kerja (`4a585d4`, `95cffa1`, `c2d9626`, `8f35143`):** Menyimpan volume realisasi eksak pada `wbs_tasks.actual_vol` (`NUMERIC(14,4)`), memisahkan rumus Tenaga Kerja (`OH`, tanpa dibagi 8), Alat (`Jam ÷ 8`), dan Material (`Pasok/hr`), menarik *Requirement Plan* langsung dari `ahsp_details + master_hsd`, menyematkan panduan standar koefisien AHSP PUPR, serta menyelaraskan **Sisa Hari Kerja** (`countWorkingDays` dari `calendars` + `calendar_exceptions`) lintas WBS, Gantt, Sumber Daya, Material, dan Laporan Induk (Preview & PDF).
+* **Boardroom Dark Mode Sticky Header (`0511c90`):** Menambahkan latar *solid opaque* khusus `thead.sticky`, `th.sticky`, dan `td.sticky` (`app/globals.css` Section 9B-2) agar teks header dan kolom beku tidak tembus pandang saat di-scroll.
+* **Keamanan P0 OWASP, Akuntansi PSAK 115 & PP 35/2021 (`d38e922`):** Menutup Open Redirect pada `/auth/callback`, menghapus 8 titik Stored XSS pada `SPKPrintTemplate.tsx`, memverifikasi akses proyek pada `/api/audit-log` + Migrasi SQL #14, menambahkan header **CSP** di `next.config.js`, memperketat `pdf-service` terhadap DNS-Rebinding SSRF & timing-safe secret, memperbaiki bug akuntansi `poAlat` HPP / *double-deduction* `unearnedKasbon` / pemisahan `Piutang Usaha` vs `PPh Final` di P&L & Neraca, serta menambahkan tarif lembur hari libur resmi **Pasal 31 PP 35/2021** dan opsi DP/PPh Final **PP 9/2022** pada BAKP.
+* **Hardening Subkontraktor, Termin, Keuangan & Service Layer (`dfd16c7`):** Memperbaiki pelanggaran *Rules of Hooks* pada `SPKModal.tsx`, mengamankan 21 sub-komponen & modal internal Subkontraktor/Termin/Keuangan, mengonversi 21 pemanggilan read `.single()` berisiko `PGRST116` ke `.maybeSingle()` pada 6 service inti, serta menghapus *dead code* `lib/cpm-calculator.js`.
 
 ---
 
@@ -118,11 +132,11 @@ Seluruh **13 migrasi SQL** bersifat idempoten dan wajib dijalankan berurutan:
 ### 1. Prasyarat Lingkungan
 * **Node.js** `>= 20.0.0` & **npm**
 * Akun **Supabase** (PostgreSQL + Storage buckets: `project-assets` publik; `evidence`, `ktp_documents`, `project-vault` privat)
-* Salin `.env.example` menjadi `.env.local` dan isi variabel `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, serta `PDF_SERVICE_URL`.
+* Salin `.env.example` menjadi `.env.local` dan isi variabel `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `PDF_SERVICE_URL`, serta opsional `PDF_SERVICE_SECRET` (aktifkan `REQUIRE_PDF_SECRET=true` di Railway untuk mode *fail-closed*).
 
 ### 2. Verifikasi Pre-Flight (Windows PowerShell)
 ```powershell
-# Quality Gate Lengkap: 0 UTF-8 BOM + TypeScript + 13 Jest Suites (52 Tests) + Next.js Build
+# Quality Gate Lengkap: 0 UTF-8 BOM + TypeScript + 13 Jest Suites (54 Tests) + Next.js Build
 .\PreFlight-Check.ps1
 
 # Atau jalankan per tahap:
