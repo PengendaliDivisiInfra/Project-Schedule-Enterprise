@@ -157,33 +157,130 @@ export default function ResourcesPage() {
     setLoading(true);
 
     try {
-      const { data: tasks } = await supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId);
-      const safeTasks = tasks || [];
+      const { data: tasks, error: taskErr } = await supabase
+        .from('wbs_tasks')
+        .select('*')
+        .eq('project_id', activeProjectId)
+        .order('wbs_code');
+      if (taskErr) throw taskErr;
+
+      const safeTasks = (Array.isArray(tasks) ? tasks : []).filter(t => t.summary !== 'Yes');
       const taskIdSet = new Set(safeTasks.map(t => t.id));
       const taskWbsSet = new Set(safeTasks.map(t => t.wbs_code));
 
-      let resReq = [];
-      if (safeTasks.length > 0) {
+      // 1. SINGLE SOURCE OF TRUTH: Tarik komponen langsung dari ahsp_details + master_hsd
+      const templateIds = Array.from(
+        new Set(safeTasks.map(t => t.ahsp_template_id).filter(Boolean))
+      );
+
+      let ahspDerivedRows = [];
+      const coveredTaskIds = new Set();
+
+      if (templateIds.length > 0) {
+        const { data: detailRows, error: detailErr } = await supabase
+          .from('ahsp_details')
+          .select('id, ahsp_template_id, hsd_id, koefisien')
+          .in('ahsp_template_id', templateIds);
+
+        if (!detailErr && Array.isArray(detailRows) && detailRows.length > 0) {
+          const hsdIds = Array.from(new Set(detailRows.map(d => d.hsd_id).filter(Boolean)));
+          let hsdMap = new Map();
+          if (hsdIds.length > 0) {
+            const { data: hsdRows } = await supabase
+              .from('master_hsd')
+              .select('id, kode, tipe, nama_item, satuan, harga_dasar')
+              .in('id', hsdIds);
+            (Array.isArray(hsdRows) ? hsdRows : []).forEach(h => hsdMap.set(h.id, h));
+          }
+
+          const detailsByTemplate = new Map();
+          detailRows.forEach(d => {
+            if (!detailsByTemplate.has(d.ahsp_template_id)) {
+              detailsByTemplate.set(d.ahsp_template_id, []);
+            }
+            detailsByTemplate.get(d.ahsp_template_id).push(d);
+          });
+
+          safeTasks.forEach(task => {
+            if (!task.ahsp_template_id) return;
+            const tDetails = detailsByTemplate.get(task.ahsp_template_id) || [];
+            if (tDetails.length === 0) return;
+
+            const volTotal = Number(task.volume) || 0;
+            let hasValidDetail = false;
+
+            tDetails.forEach(d => {
+              const hsd = hsdMap.get(d.hsd_id);
+              const koef = Number(d.koefisien) || 0;
+              if (!hsd || koef <= 0) return;
+
+              hasValidDetail = true;
+              const unitLower = String(hsd.satuan || '').trim().toLowerCase();
+              const cat = classifyResourceCategory({
+                resource_type: hsd.tipe,
+                resource_name: hsd.nama_item,
+                unit: hsd.satuan,
+              });
+              const isHourBased = ['jam', 'hm', 'hour', 'jam kerja', 'jam alat'].includes(unitLower);
+              const capPerDay = cat === 'equipment' && isHourBased ? 8 : 1;
+              const unitPrice = Number(hsd.harga_dasar) || 0;
+
+              ahspDerivedRows.push({
+                id: `${task.id}-${d.id}`,
+                project_id: activeProjectId,
+                task_id: task.id,
+                wbs_code: task.wbs_code,
+                task_name: task.name,
+                resource_name: hsd.nama_item,
+                resource_type: hsd.tipe || (cat === 'labor' ? 'Upah' : cat === 'equipment' ? 'Alat' : 'Bahan'),
+                unit: hsd.satuan || (cat === 'labor' ? 'OH' : cat === 'equipment' ? 'Jam' : 'Unit'),
+                koefisien: koef,
+                unit_price: unitPrice,
+                total_requirement: volTotal * koef,
+                capacity_per_day: capPerDay,
+                daily_cost: cat === 'equipment' && isHourBased ? unitPrice * capPerDay : unitPrice,
+                source: 'ahsp_direct',
+              });
+            });
+
+            if (hasValidDetail) coveredTaskIds.add(task.id);
+          });
+        }
+      }
+
+      // 2. FALLBACK AMAN (Zero-Regression): Hanya untuk WBS yang belum punya ahsp_details
+      let legacyViewRows = [];
+      const hasUncoveredTasks = safeTasks.some(t => !coveredTaskIds.has(t.id));
+      if (safeTasks.length > 0 && hasUncoveredTasks) {
         const scopedRes = await supabase
           .from('v_resource_requirements')
           .select('*')
           .eq('project_id', activeProjectId)
           .order('wbs_code');
 
-        if (!scopedRes.error && scopedRes.data) {
-          resReq = scopedRes.data;
+        let rawView = [];
+        if (!scopedRes.error && Array.isArray(scopedRes.data)) {
+          rawView = scopedRes.data;
         } else {
           const fallbackRes = await supabase
             .from('v_resource_requirements')
             .select('*')
             .order('wbs_code');
-          resReq = (fallbackRes.data || []).filter((req) => {
+          rawView = (Array.isArray(fallbackRes.data) ? fallbackRes.data : []).filter((req) => {
             if (req.project_id) return req.project_id === activeProjectId;
             if (req.task_id) return taskIdSet.has(req.task_id);
             return taskWbsSet.has(req.wbs_code);
           });
         }
+
+        legacyViewRows = rawView.filter(req => {
+          const matchedTask = safeTasks.find(t => req.task_id && t.id === req.task_id)
+            || safeTasks.find(t => t.wbs_code === req.wbs_code);
+          return matchedTask && !coveredTaskIds.has(matchedTask.id);
+        });
       }
+
+      const resReq = [...ahspDerivedRows, ...legacyViewRows];
 
       if (safeTasks.length === 0 || resReq.length === 0) {
         setPlanData([]);
@@ -230,6 +327,10 @@ export default function ResourcesPage() {
             let jumlahTim = 0;
             let rekomendasi = 'Normal';
 
+            const koefPrefix = req.koefisien
+              ? `(${sisaVolume.toFixed(2)} × koef ${Number(req.koefisien).toFixed(4)} = ${sisaTotalKebutuhan.toFixed(2)} ${req.unit || ''})`
+              : `${sisaTotalKebutuhan.toFixed(2)} ${req.unit || ''}`;
+
             if (resourceCategory === 'labor') {
               // Standar AHSP PUPR: 1 OH = 1 Orang bekerja 1 hari penuh (8 jam). Tidak boleh dibagi 8 lagi!
               const isHourUnit = ['jam', 'hour', 'jam kerja'].includes(unitLower);
@@ -238,8 +339,8 @@ export default function ResourcesPage() {
               jumlahTim = kebutuhanOperasional;
               displayUnitLabel = 'Orang';
               formulaNote = isHourUnit
-                ? `(${sisaTotalKebutuhan.toFixed(2)} ${req.unit || 'Jam'} ÷ ${sisaHari} hari) ÷ ${divisor} jam/hari`
-                : `${sisaTotalKebutuhan.toFixed(2)} ${req.unit || 'OH'} ÷ ${sisaHari} hari (1 OH = 1 Orang/hari)`;
+                ? `${koefPrefix} ÷ ${sisaHari} hari ÷ ${divisor} jam/hari`
+                : `${koefPrefix} ÷ ${sisaHari} hari (1 OH = 1 Orang/hari)`;
 
               if (jumlahTim > 12) rekomendasi = 'Shift';
               else if (jumlahTim > 6) rekomendasi = 'Lembur';
@@ -252,8 +353,8 @@ export default function ResourcesPage() {
               jumlahTim = kebutuhanOperasional;
               displayUnitLabel = 'Unit Alat';
               formulaNote = isHourUnit
-                ? `(${sisaTotalKebutuhan.toFixed(2)} ${req.unit || 'Jam'} ÷ ${sisaHari} hari) ÷ ${divisor} jam/unit/hari`
-                : `${sisaTotalKebutuhan.toFixed(2)} ${req.unit || 'Unit'} ÷ ${sisaHari} hari`;
+                ? `${koefPrefix} ÷ ${sisaHari} hari ÷ ${divisor} jam/unit/hari`
+                : `${koefPrefix} ÷ ${sisaHari} hari`;
 
               if (jumlahTim > 3) rekomendasi = 'Shift';
               else if (jumlahTim > 2) rekomendasi = 'Lembur';
@@ -264,7 +365,7 @@ export default function ResourcesPage() {
               kebutuhanOperasional = dailyReq;
               jumlahTim = 0;
               displayUnitLabel = `${req.unit || 'unit'}/hr`;
-              formulaNote = `${sisaTotalKebutuhan.toFixed(2)} ${req.unit || ''} ÷ ${sisaHari} hari (Pasokan Material/Logistik)`;
+              formulaNote = `${koefPrefix} ÷ ${sisaHari} hari (Pasokan Material/Logistik)`;
               rekomendasi = 'Logistik';
             }
 
@@ -276,6 +377,7 @@ export default function ResourcesPage() {
               start_date: task.start_date,
               end_date: task.end_date,
               resource_category: resourceCategory,
+              capacity_per_day: divisor,
               capacity_divisor: divisor,
               daily_display_value: isNaN(kebutuhanOperasional) ? 0 : kebutuhanOperasional,
               daily_display_unit: displayUnitLabel,
@@ -315,6 +417,15 @@ export default function ResourcesPage() {
             jumlah_tim: 0,
             rekomendasi: resourceCategory === 'material' ? 'Logistik' : 'Normal'
           };
+        });
+
+        const catRank = { labor: 1, equipment: 2, material: 3 };
+        processedPlan.sort((a, b) => {
+          const wbsCmp = String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true });
+          if (wbsCmp !== 0) return wbsCmp;
+          const catCmp = (catRank[a.resource_category] || 9) - (catRank[b.resource_category] || 9);
+          if (catCmp !== 0) return catCmp;
+          return String(a?.resource_name || '').localeCompare(String(b?.resource_name || ''));
         });
 
         setPlanData(processedPlan);
