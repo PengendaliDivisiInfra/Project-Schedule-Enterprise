@@ -41,7 +41,7 @@ export async function generateProjectBalanceSheet(projectId: string, startDate: 
   const safeProjectId = projectId.trim();
 
   // 1. Ambil Data Proyek
-  const { data: project, error: projErr } = await supabase.from('projects').select('*').eq('id', safeProjectId).single();
+  const { data: project, error: projErr } = await supabase.from('projects').select('*').eq('id', safeProjectId).maybeSingle();
   if (projErr || !project) throw new Error("Proyek tidak ditemukan atau ID tidak valid");
 
   // ==========================================
@@ -169,21 +169,26 @@ export async function generateProjectBalanceSheet(projectId: string, startDate: 
   });
 
   const recognizedStock = Math.min(rawStockValue, totalGrnValue);
-  const totalUpah = accrualUpah + cfUpah;
-  const totalAlat = accrualAlat + cfAlat;
-  const totalOperasional = accrualOperasional + cfOperasional;
+  const totalUpah = Math.max(0, accrualUpah + cfUpah);
+  // Sertakan poAlat (GRN PO kategori Alat) ke totalAlat agar PoC, HPP, dan Utang Usaha 100% sinkron
+  const totalAlat = Math.max(0, poAlat + accrualAlat + cfAlat);
+  const totalOperasional = Math.max(0, accrualOperasional + cfOperasional);
 
-  const totalActualCostRaw = poMaterial + poAlat + totalSubconOpname + totalUpah + totalAlat;
+  // totalSubconOpname sudah memisahkan Kasbon/DP (unearnedKasbon), sehingga tidak boleh dikurangi ulang (anti double-deduction)
+  const totalActualCostRaw = poMaterial + totalSubconOpname + totalUpah + totalAlat;
   const stockToDeduct = poMaterial > 0 ? Math.min(poMaterial, rawStockValue) : 0;
-  const qualifiedActualCost = Math.max(0, totalActualCostRaw - stockToDeduct - unearnedKasbon);
+  const qualifiedActualCost = Math.max(0, totalActualCostRaw - stockToDeduct);
 
   const { data: wbsData } = await supabase.from('v_cost_control_wbs').select('pagu_anggaran_rap').eq('project_id', safeProjectId);
   const totalRAP = (wbsData || []).reduce((sum: number, w: any) => sum + Number(w.pagu_anggaran_rap || 0), 0);
-  
+
   let pocPercent = 0;
-  if (qualifiedActualCost > 0 && totalRAP > 0) pocPercent = Math.min(100, (qualifiedActualCost / totalRAP) * 100);
-  else if (qualifiedActualCost > 0 && totalRAP === 0) pocPercent = Math.min(100, (qualifiedActualCost / contractVal) * 100);
-  
+  if (qualifiedActualCost > 0 && totalRAP > 0) {
+    pocPercent = Math.min(100, (qualifiedActualCost / totalRAP) * 100);
+  } else if (qualifiedActualCost > 0 && totalRAP === 0 && contractVal > 0) {
+    pocPercent = Math.min(100, (qualifiedActualCost / contractVal) * 100);
+  }
+
   const revenueRecognized = Math.round((pocPercent / 100) * contractVal);
   const hppMaterial = poMaterial > 0 ? Math.max(0, poMaterial - rawStockValue) : 0;
   const totalHpp = hppMaterial + totalSubconOpname + totalAlat + totalUpah;
@@ -199,33 +204,49 @@ export async function generateProjectBalanceSheet(projectId: string, startDate: 
   const totalInvoicedAwal = (termins || []).filter((t: any) => t.created_at < startDate).reduce((sum: number, t: any) => sum + Number(t.gross_amount || 0), 0);
 
   const { data: invoices } = await supabase.from('client_invoices').select('*').eq('project_id', safeProjectId).neq('status', 'Void').lte('invoice_date', endDate);
+  let piutangUsahaAkhir = 0, piutangUsahaAwal = 0;
   let piutangRetensiAkhir = 0, piutangPphAkhir = 0, piutangRetensiAwal = 0, piutangPphAwal = 0;
-  
+
+  const terminById = new Map<string, any>();
+  (termins || []).forEach((trm: any) => {
+    if (trm?.id) terminById.set(trm.id, trm);
+  });
+
   if (invoices && invoices.length > 0) {
     (invoices || []).forEach((inv: any) => {
       const ret = Number(inv.retention_amount || 0);
-      const out = Number(inv.net_payable_amount || 0) - Number(inv.paid_amount || 0);
-      const pph = out > 0 ? out : 0;
-      
+      const out = Math.max(0, Number(inv.net_payable_amount || 0) - Number(inv.paid_amount || 0));
+      const linkedTermin = inv.termin_id ? terminById.get(inv.termin_id) : null;
+      const explicitPph = Number(inv.pph_amount ?? linkedTermin?.nilai_pph ?? 0);
+      // Pisahkan PPh Final Pasal 4(2) (dari SP2D/invoice) vs Piutang Usaha belum terbayar
+      const pphPortion = explicitPph > 0 ? Math.min(out, explicitPph) : 0;
+      const arPortion = Math.max(0, out - pphPortion);
+
       piutangRetensiAkhir += ret;
-      piutangPphAkhir += pph;
-      
+      piutangPphAkhir += pphPortion;
+      piutangUsahaAkhir += arPortion;
+
       if (inv.invoice_date < startDate) {
         piutangRetensiAwal += ret;
-        piutangPphAwal += pph;
+        piutangPphAwal += pphPortion;
+        piutangUsahaAwal += arPortion;
       }
     });
   } else if (termins && termins.length > 0) {
-    // Fallback menggunakan project_termins
-    const totalRetensiTermin = termins.reduce((sum, t) => sum + Number(t.retention_amount || 0), 0);
+    // Fallback menggunakan project_termins: pisahkan Retensi, PPh 4(2) SP2D, dan Piutang Usaha
+    const totalRetensiTermin = termins.reduce((sum: number, trm: any) => sum + Number(trm.retention_amount || 0), 0);
+    const totalPphTermin = termins.reduce((sum: number, trm: any) => sum + Number(trm.nilai_pph || 0), 0);
     const totalDeductions = Math.max(0, totalInvoiced - cfOperationalIn);
-    piutangPphAkhir = Math.max(0, totalDeductions - totalRetensiTermin);
+    const remainingAfterRetensi = Math.max(0, totalDeductions - totalRetensiTermin);
+
     piutangRetensiAkhir = totalRetensiTermin;
-    
-    const terminsAwal = termins.filter((t:any) => t.created_at < startDate);
-    const totalRetensiAwal = terminsAwal.reduce((sum, t) => sum + Number(t.retention_amount || 0), 0);
-    piutangRetensiAwal = totalRetensiAwal;
-    piutangPphAwal = 0; // Simplified
+    piutangPphAkhir = totalPphTermin > 0 ? Math.min(remainingAfterRetensi, totalPphTermin) : 0;
+    piutangUsahaAkhir = Math.max(0, remainingAfterRetensi - piutangPphAkhir);
+
+    const terminsAwal = termins.filter((trm: any) => trm.created_at < startDate);
+    piutangRetensiAwal = terminsAwal.reduce((sum: number, trm: any) => sum + Number(trm.retention_amount || 0), 0);
+    piutangPphAwal = terminsAwal.reduce((sum: number, trm: any) => sum + Number(trm.nilai_pph || 0), 0);
+    piutangUsahaAwal = 0;
   }
 
   const { data: releases } = await supabase.from('retention_releases').select('amount, release_date').eq('project_id', safeProjectId).eq('status', 'Paid').lte('release_date', endDate);
@@ -276,6 +297,7 @@ export async function generateProjectBalanceSheet(projectId: string, startDate: 
   const createItem = (akhir: number, awal: number): BalanceItem => ({ awal, mutasi: akhir - awal, akhir });
 
   const kasItem = createItem(cfKasAkhir, cfKasAwal);
+  const piutangUsahaItem = createItem(piutangUsahaAkhir, piutangUsahaAwal);
   const pphItem = createItem(piutangPphAkhir, piutangPphAwal);
   const retensiItem = createItem(piutangRetensi, piutangRetensiAwalVal);
   const kontrakAsetLiabItem = createItem(contractAssetLiability, contractAssetLiabilityAwal); 
@@ -289,8 +311,8 @@ export async function generateProjectBalanceSheet(projectId: string, startDate: 
   const labaItem = createItem(labaBerjalan, 0);
 
   const totalAsetItem = createItem(
-    kasItem.akhir + retensiItem.akhir + pphItem.akhir + Math.max(0, kontrakAsetLiabItem.akhir) + persediaanItem.akhir + kasbonItem.akhir,
-    kasItem.awal + retensiItem.awal + pphItem.awal + Math.max(0, kontrakAsetLiabItem.awal) + persediaanItem.awal + kasbonItem.awal
+    kasItem.akhir + piutangUsahaItem.akhir + retensiItem.akhir + pphItem.akhir + Math.max(0, kontrakAsetLiabItem.akhir) + persediaanItem.akhir + kasbonItem.akhir,
+    kasItem.awal + piutangUsahaItem.awal + retensiItem.awal + pphItem.awal + Math.max(0, kontrakAsetLiabItem.awal) + persediaanItem.awal + kasbonItem.awal
   );
 
   const totalLiabEqItem = createItem(
@@ -314,7 +336,7 @@ export async function generateProjectBalanceSheet(projectId: string, startDate: 
     },
     assets: {
       kasBank: kasItem,
-      piutangUsaha: createItem(0,0),
+      piutangUsaha: piutangUsahaItem,
       piutangRetensi: retensiItem,
       pphDibayarDimuka: pphItem,
       asetKontrak: createItem(Math.max(0, kontrakAsetLiabItem.akhir), Math.max(0, kontrakAsetLiabItem.awal)),

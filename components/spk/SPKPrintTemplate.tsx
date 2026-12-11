@@ -93,9 +93,22 @@ export default function SPKPrintTemplate({
   const rawCompanyPihak2 = (subcontractor?.company_name || '').trim();
   const isPribadi =
     !rawCompanyPihak2 || rawCompanyPihak2.toLowerCase() === 'pribadi';
-  const entitasPihak2Label = isPribadi
-    ? 'Pribadi'
-    : `<strong>${rawCompanyPihak2}</strong>`;
+
+  const escapeRegex = (str: string) =>
+    String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  // Render aman khusus tag <strong>...</strong> ke React JSX (anti Stored XSS)
+  const renderSafeRichText = (text: string): React.ReactNode => {
+    const safeStr = String(text || '');
+    const parts = safeStr.split(/(<strong>[\s\S]*?<\/strong>)/gi);
+    return parts.map((part, idx) => {
+      const strongMatch = part.match(/^<strong>([\s\S]*?)<\/strong>$/i);
+      if (strongMatch) {
+        return <strong key={idx}>{strongMatch[1]}</strong>;
+      }
+      return <React.Fragment key={idx}>{part}</React.Fragment>;
+    });
+  };
 
   const contractValue = Number(spk.contract_value || 0);
   const terbilangText = terbilang(Math.round(contractValue));
@@ -184,20 +197,31 @@ export default function SPKPrintTemplate({
     parsed = parsed.replace(/(\(\s*Terbilang\s*:.*?\))/gi, '\n$1\n');
     parsed = parsed.replace(/\n{2,}/g, '\n');
 
-    const finalParsed = parsed
-      .replace(
-        new RegExp(`(Bank\\s*:\\s*)(${bankName})`, 'gi'),
+    let finalParsed = parsed;
+    if (bankName && bankName !== '-') {
+      finalParsed = finalParsed.replace(
+        new RegExp(`(Bank\\s*:\\s*)(${escapeRegex(bankName)})`, 'gi'),
         '$1<strong>$2</strong>'
-      )
-      .replace(
-        new RegExp(`(Atas Nama\\s*:\\s*)(${bankOwner})`, 'gi'),
+      );
+    }
+    if (bankOwner && bankOwner !== '-') {
+      finalParsed = finalParsed.replace(
+        new RegExp(`(Atas Nama\\s*:\\s*)(${escapeRegex(bankOwner)})`, 'gi'),
         '$1<strong>$2</strong>'
-      )
-      .replace(
-        new RegExp(`(Rekening Nomor\\s*:\\s*)(${bankAcc})`, 'gi'),
+      );
+    }
+    if (bankAcc && bankAcc !== '-') {
+      finalParsed = finalParsed.replace(
+        new RegExp(`(Rekening Nomor\\s*:\\s*)(${escapeRegex(bankAcc)})`, 'gi'),
         '$1<strong>$2</strong>'
-      )
-      .replace(new RegExp(`(${companyName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'), '<strong>$1</strong>');
+      );
+    }
+    if (companyName) {
+      finalParsed = finalParsed.replace(
+        new RegExp(`(${escapeRegex(companyName)})`, 'gi'),
+        '<strong>$1</strong>'
+      );
+    }
 
     const rawLines = finalParsed.split('\n');
     const elements: React.ReactNode[] = [];
@@ -356,8 +380,9 @@ export default function SPKPrintTemplate({
                       color: '#0f172a',
                       verticalAlign: 'top',
                     }}
-                    dangerouslySetInnerHTML={{ __html: row.value }}
-                  />
+                  >
+                    {renderSafeRichText(row.value)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -398,8 +423,9 @@ export default function SPKPrintTemplate({
                     textAlign: 'justify',
                     padding: 0,
                   }}
-                  dangerouslySetInnerHTML={{ __html: subNumMatch[2] }}
-                />
+                >
+                  {renderSafeRichText(subNumMatch[2])}
+                </td>
               </tr>
             </tbody>
           </table>
@@ -441,8 +467,9 @@ export default function SPKPrintTemplate({
                     textAlign: 'justify',
                     padding: 0,
                   }}
-                  dangerouslySetInnerHTML={{ __html: numMatch[2] }}
-                />
+                >
+                  {renderSafeRichText(numMatch[2])}
+                </td>
               </tr>
             </tbody>
           </table>
@@ -483,8 +510,9 @@ export default function SPKPrintTemplate({
                     textAlign: 'justify',
                     padding: 0,
                   }}
-                  dangerouslySetInnerHTML={{ __html: letterMatch[2] }}
-                />
+                >
+                  {renderSafeRichText(letterMatch[2])}
+                </td>
               </tr>
             </tbody>
           </table>
@@ -525,8 +553,9 @@ export default function SPKPrintTemplate({
                     textAlign: 'justify',
                     padding: 0,
                   }}
-                  dangerouslySetInnerHTML={{ __html: dashMatch[2] }}
-                />
+                >
+                  {renderSafeRichText(dashMatch[2])}
+                </td>
               </tr>
             </tbody>
           </table>
@@ -550,8 +579,9 @@ export default function SPKPrintTemplate({
               fontSize: '9.5pt',
               color: '#1e293b',
             }}
-            dangerouslySetInnerHTML={{ __html: trimmed }}
-          />
+          >
+            {renderSafeRichText(trimmed)}
+          </div>
         );
         i++;
         continue;
@@ -561,8 +591,9 @@ export default function SPKPrintTemplate({
         <div
           key={`p-${i}`}
           style={{ marginBottom: '5px', textAlign: 'justify' }}
-          dangerouslySetInnerHTML={{ __html: trimmed }}
-        />
+        >
+          {renderSafeRichText(trimmed)}
+        </div>
       );
       i++;
     }
@@ -884,9 +915,9 @@ export default function SPKPrintTemplate({
               <span>
                 Dalam hal ini menjalankan jabatannya selaku{' '}
                 <strong>{jabatanPihak2}</strong>, bertindak untuk dan atas nama{' '}
-                <span
-                  dangerouslySetInnerHTML={{ __html: entitasPihak2Label }}
-                />
+                <span>
+                  {isPribadi ? 'Pribadi' : <strong>{rawCompanyPihak2}</strong>}
+                </span>
                 , beralamat di {subcontractor?.address || '-'}, untuk
                 selanjutnya disebut <strong>PIHAK KEDUA</strong>.
               </span>

@@ -1,6 +1,6 @@
 import { supabase } from '../supabase';
 import type { Employee } from '@/types/payroll';
-import { calcDailyOvertimePointsPP35, calcHourlyRatePP35 } from '@/lib/utils/overtime-pp35';
+import { calcDailyOvertimePointsPP35, calcHourlyRatePP35, resolveOvertimeDayTypePP35 } from '@/lib/utils/overtime-pp35';
 import { checkGhostWorkerConflict } from '@/lib/services/hse-workforce.service';
 
 // ==========================================
@@ -182,12 +182,35 @@ export async function generatePayroll(projectId: string, startDate: string, endD
 
   if (!employees || employees.length === 0) throw new Error("Tidak ada karyawan aktif untuk tipe ini.");
 
-  const { data: attendances } = await supabase
-    .from('employee_attendances')
-    .select('*')
-    .in('employee_id', employees.map(e => e.id))
-    .gte('attendance_date', startDate)
-    .lte('attendance_date', endDate);
+  const [{ data: attendances }, { data: calData }] = await Promise.all([
+    supabase
+      .from('employee_attendances')
+      .select('*')
+      .in('employee_id', employees.map(e => e.id))
+      .gte('attendance_date', startDate)
+      .lte('attendance_date', endDate),
+    supabase
+      .from('calendars')
+      .select('id, work_days')
+      .eq('project_id', projectId)
+      .maybeSingle(),
+  ]);
+
+  let projectWorkDays: number[] = [1, 2, 3, 4, 5];
+  const holidayDates = new Set<string>();
+  if (calData) {
+    if (calData.work_days) {
+      const parsed = String(calData.work_days).split(',').map(Number).filter(n => !isNaN(n));
+      if (parsed.length > 0) projectWorkDays = parsed;
+    }
+    const { data: excData } = await supabase
+      .from('calendar_exceptions')
+      .select('exception_date')
+      .eq('calendar_id', calData.id);
+    (excData || []).forEach((ex: any) => {
+      if (ex?.exception_date) holidayDates.add(String(ex.exception_date).slice(0, 10));
+    });
+  }
 
   const items = employees.map(emp => {
     const empAtt = attendances?.filter(a => a.employee_id === emp.id) || [];
@@ -195,7 +218,7 @@ export async function generatePayroll(projectId: string, startDate: string, endD
     let daysAbsent = 0;
     let daysForMeal = 0; // Khusus Uang Makan (Hanya jika benar-benar hadir)
     let totalOvertime = 0;
-    let totalOvertimeWeightedPP35 = 0; // Poin lembur bertingkat PP 35/2021 (Jam ke-1 = 1.5x, Jam ke-2 dst = 2.0x)
+    let totalOvertimeWeightedPP35 = 0; // Poin lembur bertingkat PP 35/2021 (Hari Kerja & Hari Istirahat/Libur)
 
     empAtt.forEach(a => {
       if (a.status === 'Present') {
@@ -207,8 +230,11 @@ export async function generatePayroll(projectId: string, startDate: string, endD
         daysAbsent++;
       }
       const dailyOt = Math.max(0, Number(a.overtime_hours) || 0);
-      totalOvertime += dailyOt;
-      totalOvertimeWeightedPP35 += calcDailyOvertimePointsPP35(dailyOt);
+      if (dailyOt > 0) {
+        totalOvertime += dailyOt;
+        const dayType = resolveOvertimeDayTypePP35(a.attendance_date, projectWorkDays, holidayDates);
+        totalOvertimeWeightedPP35 += calcDailyOvertimePointsPP35(dailyOt, dayType);
+      }
     });
 
     if (daysPresent === 0 && daysAbsent === 0) return null;

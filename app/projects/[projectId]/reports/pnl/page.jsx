@@ -197,7 +197,8 @@ export default function ProfitLossPage() {
         });
 
         const totalUpah = Math.max(0, accrualUpah + cfUpah);
-        const totalAlat = Math.max(0, accrualAlat + cfAlat);
+        // Sertakan poAlat (GRN PO kategori Alat) ke totalAlat agar PoC dan HPP Alat 100% sinkron dengan Neraca
+        const totalAlat = Math.max(0, poAlat + accrualAlat + cfAlat);
         const totalOperasional = Math.max(0, accrualOperasional + cfOperasional);
 
         // 4. Nilai Stok Gudang
@@ -210,10 +211,11 @@ export default function ProfitLossPage() {
         });
 
         // --- RUMUS PSAK 115: QUALIFIED ACTUAL COST ---
-        const totalActualCostRaw = poMaterial + poAlat + totalSubconOpname + totalUpah + totalAlat;
-        const hppMaterial = poMaterial > 0 ? Math.max(0, poMaterial - stockValue) : 0; 
+        // totalSubconOpname sudah memisahkan Kasbon/DP (unearnedKasbon), sehingga tidak dikurangi ulang
+        const totalActualCostRaw = poMaterial + totalSubconOpname + totalUpah + totalAlat;
+        const hppMaterial = poMaterial > 0 ? Math.max(0, poMaterial - stockValue) : 0;
         const stockToDeduct = poMaterial > 0 ? Math.min(poMaterial, stockValue) : 0;
-        const qualifiedActualCost = Math.max(0, totalActualCostRaw - stockToDeduct - unearnedKasbon);
+        const qualifiedActualCost = Math.max(0, totalActualCostRaw - stockToDeduct);
 
         // 5. Hitung PoC Murni Cost-to-Cost
         let pocPercent = 0;
@@ -502,7 +504,7 @@ export default function ProfitLossPage() {
                 <tbody>
                   <tr><td style={{ width: '60%', padding: '2px 0' }}>Total Actual Cost (Raw)</td><td style={{ textAlign: 'right' }}>{formatRp(metrics.totalActualCost)}</td></tr>
                   <tr><td style={{ padding: '2px 0', color: '#dc2626' }}>(-) Stok Material Belum Terpasang</td><td style={{ textAlign: 'right', color: '#dc2626' }}>- {formatRp(metrics.stockValue)}</td></tr>
-                  <tr><td style={{ padding: '2px 0', color: '#dc2626' }}>(-) Kasbon / DP Subkon</td><td style={{ textAlign: 'right', color: '#dc2626' }}>- {formatRp(metrics.unearnedKasbon)}</td></tr>
+                  <tr><td style={{ padding: '2px 0', color: '#64748b' }}>Info: Kasbon / DP Subkon (Dicatat sbg Uang Muka di Neraca, tidak masuk biaya)</td><td style={{ textAlign: 'right', color: '#64748b' }}>{formatRp(metrics.unearnedKasbon)}</td></tr>
                   <tr><td style={{ padding: '2px 0', fontWeight: 'bold', borderTop: '1px solid #ccc' }}>Biaya Aktual Sah (Qualified)</td><td style={{ textAlign: 'right', fontWeight: 'bold', borderTop: '1px solid #ccc' }}>{formatRp(metrics.qualifiedActualCost)}</td></tr>
                   <tr><td colSpan={2} style={{ height: '10px' }}></td></tr>
                   <tr><td style={{ padding: '2px 0' }}>Total Tagihan (Termin/SP2D)</td><td style={{ textAlign: 'right' }}>{formatRp(metrics.totalInvoiced)}</td></tr>

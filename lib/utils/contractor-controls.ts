@@ -42,9 +42,13 @@ export interface BakpBillingResult {
   previousProgressPct: number;
   deltaProgressPct: number;
   grossAmount: number;
+  dpDeductionAmount: number;
   retentionAmount: number;
+  dppAmount: number;
   ppnAmount: number;
+  pphAmount: number;
   netBillableAmount: number;
+  netTransferAfterPph: number;
 }
 
 export interface VariationCostEntry {
@@ -218,6 +222,9 @@ export function computeBakpProgressBilling(params: {
   previousProgressPct: number;
   retentionPct?: number;
   ppnPct?: number;
+  dpTotalAmount?: number;
+  pphPct?: number;
+  ppnBaseMode?: 'NET_AFTER_RETENTION' | 'GROSS_AFTER_DP';
 }): BakpBillingResult {
   const leafTasks = (params.wbsTasks || []).filter(
     (t) => String(t.summary || 'No').toLowerCase() !== 'yes'
@@ -241,21 +248,39 @@ export function computeBakpProgressBilling(params: {
   const contractValue = Math.max(0, toNum(params.contractValue));
   const retentionPct = Math.max(0, toNum(params.retentionPct ?? 5));
   const ppnPct = Math.max(0, toNum(params.ppnPct ?? 11));
+  const dpTotalAmount = Math.max(0, toNum(params.dpTotalAmount ?? 0));
+  const pphPct = Math.max(0, toNum(params.pphPct ?? 0));
+  const ppnBaseMode = params.ppnBaseMode || 'NET_AFTER_RETENTION';
 
   const grossAmount = Math.round((contractValue * deltaProgressPct) / 100);
+  const dpDeductionAmount = Math.round((dpTotalAmount * deltaProgressPct) / 100);
   const retentionAmount = Math.round((grossAmount * retentionPct) / 100);
-  const netDpp = grossAmount - retentionAmount;
-  const ppnAmount = Math.round((netDpp * ppnPct) / 100);
-  const netBillableAmount = netDpp + ppnAmount;
+
+  const dppAmount =
+    ppnBaseMode === 'GROSS_AFTER_DP'
+      ? Math.max(0, grossAmount - dpDeductionAmount)
+      : Math.max(0, grossAmount - dpDeductionAmount - retentionAmount);
+
+  const ppnAmount = Math.round((dppAmount * ppnPct) / 100);
+  const pphAmount = Math.round((dppAmount * pphPct) / 100);
+  const netBillableAmount =
+    ppnBaseMode === 'GROSS_AFTER_DP'
+      ? dppAmount + ppnAmount - retentionAmount
+      : dppAmount + ppnAmount;
+  const netTransferAfterPph = Math.max(0, netBillableAmount - pphAmount);
 
   return {
     weightedActualProgressPct,
     previousProgressPct,
     deltaProgressPct,
     grossAmount,
+    dpDeductionAmount,
     retentionAmount,
+    dppAmount,
     ppnAmount,
+    pphAmount,
     netBillableAmount,
+    netTransferAfterPph,
   };
 }
 

@@ -42,9 +42,17 @@ export async function POST(req: Request) {
     const body = await req.json();
     const { projectId, tableName, action, recordId, oldData, newData } = body || {};
 
-    if (!tableName || !action) {
+    const safeTableName = String(tableName || '').trim();
+    const safeAction = String(action || '').trim().toUpperCase();
+    if (!safeTableName || !safeAction) {
       return NextResponse.json(
         { ok: false, error: 'tableName dan action wajib diisi.' },
+        { status: 400 }
+      );
+    }
+    if (!/^[a-zA-Z0-9_.]{1,80}$/.test(safeTableName) || !/^[A-Z0-9_]{1,50}$/.test(safeAction)) {
+      return NextResponse.json(
+        { ok: false, error: 'Format tableName atau action tidak valid.' },
         { status: 400 }
       );
     }
@@ -54,35 +62,65 @@ export async function POST(req: Request) {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    // Tentukan snapshot actor_role saat aksi dilakukan
+    const safeProjectId = projectId ? String(projectId).trim() : null;
+
+    // Verifikasi keanggotaan proyek & snapshot actor_role (anti cross-project audit spoofing)
     let actorRole = 'User';
-    const [profRes, memRes] = await Promise.all([
+    const [profRes, memRes, projOwnerRes] = await Promise.all([
       serviceClient.from('profiles').select('role, global_role').eq('id', userData.user.id).maybeSingle(),
-      projectId
+      safeProjectId
         ? serviceClient
             .from('project_members')
             .select('role')
-            .eq('project_id', projectId)
+            .eq('project_id', safeProjectId)
             .eq('user_id', userData.user.id)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      safeProjectId
+        ? serviceClient
+            .from('projects')
+            .select('owner_id')
+            .eq('id', safeProjectId)
             .maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
 
-    const gRole = (profRes.data as any)?.global_role || (profRes.data as any)?.role;
-    const pRole = (memRes.data as any)?.role;
-    if (gRole && gRole.toLowerCase() !== 'user') {
+    const gRole = String((profRes.data as any)?.global_role || (profRes.data as any)?.role || '').trim();
+    const gRoleNorm = gRole.toLowerCase();
+    const pRole = String((memRes.data as any)?.role || '').trim();
+    const isProjectOwner = Boolean(safeProjectId && (projOwnerRes.data as any)?.owner_id === userData.user.id);
+    const isCorporatePrivileged = [
+      'owner',
+      'super admin',
+      'super_admin',
+      'finance manager',
+      'finance_manager',
+      'central procurement',
+      'central_procurement',
+    ].includes(gRoleNorm);
+
+    if (safeProjectId && !isCorporatePrivileged && !isProjectOwner && !pRole) {
+      return NextResponse.json(
+        { ok: false, error: 'Forbidden: Anda tidak memiliki akses ke proyek ini.' },
+        { status: 403 }
+      );
+    }
+
+    if (gRole && gRoleNorm !== 'user') {
       actorRole = gRole;
     } else if (pRole) {
       actorRole = pRole;
+    } else if (isProjectOwner) {
+      actorRole = 'Owner';
     }
 
     const insertPayload: Record<string, any> = {
-      project_id: projectId || null,
+      project_id: safeProjectId,
       user_id: userData.user.id,
       actor_role: actorRole,
-      table_name: String(tableName),
-      action: String(action).toUpperCase(),
-      record_id: recordId ? String(recordId) : null,
+      table_name: safeTableName,
+      action: safeAction,
+      record_id: recordId ? String(recordId).slice(0, 120) : null,
       old_data: oldData ?? null,
       new_data: newData ?? null,
       ip_address: ipAddress,
@@ -94,10 +132,10 @@ export async function POST(req: Request) {
       // Fallback aman bila kolom baru (actor_role/ip_address/user_agent) belum dimigrasi
       if (insertErr.code === '42703') {
         const { error: fallbackErr } = await serviceClient.from('audit_logs').insert({
-          project_id: projectId || null,
+          project_id: safeProjectId,
           user_id: userData.user.id,
-          table_name: String(tableName),
-          action: String(action).toUpperCase(),
+          table_name: safeTableName,
+          action: safeAction,
           old_data: oldData ?? null,
           new_data: newData ?? null,
         });

@@ -7,9 +7,20 @@ export async function GET(request: Request) {
   const code = searchParams.get('code')
   let next = searchParams.get('next') ?? '/'
 
-  // Mencegah Open Redirect
-  if (!next.startsWith('/')) {
+  // Mencegah Open Redirect (tolak protocol-relative //, backslash, dan cross-origin)
+  if (!next.startsWith('/') || next.startsWith('//') || next.includes('\\')) {
     next = '/'
+  } else {
+    try {
+      const resolved = new URL(next, origin)
+      if (resolved.origin !== origin) {
+        next = '/'
+      } else {
+        next = `${resolved.pathname}${resolved.search}${resolved.hash}`
+      }
+    } catch {
+      next = '/'
+    }
   }
 
   if (code) {

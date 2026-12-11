@@ -64,6 +64,25 @@ describe('Wave D: Ring-Fenced Cashflow, Bank Guarantees, BAKP Billing & Unapprov
     expect(res.retentionAmount).toBe(12_500_000);
     expect(res.ppnAmount).toBe(26_125_000);
     expect(res.netBillableAmount).toBe(263_625_000);
+
+    // Uji opsional potongan DP proporsional + PPh Final 2.65% (PP 9/2022)
+    const withTax = computeBakpProgressBilling({
+      wbsTasks: [{ cost: 1_000_000_000, progressPercent: 40, summary: 'No' }],
+      contractValue: 1_000_000_000,
+      previousProgressPct: 15,
+      retentionPct: 5,
+      ppnPct: 11,
+      dpTotalAmount: 200_000_000,
+      pphPct: 2.65,
+      ppnBaseMode: 'GROSS_AFTER_DP',
+    });
+    // Gross 250M - DP 25%x200M (50M) = DPP 200M; PPN 22M; Retensi 12.5M; PPh 2.65% = 5.3M
+    expect(withTax.dpDeductionAmount).toBe(50_000_000);
+    expect(withTax.dppAmount).toBe(200_000_000);
+    expect(withTax.ppnAmount).toBe(22_000_000);
+    expect(withTax.pphAmount).toBe(5_300_000);
+    expect(withTax.netBillableAmount).toBe(209_500_000);
+    expect(withTax.netTransferAfterPph).toBe(204_200_000);
   });
 
   test('evaluateUnapprovedVariationWork menandai biaya pekerjaan tambah tanpa CCO Signed/Approved', () => {

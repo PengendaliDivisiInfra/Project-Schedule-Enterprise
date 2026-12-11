@@ -2,6 +2,8 @@ const express = require('express');
 const puppeteer = require('puppeteer');
 const cors = require('cors');
 const net = require('net');
+const dns = require('dns').promises;
+const crypto = require('crypto');
 
 const app = express();
 
@@ -74,9 +76,9 @@ function isBlockedHost(hostname) {
 }
 
 /**
- * Validasi URL request subresource dari halaman PDF (anti-LFI file:// & anti-SSRF).
+ * Validasi URL request subresource dari halaman PDF termasuk resolusi DNS (anti-LFI, anti-SSRF & anti-DNS-Rebinding).
  */
-function isAllowedRequestUrl(rawUrl) {
+async function isAllowedRequestUrl(rawUrl) {
   if (!rawUrl) return false;
   if (rawUrl === 'about:blank' || rawUrl.startsWith('data:') || rawUrl.startsWith('blob:')) {
     return true;
@@ -89,6 +91,19 @@ function isAllowedRequestUrl(rawUrl) {
     if (isBlockedHost(parsed.hostname)) {
       return false; // Blokir localhost, metadata AWS/GCP/Railway, & IP privat
     }
+    if (!net.isIP(parsed.hostname)) {
+      try {
+        const records = await dns.lookup(parsed.hostname, { all: true });
+        if (!records || records.length === 0) return false;
+        for (const rec of records) {
+          if (isBlockedHost(rec.address)) {
+            return false; // Blokir DNS rebinding ke IP privat/metadata
+          }
+        }
+      } catch {
+        return false;
+      }
+    }
     return true;
   } catch {
     return false;
@@ -96,10 +111,25 @@ function isAllowedRequestUrl(rawUrl) {
 }
 
 /**
- * Hapus tag <script> agar HTML mentah tidak dapat mengeksekusi JS berbahaya di Chromium.
+ * Sanitasi HTML sebelum dirender di Chromium:
+ * hapus <script>, <iframe>, <object>, <embed>, <meta refresh>, javascript: URL, dan atribut event handler (on*=).
  */
 function stripScripts(html) {
-  return String(html).replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
+  return String(html || '')
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+    .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, '')
+    .replace(/<object\b[^<]*(?:(?!<\/object>)<[^<]*)*<\/object>/gi, '')
+    .replace(/<embed\b[^>]*>/gi, '')
+    .replace(/<meta[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript\s*:/gi, 'blocked:');
+}
+
+function timingSafeEqualStr(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 app.get('/healthz', (req, res) => {
@@ -107,11 +137,15 @@ app.get('/healthz', (req, res) => {
 });
 
 app.post('/generate-pdf', async (req, res) => {
-  // Verifikasi shared secret dari Vercel jika PDF_SERVICE_SECRET dikonfigurasi di Railway
+  // Verifikasi shared secret dari Vercel (fail-closed bila REQUIRE_PDF_SECRET=true)
   const expectedSecret = process.env.PDF_SERVICE_SECRET;
+  const requireSecret = process.env.REQUIRE_PDF_SECRET === 'true';
+  if (requireSecret && !expectedSecret) {
+    return res.status(503).json({ error: 'PDF_SERVICE_SECRET belum dikonfigurasi di server PDF.' });
+  }
   if (expectedSecret) {
     const providedSecret = req.headers['x-pdf-secret'];
-    if (providedSecret !== expectedSecret) {
+    if (!providedSecret || !timingSafeEqualStr(providedSecret, expectedSecret)) {
       return res.status(401).json({ error: 'Unauthorized PDF service request' });
     }
   }
@@ -149,15 +183,20 @@ app.post('/generate-pdf', async (req, res) => {
 
     const page = await browser.newPage();
 
-    // Aktifkan Request Interception: blokir LFI (file://) & SSRF (IP privat/metadata)
+    // Aktifkan Request Interception: blokir LFI (file://), SSRF & DNS Rebinding
     await page.setRequestInterception(true);
-    page.on('request', (interceptedReq) => {
-      const reqUrl = interceptedReq.url();
-      if (isAllowedRequestUrl(reqUrl)) {
-        interceptedReq.continue();
-      } else {
-        console.warn(`[PDF Security] Blocked disallowed URL: ${reqUrl.slice(0, 120)}`);
-        interceptedReq.abort('blockedbyclient');
+    page.on('request', async (interceptedReq) => {
+      try {
+        const reqUrl = interceptedReq.url();
+        const allowed = await isAllowedRequestUrl(reqUrl);
+        if (allowed) {
+          await interceptedReq.continue();
+        } else {
+          console.warn(`[PDF Security] Blocked disallowed URL: ${reqUrl.slice(0, 120)}`);
+          await interceptedReq.abort('blockedbyclient');
+        }
+      } catch {
+        try { await interceptedReq.abort('blockedbyclient'); } catch {}
       }
     });
 
