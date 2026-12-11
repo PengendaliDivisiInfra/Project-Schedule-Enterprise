@@ -56,19 +56,37 @@ export default function GanttPage() {
         }
       }
 
-      const actualVol = vol * (progPct / 100);
-      const sisaVol = vol - actualVol;
-      const varianPct = progPct - smartTargetPct;
+      const hasExplicitActualVol =
+        t.actual_vol !== null &&
+        t.actual_vol !== undefined &&
+        t.actual_vol !== '' &&
+        Number.isFinite(Number(t.actual_vol));
+      const candidateActualVol = hasExplicitActualVol
+        ? Math.min(vol, Math.max(0, Number(t.actual_vol)))
+        : null;
+      const isActualVolConsistent =
+        candidateActualVol !== null &&
+        vol > 0 &&
+        Math.abs((candidateActualVol / vol) * 100 - progPct) <= 0.02;
+
+      const actualVol = isActualVolConsistent
+        ? candidateActualVol
+        : vol * (progPct / 100);
+      const effectiveProgPct =
+        isActualVolConsistent && vol > 0 ? (actualVol / vol) * 100 : progPct;
+      const sisaVol = Math.max(0, vol - actualVol);
+      const varianPct = effectiveProgPct - smartTargetPct;
       const butuhTHr = sisaHari > 0 ? (sisaVol / sisaHari) : 0;
 
-      return { 
-        ...t, 
-        smart_target: Number(smartTargetPct.toFixed(1)), 
-        sisa_hari_efektif: sisaHari, 
-        actual_vol: actualVol, 
-        sisa_vol: sisaVol, 
-        varian_pct: Number(varianPct.toFixed(1)), 
-        butuh_t_hr: Number(butuhTHr.toFixed(3)) 
+      return {
+        ...t,
+        progress_percent: effectiveProgPct,
+        smart_target: Number(smartTargetPct.toFixed(1)),
+        sisa_hari_efektif: sisaHari,
+        actual_vol: actualVol,
+        sisa_vol: sisaVol,
+        varian_pct: Number(varianPct.toFixed(1)),
+        butuh_t_hr: Number(butuhTHr.toFixed(3))
       };
     });
   };

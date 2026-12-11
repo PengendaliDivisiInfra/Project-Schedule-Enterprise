@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
+import { countWorkingDays } from '../../lib/scheduler';
 import { useProject } from '../../context/ProjectContext';
 import { Users, Search, Edit, Calculator, CheckCircle, XCircle, X, AlertTriangle, Info, HelpCircle, BarChart3, Filter, ShieldCheck, Settings2, Wand2, CalendarClock, ArrowRight, Loader2, HardHat, Truck, Package, BookOpen } from 'lucide-react';
 import { ResourceCostHeader, ResourceCostCells, useCostSummary } from '@/components/resource-plan/ResourceCostColumns';
@@ -97,6 +98,30 @@ function classifyResourceCategory(req) {
   return 'material';
 }
 
+
+function computeEffectiveRemainingDays(task, workingDays, exceptions) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const startDate = task?.start_date ? new Date(task.start_date) : null;
+  const endDate = task?.end_date ? new Date(task.end_date) : null;
+
+  if (startDate && endDate && !isNaN(startDate.getTime()) && !isNaN(endDate.getTime())) {
+    if (today >= endDate) {
+      return { sisaHari: 0, isOverdue: true };
+    }
+    if (today > startDate) {
+      const totalWorkingDays = countWorkingDays(startDate, endDate, workingDays, exceptions) || 1;
+      const elapsedWorkingDays = countWorkingDays(startDate, today, workingDays, exceptions);
+      const sisa = Math.max(0, totalWorkingDays - elapsedWorkingDays);
+      return { sisaHari: sisa, isOverdue: sisa === 0 };
+    }
+    const sisa = countWorkingDays(startDate, endDate, workingDays, exceptions);
+    return { sisaHari: Math.max(0, sisa), isOverdue: false };
+  }
+
+  return { sisaHari: Math.max(1, Number(task?.duration) || 1), isOverdue: false };
+}
+
 export default function ResourcesPage() {
   const { activeProjectId } = useProject();
   const [activeTab, setActiveTab] = useState('master'); 
@@ -107,6 +132,7 @@ export default function ResourcesPage() {
   const [planCategoryFilter, setPlanCategoryFilter] = useState('ALL'); // ALL | labor | equipment | material
   const [detailModalRow, setDetailModalRow] = useState(null);
   const [isAhspGuideOpen, setIsAhspGuideOpen] = useState(false);
+  const [calendarMeta, setCalendarMeta] = useState({ workDaysCount: 5, holidaysCount: 0 });
   
   const [manualLimit, setManualLimit] = useState(''); 
   const [isEditingLimit, setIsEditingLimit] = useState(false);
@@ -157,12 +183,29 @@ export default function ResourcesPage() {
     setLoading(true);
 
     try {
-      const { data: tasks, error: taskErr } = await supabase
-        .from('wbs_tasks')
-        .select('*')
-        .eq('project_id', activeProjectId)
-        .order('wbs_code');
-      if (taskErr) throw taskErr;
+      let cwd = [1, 2, 3, 4, 5];
+      let cex = [];
+
+      const [calRes, taskQueryRes] = await Promise.all([
+        supabase.from('calendars').select('id, work_days').eq('project_id', activeProjectId).maybeSingle(),
+        supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId).order('wbs_code'),
+      ]);
+
+      if (taskQueryRes.error) throw taskQueryRes.error;
+      const tasks = taskQueryRes.data;
+
+      if (calRes.data) {
+        if (calRes.data.work_days) {
+          const parsedDays = String(calRes.data.work_days).split(',').map(Number).filter(n => !isNaN(n));
+          if (parsedDays.length > 0) cwd = parsedDays;
+        }
+        const { data: excData } = await supabase
+          .from('calendar_exceptions')
+          .select('exception_date, description')
+          .eq('calendar_id', calRes.data.id);
+        if (Array.isArray(excData)) cex = excData;
+      }
+      setCalendarMeta({ workDaysCount: cwd.length, holidaysCount: cex.length });
 
       const safeTasks = (Array.isArray(tasks) ? tasks : []).filter(t => t.summary !== 'Yes');
       const taskIdSet = new Set(safeTasks.map(t => t.id));
@@ -309,16 +352,15 @@ export default function ResourcesPage() {
               : volTotal * (progPct / 100);
             const sisaVolume = Math.max(0, volTotal - actualVol);
 
-            const endDt = task.end_date ? new Date(task.end_date) : null;
-            const sisaHari = endDt && !isNaN(endDt.getTime())
-              ? Math.max(1, Math.ceil((endDt - new Date()) / (1000 * 60 * 60 * 24)))
-              : 1;
-            const targetHarianVol = sisaVolume / sisaHari;
+            const { sisaHari, isOverdue } = computeEffectiveRemainingDays(task, cwd, cex);
+            const effectiveDays = sisaHari > 0 ? sisaHari : 1;
+            const targetHarianVol = sisaHari > 0 ? (sisaVolume / sisaHari) : (sisaVolume > 0 ? sisaVolume : 0);
 
             const totalRequirement = Number(req.total_requirement) || 0;
             const proporsiSisa = sisaVolume / volTotal;
             const sisaTotalKebutuhan = totalRequirement * proporsiSisa;
-            const dailyReq = sisaTotalKebutuhan / sisaHari;
+            const dailyReq = sisaTotalKebutuhan / effectiveDays;
+            const daysNoteSuffix = isOverdue && sisaVolume > 0 ? ' [lewat jadwal — target kejar 1 hr kerja]' : ' hari kerja';
 
             let divisor = 1;
             let kebutuhanOperasional = dailyReq;
@@ -339,8 +381,8 @@ export default function ResourcesPage() {
               jumlahTim = kebutuhanOperasional;
               displayUnitLabel = 'Orang';
               formulaNote = isHourUnit
-                ? `${koefPrefix} ÷ ${sisaHari} hari ÷ ${divisor} jam/hari`
-                : `${koefPrefix} ÷ ${sisaHari} hari (1 OH = 1 Orang/hari)`;
+                ? `${koefPrefix} ÷ ${effectiveDays}${daysNoteSuffix} ÷ ${divisor} jam/hari`
+                : `${koefPrefix} ÷ ${effectiveDays}${daysNoteSuffix} (1 OH = 1 Orang/hari)`;
 
               if (jumlahTim > 12) rekomendasi = 'Shift';
               else if (jumlahTim > 6) rekomendasi = 'Lembur';
@@ -353,8 +395,8 @@ export default function ResourcesPage() {
               jumlahTim = kebutuhanOperasional;
               displayUnitLabel = 'Unit Alat';
               formulaNote = isHourUnit
-                ? `${koefPrefix} ÷ ${sisaHari} hari ÷ ${divisor} jam/unit/hari`
-                : `${koefPrefix} ÷ ${sisaHari} hari`;
+                ? `${koefPrefix} ÷ ${effectiveDays}${daysNoteSuffix} ÷ ${divisor} jam/unit/hari`
+                : `${koefPrefix} ÷ ${effectiveDays}${daysNoteSuffix}`;
 
               if (jumlahTim > 3) rekomendasi = 'Shift';
               else if (jumlahTim > 2) rekomendasi = 'Lembur';
@@ -365,7 +407,7 @@ export default function ResourcesPage() {
               kebutuhanOperasional = dailyReq;
               jumlahTim = 0;
               displayUnitLabel = `${req.unit || 'unit'}/hr`;
-              formulaNote = `${koefPrefix} ÷ ${sisaHari} hari (Pasokan Material/Logistik)`;
+              formulaNote = `${koefPrefix} ÷ ${effectiveDays}${daysNoteSuffix} (Pasokan Material/Logistik)`;
               rekomendasi = 'Logistik';
             }
 
@@ -385,6 +427,7 @@ export default function ResourcesPage() {
               formula_note: formulaNote,
               remaining_volume: sisaVolume,
               remaining_days: sisaHari,
+              is_overdue: isOverdue && sisaVolume > 0,
               daily_requirement: dailyReq,
               sisa_volume: sisaVolume,
               sisa_hari: sisaHari,
@@ -710,7 +753,7 @@ export default function ResourcesPage() {
                       Panduan Perhitungan Kebutuhan Resource (Standar AHSP PUPR)
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Rumus dasar: <b>Sisa Kebutuhan = Sisa Volume × Koefisien AHSP</b>. Klik ikon <Calculator className="w-3.5 h-3.5 inline text-indigo-600 mx-0.5" /> pada baris tabel untuk melihat rincian rumus &amp; komposisi personel Tim per WBS.
+                      Rumus dasar: <b>Sisa Kebutuhan = Sisa Volume × Koefisien AHSP</b> • Sinkron Kalender Kerja Proyek (<b>{calendarMeta.workDaysCount} hari kerja/mgg</b>{calendarMeta.holidaysCount > 0 ? `, ${calendarMeta.holidaysCount} hari libur` : ''}) sama seperti halaman WBS. Klik ikon <Calculator className="w-3.5 h-3.5 inline text-indigo-600 mx-0.5" /> pada baris untuk rincian Tim.
                     </p>
                   </div>
                 </div>
@@ -786,7 +829,7 @@ export default function ResourcesPage() {
                       <th className="p-4 font-bold border-b border-slate-300 sticky top-0 bg-slate-50 z-10">Uraian Pekerjaan</th>
                       <th className="p-4 font-bold border-b border-slate-300 sticky top-0 bg-slate-50 z-10">Resource / Kategori</th>
                       <th className="p-4 font-bold border-b border-slate-300 text-right sticky top-0 bg-slate-50 z-10">Sisa Vol</th>
-                      <th className="p-4 font-bold border-b border-slate-300 text-center sticky top-0 bg-slate-50 z-10">Sisa Hari</th>
+                      <th className="p-4 font-bold border-b border-slate-300 text-center sticky top-0 bg-slate-50 z-10" title="Sisa hari kerja efektif berdasarkan Kalender Proyek (sama dengan kolom T/HARI di WBS)">Sisa Hari Kerja</th>
                       <th className="p-4 font-bold border-b border-slate-300 text-right bg-indigo-50 text-indigo-700 sticky top-0 z-10">Sisa Kebutuhan</th>
                       <th className="p-4 font-bold border-b border-slate-300 text-right bg-blue-50 text-blue-700 sticky top-0 z-10">Target Vol / Hari</th>
                       <th
@@ -834,7 +877,16 @@ export default function ResourcesPage() {
                           </div>
                         </td>
                         <td className="p-4 text-right tabular-nums font-semibold text-slate-700">{formatNum(r.sisa_volume)}</td>
-                        <td className="p-4 text-center tabular-nums font-medium text-slate-600">{r.sisa_hari} hr</td>
+                        <td className="p-4 text-center tabular-nums font-medium text-slate-600">
+                          {r.is_overdue ? (
+                            <span className="inline-flex flex-col items-center">
+                              <span className="font-bold text-rose-600">0 hr</span>
+                              <span className="text-[9px] font-bold uppercase text-rose-600 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded mt-0.5">Lewat</span>
+                            </span>
+                          ) : (
+                            <span>{r.sisa_hari} hr</span>
+                          )}
+                        </td>
                         <td className="p-4 text-right tabular-nums font-bold text-indigo-700 bg-indigo-50/20">
                           {formatNum(r.sisa_total_kebutuhan)} <span className="text-[10px] font-normal text-slate-500">{r.unit}</span>
                         </td>
@@ -1020,8 +1072,10 @@ export default function ResourcesPage() {
                       <div className="font-mono font-bold text-slate-800">{formatNum(detailModalRow.sisa_volume)}</div>
                     </div>
                     <div className="bg-white p-2.5 rounded-lg border text-center">
-                      <div className="text-[10px] text-slate-400 font-bold uppercase">Sisa Hari</div>
-                      <div className="font-mono font-bold text-slate-800">{detailModalRow.sisa_hari} hr</div>
+                      <div className="text-[10px] text-slate-400 font-bold uppercase">Sisa Hari Kerja</div>
+                      <div className={`font-mono font-bold ${detailModalRow.is_overdue ? 'text-rose-600' : 'text-slate-800'}`}>
+                        {detailModalRow.is_overdue ? '0 hr (Lewat)' : `${detailModalRow.sisa_hari} hr`}
+                      </div>
                     </div>
                     <div className="bg-white p-2.5 rounded-lg border text-center">
                       <div className="text-[10px] text-slate-400 font-bold uppercase">Sisa Kebutuhan</div>

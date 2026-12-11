@@ -366,84 +366,138 @@ export default function MasterReportPage() {
       let smartTargetPct = 0; 
       let sisaHari = t.duration || 1;
       
-      if (t.summary === 'No' && startDate && endDate) {
-        if (today >= endDate) { 
-          smartTargetPct = 100; 
-          sisaHari = 0; 
+      if (t.summary === 'No' && startDate && endDate && !isNaN(startDate.getTime()) && !isNaN(endDate.getTime())) {
+        if (today >= endDate) {
+          smartTargetPct = 100;
+          sisaHari = 0;
         } else if (today > startDate) {
           const totalWorkingDays = countWorkingDays(startDate, endDate, cwd, cex) || 1;
           const elapsedWorkingDays = countWorkingDays(startDate, today, cwd, cex);
-          
+
           smartTargetPct = Math.min(100, Math.max(0, (elapsedWorkingDays / totalWorkingDays) * 100));
-          sisaHari = Math.max(0, totalWorkingDays - elapsedWorkingDays); 
+          sisaHari = Math.max(0, totalWorkingDays - elapsedWorkingDays);
         } else {
           sisaHari = countWorkingDays(startDate, endDate, cwd, cex);
         }
       }
-      
-      const actualVol = vol * (progPct / 100);
-      const sisaVol = vol - actualVol;
-      const varianPct = progPct - smartTargetPct;
+
+      const hasExplicitActualVol =
+        t.actual_vol !== null &&
+        t.actual_vol !== undefined &&
+        t.actual_vol !== '' &&
+        Number.isFinite(Number(t.actual_vol));
+      const candidateActualVol = hasExplicitActualVol
+        ? Math.min(vol, Math.max(0, Number(t.actual_vol)))
+        : null;
+      const isActualVolConsistent =
+        candidateActualVol !== null &&
+        vol > 0 &&
+        Math.abs((candidateActualVol / vol) * 100 - progPct) <= 0.02;
+
+      const actualVol = isActualVolConsistent
+        ? candidateActualVol
+        : vol * (progPct / 100);
+      const effectiveProgPct =
+        isActualVolConsistent && vol > 0 ? (actualVol / vol) * 100 : progPct;
+      const sisaVol = Math.max(0, vol - actualVol);
+      const varianPct = effectiveProgPct - smartTargetPct;
       const butuhTHr = sisaHari > 0 ? (sisaVol / sisaHari) : 0;
-      
-      return { 
-        ...t, 
-        smart_target: smartTargetPct, 
-        actual_vol: actualVol, 
-        sisa_vol: sisaVol, 
-        varian_pct: varianPct, 
+
+      return {
+        ...t,
+        progress_percent: effectiveProgPct,
+        smart_target: smartTargetPct,
+        actual_vol: actualVol,
+        sisa_vol: sisaVol,
+        varian_pct: varianPct,
         butuh_t_hr: butuhTHr,
         sisa_hari: sisaHari
       };
     });
   };
 
+  const classifyMasterResource = (tipe, namaItem, unit) => {
+    const rType = String(tipe || '').toLowerCase();
+    const rName = String(namaItem || '').toLowerCase();
+    const u = String(unit || '').trim().toLowerCase();
+    if (rType.includes('bahan') || rType.includes('material')) return 'material';
+    if (
+      rType.includes('upah') ||
+      rType.includes('tenaga') ||
+      rType.includes('labor') ||
+      rType.includes('work') ||
+      ['oh', 'org', 'orang', 'orang-hari'].includes(u) ||
+      /\b(pekerja|tukang|mandor|operator|helper|kenek|sopir|driver)\b/.test(rName)
+    ) {
+      return 'labor';
+    }
+    if (
+      rType.includes('alat') ||
+      rType.includes('equipment') ||
+      ['jam', 'hm', 'hour', 'jam kerja', 'jam alat'].includes(u)
+    ) {
+      return 'equipment';
+    }
+    return 'material';
+  };
+
   const processDynamicPlans = (rawResources, rawMaterials, tasks) => {
-    const dynamicResources = rawResources.map(res => {
+    const dynamicResources = (Array.isArray(rawResources) ? rawResources : []).map(res => {
       const task = tasks.find(t => t.wbs_code === res.wbs_code);
-      if (task && task.volume > 0) {
-        const proporsiSisa = task.sisa_vol / task.volume; 
-        const sisaTotalKebutuhan = res.total_kebutuhan * proporsiSisa; 
-        
-        // PERBAIKAN 2: Mencegah Division by Zero
+      if (task && Number(task.volume) > 0) {
+        const proporsiSisa = task.sisa_vol / Number(task.volume);
+        const sisaTotalKebutuhan = (Number(res.total_kebutuhan) || 0) * proporsiSisa;
+        const effectiveDays = task.sisa_hari > 0 ? task.sisa_hari : 1;
         const targetHarian = task.sisa_hari > 0 ? (task.sisa_vol / task.sisa_hari) : 0;
-        const kapasitasNyata = 10; 
-        const jumlahTim = targetHarian > 0 ? (targetHarian / kapasitasNyata) : 0;
+        const cat = classifyMasterResource(res.resource_type, res.resource_crew, res.satuan || res.unit);
+        const uLower = String(res.satuan || res.unit || '').trim().toLowerCase();
+        const isHourUnit = ['jam', 'hm', 'hour', 'jam kerja', 'jam alat'].includes(uLower);
+        const dailyRaw = sisaTotalKebutuhan / effectiveDays;
+        const kebutuhanPerHari = cat === 'equipment' && isHourUnit ? (dailyRaw / 8) : dailyRaw;
 
         let rekomendasi = 'Normal';
-        if (jumlahTim > 3) rekomendasi = 'Shift';
-        else if (jumlahTim > 2) rekomendasi = 'Lembur';
+        if (cat === 'labor') {
+          if (kebutuhanPerHari > 12) rekomendasi = 'Shift';
+          else if (kebutuhanPerHari > 6) rekomendasi = 'Lembur';
+        } else {
+          if (kebutuhanPerHari > 3) rekomendasi = 'Shift';
+          else if (kebutuhanPerHari > 2) rekomendasi = 'Lembur';
+        }
 
         return {
           ...res,
-          satuan: task.satuan_hsd || task.satuan || task.unit || res.satuan || res.unit || '-',
+          resource_category: cat,
+          satuan: res.satuan || res.unit || (cat === 'labor' ? 'OH' : 'Jam'),
+          kebutuhan_unit_label: cat === 'labor' ? 'Org' : 'Unit',
           total_kebutuhan: sisaTotalKebutuhan,
-          kebutuhan_harian: task.sisa_hari > 0 ? (sisaTotalKebutuhan / task.sisa_hari) : 0,
+          kebutuhan_harian: kebutuhanPerHari,
           target_harian_vol: targetHarian,
-          jumlah_tim: jumlahTim,
-          rekomendasi: rekomendasi,
-          is_delayed: new Date(task.end_date) < new Date()
+          jumlah_tim: kebutuhanPerHari,
+          rekomendasi,
+          is_delayed: task.sisa_hari === 0 && task.sisa_vol > 0
         };
       }
       return {
         ...res,
+        resource_category: 'labor',
+        kebutuhan_unit_label: 'Org',
         satuan: res.satuan || res.unit || '-'
       };
     });
 
-    const dynamicMaterials = rawMaterials.map(mat => {
+    const dynamicMaterials = (Array.isArray(rawMaterials) ? rawMaterials : []).map(mat => {
       const task = tasks.find(t => t.wbs_code === mat.wbs_code);
-      if (task && task.volume > 0) {
-        const proporsiSisa = task.sisa_vol / task.volume;
-        const sisaKebutuhanIdeal = mat.kebutuhan_ideal * proporsiSisa;
-        const sisaWaste = (mat.waste || 0) * proporsiSisa;
+      if (task && Number(task.volume) > 0) {
+        const proporsiSisa = task.sisa_vol / Number(task.volume);
+        const sisaKebutuhanIdeal = (Number(mat.kebutuhan_ideal) || 0) * proporsiSisa;
+        const sisaWaste = (Number(mat.waste) || 0) * proporsiSisa;
         const sisaTotalDibeli = sisaKebutuhanIdeal + sisaWaste;
-        
-        const hargaSatuan = mat.total_dibeli > 0 ? (mat.estimasi_biaya / mat.total_dibeli) : 0;
+
+        const hargaSatuan = Number(mat.total_dibeli) > 0 ? ((Number(mat.estimasi_biaya) || 0) / Number(mat.total_dibeli)) : 0;
         const sisaEstimasiBiaya = sisaTotalDibeli * hargaSatuan;
 
-        const leadTimeDays = 14; 
-        const isLeadTimeWarning = task.sisa_hari <= leadTimeDays;
+        const leadTimeDays = 14;
+        const isLeadTimeWarning = (sisaTotalDibeli > 0) && (task.sisa_hari <= leadTimeDays);
 
         return {
           ...mat,
@@ -466,43 +520,173 @@ export default function MasterReportPage() {
     if (!isBackground) setLoading(true);
 
     try {
-      const [projRes, taskRes, resRes, matRes] = await Promise.all([
+      const [projRes, calRes, taskRes, resRes, matRes] = await Promise.all([
         supabase.from('projects').select('*').eq('id', activeProjectId).maybeSingle(),
+        supabase.from('calendars').select('id, work_days').eq('project_id', activeProjectId).maybeSingle(),
         supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId).order('wbs_code'),
         supabase.from('v_resource_plan').select('*').eq('project_id', activeProjectId).order('wbs_code'),
         supabase.from('v_material_plan').select('*').eq('project_id', activeProjectId).order('wbs_code')
       ]);
-      
-      let cwd = [1,2,3,4,5];
+
+      let cwd = [1, 2, 3, 4, 5];
       let cex = [];
-      
+
       if (projRes.data) {
         setProjectInfo(projRes.data);
         if (projRes.data.working_days && Array.isArray(projRes.data.working_days) && projRes.data.working_days.length > 0) {
           cwd = projRes.data.working_days.map(Number);
-          setWorkingDays(cwd);
         }
-        if (projRes.data.exceptions) { cex = projRes.data.exceptions; setExceptions(cex); }
+        if (Array.isArray(projRes.data.exceptions)) {
+          cex = projRes.data.exceptions;
+        }
       }
-      
+
+      // Prioritaskan Kalender Kerja Proyek resmi (table calendars & calendar_exceptions — sama seperti halaman WBS)
+      if (calRes.data) {
+        if (calRes.data.work_days) {
+          const parsedDays = String(calRes.data.work_days).split(',').map(Number).filter(n => !isNaN(n));
+          if (parsedDays.length > 0) cwd = parsedDays;
+        }
+        const { data: excData } = await supabase
+          .from('calendar_exceptions')
+          .select('exception_date, description')
+          .eq('calendar_id', calRes.data.id);
+        if (Array.isArray(excData)) cex = excData;
+      }
+
+      setWorkingDays(cwd);
+      setExceptions(cex);
+
       let processedTasks = [];
-      if (taskRes.data) {
+      if (Array.isArray(taskRes.data)) {
         const engineResult = updateProjectScheduleSecure(taskRes.data, cwd, cex);
         let finalTasks = taskRes.data;
-        if (engineResult.success) { finalTasks = engineResult.tasks; }
+        if (engineResult.success && Array.isArray(engineResult.tasks)) { finalTasks = engineResult.tasks; }
         const fixedTasks = recalculateRollupDates(finalTasks);
         processedTasks = calculateEVM(fixedTasks, cwd, cex);
         setAllTasks(processedTasks);
       }
 
-      if (resRes.data && matRes.data) {
-        const { dynamicResources, dynamicMaterials } = processDynamicPlans(resRes.data, matRes.data, processedTasks);
-        setResources(dynamicResources);
-        setMaterials(dynamicMaterials);
-      } else {
-        if (resRes.data) setResources(resRes.data);
-        if (matRes.data) setMaterials(matRes.data);
+      // SINGLE SOURCE OF TRUTH: Tarik komponen Tenaga, Alat, dan Material langsung dari ahsp_details + master_hsd
+      const leafTasks = processedTasks.filter(t => t.summary === 'No');
+      const templateIds = Array.from(new Set(leafTasks.map(t => t.ahsp_template_id).filter(Boolean)));
+
+      let ahspResources = [];
+      let ahspMaterials = [];
+      const coveredTaskWbs = new Set();
+
+      if (templateIds.length > 0) {
+        const { data: detailRows, error: detailErr } = await supabase
+          .from('ahsp_details')
+          .select('id, ahsp_template_id, hsd_id, koefisien')
+          .in('ahsp_template_id', templateIds);
+
+        if (!detailErr && Array.isArray(detailRows) && detailRows.length > 0) {
+          const hsdIds = Array.from(new Set(detailRows.map(d => d.hsd_id).filter(Boolean)));
+          const hsdMap = new Map();
+          if (hsdIds.length > 0) {
+            const { data: hsdRows } = await supabase
+              .from('master_hsd')
+              .select('id, tipe, nama_item, satuan, harga_dasar')
+              .in('id', hsdIds);
+            (Array.isArray(hsdRows) ? hsdRows : []).forEach(h => hsdMap.set(h.id, h));
+          }
+
+          const detailsByTemplate = new Map();
+          detailRows.forEach(d => {
+            if (!detailsByTemplate.has(d.ahsp_template_id)) detailsByTemplate.set(d.ahsp_template_id, []);
+            detailsByTemplate.get(d.ahsp_template_id).push(d);
+          });
+
+          leafTasks.forEach(task => {
+            if (!task.ahsp_template_id) return;
+            const tDetails = detailsByTemplate.get(task.ahsp_template_id) || [];
+            if (tDetails.length === 0) return;
+
+            const sisaVol = Math.max(0, Number(task.sisa_vol) || 0);
+            const sisaHari = Number(task.sisa_hari) || 0;
+            const effectiveDays = sisaHari > 0 ? sisaHari : 1;
+            const targetHarianVol = sisaHari > 0 ? (sisaVol / sisaHari) : (sisaVol > 0 ? sisaVol : 0);
+            let matchedAny = false;
+
+            tDetails.forEach(d => {
+              const hsd = hsdMap.get(d.hsd_id);
+              const koef = Number(d.koefisien) || 0;
+              if (!hsd || koef <= 0) return;
+              matchedAny = true;
+
+              const cat = classifyMasterResource(hsd.tipe, hsd.nama_item, hsd.satuan);
+              const sisaKebutuhan = sisaVol * koef;
+              const unitPrice = Number(hsd.harga_dasar) || 0;
+              const uLower = String(hsd.satuan || '').trim().toLowerCase();
+              const isHourUnit = ['jam', 'hm', 'hour', 'jam kerja', 'jam alat'].includes(uLower);
+
+              if (cat === 'labor' || cat === 'equipment') {
+                const dailyRaw = sisaKebutuhan / effectiveDays;
+                const kebutuhanPerHari = cat === 'equipment' && isHourUnit ? (dailyRaw / 8) : dailyRaw;
+
+                let rekomendasi = 'Normal';
+                if (cat === 'labor') {
+                  if (kebutuhanPerHari > 12) rekomendasi = 'Shift';
+                  else if (kebutuhanPerHari > 6) rekomendasi = 'Lembur';
+                } else {
+                  if (kebutuhanPerHari > 3) rekomendasi = 'Shift';
+                  else if (kebutuhanPerHari > 2) rekomendasi = 'Lembur';
+                }
+
+                ahspResources.push({
+                  wbs_code: task.wbs_code,
+                  task_name: task.name,
+                  resource_crew: `${hsd.nama_item} (${cat === 'labor' ? 'Tenaga' : 'Alat'})`,
+                  resource_category: cat,
+                  satuan: hsd.satuan || (cat === 'labor' ? 'OH' : 'Jam'),
+                  kebutuhan_unit_label: cat === 'labor' ? 'Org' : 'Unit',
+                  total_kebutuhan: sisaKebutuhan,
+                  kebutuhan_harian: kebutuhanPerHari,
+                  target_harian_vol: targetHarianVol,
+                  jumlah_tim: kebutuhanPerHari,
+                  rekomendasi,
+                  sisa_hari: sisaHari,
+                  is_delayed: sisaHari === 0 && sisaVol > 0,
+                });
+              } else {
+                const leadTimeDays = 14;
+                ahspMaterials.push({
+                  wbs_code: task.wbs_code,
+                  task_name: task.name,
+                  material_name: hsd.nama_item,
+                  satuan: hsd.satuan || '-',
+                  sisa_kebutuhan_ideal: sisaKebutuhan,
+                  sisa_waste: 0,
+                  total_dibeli: sisaKebutuhan,
+                  estimasi_biaya: sisaKebutuhan * unitPrice,
+                  lead_time_days: leadTimeDays,
+                  is_lead_time_warning: sisaKebutuhan > 0 && sisaHari <= leadTimeDays,
+                });
+              }
+            });
+
+            if (matchedAny) coveredTaskWbs.add(task.wbs_code);
+          });
+        }
       }
+
+      // Fallback untuk WBS yang tidak memiliki ahsp_details
+      const { dynamicResources: fallbackRes, dynamicMaterials: fallbackMat } = processDynamicPlans(
+        (resRes.data || []).filter(r => !coveredTaskWbs.has(r.wbs_code)),
+        (matRes.data || []).filter(mt => !coveredTaskWbs.has(mt.wbs_code)),
+        processedTasks
+      );
+
+      const mergedResources = [...ahspResources, ...fallbackRes].sort((a, b) =>
+        String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
+      );
+      const mergedMaterials = [...ahspMaterials, ...fallbackMat].sort((a, b) =>
+        String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
+      );
+
+      setResources(mergedResources);
+      setMaterials(mergedMaterials);
 
     } catch (err) {
       console.error("Fetch Data Error:", err);
@@ -524,6 +708,8 @@ export default function MasterReportPage() {
       .channel(`reports_realtime_${activeProjectId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'wbs_tasks' }, () => fetchData(true))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'cash_flows' }, () => fetchData(true))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendars' }, () => fetchData(true))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_exceptions' }, () => fetchData(true))
       .subscribe();
       
     return () => { supabase.removeChannel(channel); };
@@ -913,9 +1099,9 @@ export default function MasterReportPage() {
                     <th className="p-1 border border-slate-700">URAIAN</th>
                     <th className="p-1 border border-slate-700">Resource / Crew</th>
                     <th className="p-1 border border-slate-700 text-center">Satuan</th>
-                    <th className="p-1 border border-slate-700 text-right">Sisa Kebutuhan (Jam)</th>
+                    <th className="p-1 border border-slate-700 text-right">Sisa Kebutuhan</th>
                     <th className="p-1 border border-slate-700 text-right">Target Vol / Hari</th>
-                    <th className="p-1 border border-slate-700 text-right text-emerald-400">Jumlah Tim</th>
+                    <th className="p-1 border border-slate-700 text-right text-emerald-400">Kebutuhan / Hari</th>
                     <th className="p-1 border border-slate-700 text-center">Rekomendasi</th>
                   </tr>
                 </thead>
@@ -926,9 +1112,9 @@ export default function MasterReportPage() {
                       <td className="p-1 border border-slate-300 truncate max-w-[150px]">{r.task_name}</td>
                       <td className="p-1 border border-slate-300 truncate max-w-[200px]">{r.resource_crew}</td>
                       <td className="p-1 border border-slate-300 text-center">{r.satuan || '-'}</td>
-                      <td className="p-1 border border-slate-300 text-right font-bold text-indigo-700">{formatNum(r.total_kebutuhan)} Jam</td>
+                      <td className="p-1 border border-slate-300 text-right font-bold text-indigo-700">{formatNum(r.total_kebutuhan)} {r.satuan || ''}</td>
                       <td className="p-1 border border-slate-300 text-right font-bold text-blue-700">{formatNum(r.target_harian_vol)}</td>
-                      <td className="p-1 border border-slate-300 text-right font-bold text-emerald-700">{formatNum(r.jumlah_tim)}</td>
+                      <td className="p-1 border border-slate-300 text-right font-bold text-emerald-700">{formatNum(r.jumlah_tim)} {r.kebutuhan_unit_label || ''}</td>
                       <td className={`p-1 border border-slate-300 text-center font-bold ${r.rekomendasi === 'Normal' ? 'text-slate-500' : 'text-red-600 bg-red-50'}`}>
                         {r.rekomendasi}
                       </td>
@@ -1154,9 +1340,9 @@ export default function MasterReportPage() {
                 <th className="text-center">URAIAN</th>
                 <th className="text-center">RESOURCE / CREW</th>
                 <th className="text-center">SATUAN</th>
-                <th className="text-center">SISA TR (JAM)</th>
+                <th className="text-center">SISA KEBUTUHAN</th>
                 <th className="text-center">TARGET VOL / HARI</th>
-                <th className="text-center">JUMLAH TIM</th>
+                <th className="text-center">KEBUTUHAN / HARI</th>
                 <th className="text-center">REKOMENDASI</th>
               </tr>
             </thead>
@@ -1167,9 +1353,9 @@ export default function MasterReportPage() {
                   <td className="text-left">{r.task_name}</td>
                   <td className="text-left">{r.resource_crew}</td>
                   <td className="text-center">{r.satuan || '-'}</td>
-                  <td className="text-right font-bold">{formatNum(r.total_kebutuhan)}</td>
+                  <td className="text-right font-bold">{formatNum(r.total_kebutuhan)} {r.satuan || ''}</td>
                   <td className="text-right font-bold">{formatNum(r.target_harian_vol)}</td>
-                  <td className="text-right font-bold">{formatNum(r.jumlah_tim)}</td>
+                  <td className="text-right font-bold">{formatNum(r.jumlah_tim)} {r.kebutuhan_unit_label || ''}</td>
                   <td className={`text-center font-bold ${r.rekomendasi === 'Normal' ? 'text-slate-500' : 'text-red-600 bg-red-50'}`}>
                     {r.rekomendasi}
                   </td>

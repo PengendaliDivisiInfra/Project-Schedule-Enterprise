@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import { countWorkingDays } from '../../lib/scheduler';
 import { useProject } from '../../context/ProjectContext';
 import { 
   Package, AlertTriangle, Info, HelpCircle, Box, ClipboardList, 
@@ -38,8 +39,32 @@ export default function MaterialsPage() {
     }
     setLoading(true);
     try {
-      const { data: tasks, error: taskErr } = await supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId);
-      if (taskErr) throw taskErr;
+      let cwd = [1, 2, 3, 4, 5];
+      let cex = [];
+
+      const [calRes, taskRes] = await Promise.all([
+        supabase.from('calendars').select('id, work_days').eq('project_id', activeProjectId).maybeSingle(),
+        supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId)
+      ]);
+
+      if (taskRes.error) throw taskRes.error;
+      const tasks = taskRes.data;
+
+      if (calRes.data) {
+        if (calRes.data.work_days) {
+          const parsedDays = String(calRes.data.work_days).split(',').map(Number).filter(n => !isNaN(n));
+          if (parsedDays.length > 0) cwd = parsedDays;
+        }
+        const { data: excData } = await supabase
+          .from('calendar_exceptions')
+          .select('exception_date, description')
+          .eq('calendar_id', calRes.data.id);
+        if (Array.isArray(excData)) cex = excData;
+      }
+
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+
       const safeTasks = Array.isArray(tasks) ? tasks : [];
       const taskIds = safeTasks.map(t => t.id).filter(Boolean);
 
@@ -90,12 +115,32 @@ export default function MaterialsPage() {
 
           if (task && Number(task.volume) > 0) {
             const volTotal = Number(task.volume) || 0;
-            const actualVol = Number(task.actual_vol) || (volTotal * ((Number(task.progress_percent) || 0) / 100));
+            const progPct = Number(task.progress_percent) || 0;
+            const hasExplicitActual =
+              task.actual_vol !== null &&
+              task.actual_vol !== undefined &&
+              task.actual_vol !== '' &&
+              Number.isFinite(Number(task.actual_vol)) &&
+              Math.abs((Number(task.actual_vol) / volTotal) * 100 - progPct) <= 0.02;
+            const actualVol = hasExplicitActual
+              ? Math.min(volTotal, Math.max(0, Number(task.actual_vol)))
+              : volTotal * (progPct / 100);
             const sisaVolume = Math.max(0, volTotal - actualVol);
+
+            const startDt = task.start_date ? new Date(task.start_date) : null;
             const endDt = task.end_date ? new Date(task.end_date) : null;
-            const sisaHari = endDt && !isNaN(endDt.getTime())
-              ? Math.max(0, Math.ceil((endDt - new Date()) / (1000 * 60 * 60 * 24)))
-              : 1;
+            let sisaHari = Math.max(1, Number(task.duration) || 1);
+            if (startDt && endDt && !isNaN(startDt.getTime()) && !isNaN(endDt.getTime())) {
+              if (today >= endDt) {
+                sisaHari = 0;
+              } else if (today > startDt) {
+                const totalWorkingDays = countWorkingDays(startDt, endDt, cwd, cex) || 1;
+                const elapsedWorkingDays = countWorkingDays(startDt, today, cwd, cex);
+                sisaHari = Math.max(0, totalWorkingDays - elapsedWorkingDays);
+              } else {
+                sisaHari = countWorkingDays(startDt, endDt, cwd, cex);
+              }
+            }
 
             const proporsiSisa = sisaVolume / volTotal;
             const sisaKebutuhanIdeal = (Number(mat.volume_requirement) || 0) * proporsiSisa;
