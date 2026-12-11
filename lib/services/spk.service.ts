@@ -40,7 +40,7 @@ export const spkService = {
   // Issue SPK (Kunci Data / Snapshot)
   async issueSPK(id: string, templates: any[], projectData: any, subconData: any) {
     // Ambil data draft saat ini
-    const { data: spk, error: fetchError } = await supabase.from('subcontractor_contracts').select('*').eq('id', id).single();
+    const { data: spk, error: fetchError } = await supabase.from('subcontractor_contracts').select('*').eq('id', id).maybeSingle();
     if (fetchError || !spk) throw new Error("SPK tidak ditemukan.");
     if (spk.status !== 'DRAFT') throw new Error("Hanya SPK berstatus DRAFT yang bisa di-Issue.");
 
@@ -66,7 +66,7 @@ export const spkService = {
 
   // Buat Addendum (Copy data lama ke dokumen baru)
   async createAddendum(oldSpkId: string, newSpkNumber: string) {
-    const { data: oldSpk, error: fetchError } = await supabase.from('subcontractor_contracts').select('*').eq('id', oldSpkId).single();
+    const { data: oldSpk, error: fetchError } = await supabase.from('subcontractor_contracts').select('*').eq('id', oldSpkId).maybeSingle();
     if (fetchError || !oldSpk) throw new Error("SPK Asal tidak ditemukan.");
     
     const newPayload = {

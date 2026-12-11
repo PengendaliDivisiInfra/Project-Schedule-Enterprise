@@ -24,7 +24,7 @@ export async function getContractByProject(projectId: string) {
       .from('projects')
       .select('*')
       .eq('id', projectId)
-      .single();
+      .maybeSingle();
 
     if (project) {
       // Deteksi nama kolom secara fleksibel (Inggris / Indonesia)
@@ -115,7 +115,7 @@ export async function issueInvoice(input: IssueInvoiceInput) {
     .from('project_termins')
     .select('*')
     .eq('id', input.termin_id)
-    .single();
+    .maybeSingle();
 
   if (termin) {
     const t = termin as ProjectTermin;

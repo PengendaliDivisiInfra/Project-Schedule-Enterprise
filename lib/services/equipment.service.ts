@@ -166,7 +166,7 @@ export async function getFuelHistory(projectId: string) {
 }
 
 export async function processFuelTransaction(input: FuelTransactionInput) {
-  const { data: tank } = await supabase.from('fuel_tanks').select('*').eq('id', input.tank_id).single();
+  const { data: tank } = await supabase.from('fuel_tanks').select('*').eq('id', input.tank_id).maybeSingle();
   if (!tank) throw new Error("Tangki tidak ditemukan");
   
   if (input.transaction_type === 'IN') {
@@ -175,7 +175,7 @@ export async function processFuelTransaction(input: FuelTransactionInput) {
     await supabase.from('fuel_tanks').update({ current_stock_liter: tank.current_stock_liter + input.quantity_liter }).eq('id', tank.id);
     return { success: true, message: 'Penerimaan BBM berhasil dicatat.' };
   } else {
-    const { data: eq } = await supabase.from('equipment_units').select('*, equipment_categories(*)').eq('id', input.equipment_id).single();
+    const { data: eq } = await supabase.from('equipment_units').select('*, equipment_categories(*)').eq('id', input.equipment_id).maybeSingle();
     if (!eq) throw new Error("Alat tidak ditemukan");
     
     if (input.hm_recorded && input.hm_recorded < eq.current_hm) {
@@ -344,10 +344,10 @@ export async function getTimesheetHistory(projectId: string) {
 // 5. BERITA ACARA REKONSILIASI (BAR)
 // ==========================================
 export async function generateBarData(contractId: string, periodStart: string, periodEnd: string): Promise<BarCalculationResult> {
-  const { data: contractData, error: contractErr } = await supabase.from('equipment_contracts').select('*').eq('id', contractId).single();
+  const { data: contractData, error: contractErr } = await supabase.from('equipment_contracts').select('*').eq('id', contractId).maybeSingle();
   if (contractErr || !contractData) throw new Error("Kontrak tidak ditemukan.");
-  
-  const { data: catData } = await supabase.from('equipment_categories').select('name').eq('id', contractData.category_id).single();
+
+  const { data: catData } = await supabase.from('equipment_categories').select('name').eq('id', contractData.category_id).maybeSingle();
   const contract = { ...contractData, equipment_categories: { name: catData?.name || '-' } } as ContractConfig;
   
   const { data: timesheets, error: tsErr } = await supabase.from('equipment_timesheets')
@@ -512,7 +512,7 @@ export async function createFuelPO(payload: FuelPOPayload, userId: string) {
 }
 
 export async function receiveFuelPO(poId: string, actualVolume: number, receivedBy: string) {
-  const { data: po } = await supabase.from('fuel_purchase_orders').select('*').eq('id', poId).single();
+  const { data: po } = await supabase.from('fuel_purchase_orders').select('*').eq('id', poId).maybeSingle();
   if (!po) throw new Error("PO BBM tidak ditemukan");
 
   const totalCost = actualVolume * po.price_per_liter;
@@ -572,7 +572,7 @@ export async function getBarHistory(projectId: string) {
 
 export async function approveBarToDB(barId: string, userId: string) {
   // 1. Ambil data BAR
-  const { data: bar, error: barErr } = await supabase.from('equipment_bars').select('*').eq('id', barId).single();
+  const { data: bar, error: barErr } = await supabase.from('equipment_bars').select('*').eq('id', barId).maybeSingle();
   if (barErr || !bar) throw new Error("BAR tidak ditemukan.");
   if (bar.status !== 'Draft') throw new Error("Hanya BAR berstatus Draft yang bisa di-Approve.");
 
@@ -601,7 +601,7 @@ export async function approveBarToDB(barId: string, userId: string) {
 
 export async function payBarToDB(barId: string, userId: string) {
   // 1. Ambil data BAR
-  const { data: bar, error: barErr } = await supabase.from('equipment_bars').select('*').eq('id', barId).single();
+  const { data: bar, error: barErr } = await supabase.from('equipment_bars').select('*').eq('id', barId).maybeSingle();
   if (barErr || !bar) throw new Error("BAR tidak ditemukan.");
   if (bar.status !== 'Approved') throw new Error("BAR harus berstatus Approved sebelum dibayar.");
 
@@ -629,7 +629,7 @@ export async function payBarToDB(barId: string, userId: string) {
 }
 
 export async function voidBarToDB(barId: string, userId: string) {
-  const { data: bar, error: barErr } = await supabase.from('equipment_bars').select('*').eq('id', barId).single();
+  const { data: bar, error: barErr } = await supabase.from('equipment_bars').select('*').eq('id', barId).maybeSingle();
   if (barErr || !bar) throw new Error("BAR tidak ditemukan.");
   if (bar.status === 'Void') throw new Error("BAR sudah dibatalkan.");
 

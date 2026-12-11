@@ -29,7 +29,8 @@ export function VoidReceiptModal({ isOpen, onClose, receipt, onSuccess, showToas
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (reason.length < 5) {
+    if (loading) return;
+    if (reason.trim().length < 5) {
       showToast('Alasan minimal 5 karakter', 'error');
       return;
     }

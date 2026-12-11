@@ -140,6 +140,7 @@ export function BAOPView({ projectId, spks, onSuccess, showToast }: BAOPViewProp
   };
 
   const handlePrint = async () => {
+    if (loading) return;
     const printElement = document.getElementById('baop-print-area');
     if (!printElement || !data) return;
 
@@ -233,16 +234,17 @@ export function BAOPView({ projectId, spks, onSuccess, showToast }: BAOPViewProp
   };
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isDeleting) return;
     setIsDeleting(true);
     try {
       const dataToDelete = history.find((h) => h.id === deleteTarget);
       await deleteBAOPDocument(deleteTarget);
       if (dataToDelete?.bputk_id) {
-        await supabase
+        const { error: unlockErr } = await supabase
           .from('bputk_documents')
           .update({ is_billed: false })
           .eq('id', dataToDelete.bputk_id);
+        if (unlockErr) console.error('Gagal membuka kunci BPUTK:', unlockErr.message);
       }
       showToast('Dokumen berhasil dihapus. BPUTK telah dibuka kembali.', 'success');
       loadHistory();

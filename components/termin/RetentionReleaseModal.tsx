@@ -36,6 +36,10 @@ export function RetentionReleaseModal({ isOpen, onClose, contract, onSuccess, sh
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    if (!Number.isFinite(Number(form.amount)) || Number(form.amount) <= 0) {
+      return showToast('Nominal pencairan retensi harus lebih besar dari Rp 0', 'error');
+    }
     setLoading(true);
     try {
       await releaseRetention({

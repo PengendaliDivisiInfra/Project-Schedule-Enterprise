@@ -12,23 +12,34 @@ export function HistoryModal({ isOpen, onClose, contractId }: { isOpen: boolean,
   const [activeTab, setActiveTab] = useState<'addendum' | 'audit'>('addendum');
 
   useEffect(() => {
-    if (isOpen && contractId) {
-      setLoading(true);
-      const fetchHistory = async () => {
-        const auditData = await getSPKHistory(contractId);
-        setLogs(auditData);
-
-        const { data: addData } = await supabase
-          .from('subcontractor_addendums')
-          .select('*')
-          .eq('contract_id', contractId)
-          .order('created_at', { ascending: false });
-        
-        setAddendums(addData || []);
-        setLoading(false);
-      };
-      fetchHistory();
-    }
+    if (!isOpen || !contractId) return;
+    let active = true;
+    setLoading(true);
+    const fetchHistory = async () => {
+      try {
+        const [auditData, addRes] = await Promise.all([
+          getSPKHistory(contractId),
+          supabase
+            .from('subcontractor_addendums')
+            .select('*')
+            .eq('contract_id', contractId)
+            .order('created_at', { ascending: false }),
+        ]);
+        if (!active) return;
+        setLogs(Array.isArray(auditData) ? auditData : []);
+        setAddendums(Array.isArray(addRes.data) ? addRes.data : []);
+      } catch (err) {
+        console.error('Gagal memuat riwayat SPK:', err);
+        if (active) {
+          setLogs([]);
+          setAddendums([]);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    fetchHistory();
+    return () => { active = false; };
   }, [isOpen, contractId]);
 
   if (!isOpen) return null;

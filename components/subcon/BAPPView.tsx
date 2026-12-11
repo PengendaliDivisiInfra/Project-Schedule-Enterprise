@@ -93,14 +93,19 @@ export function BAPPView({ projectId, spks, showToast, onSuccess }: BAPPViewProp
   }, [projectId]);
 
   const fetchLatestAddendum = async (contractId: string) => {
-    const { data: addData } = await supabase
-      .from('subcontractor_addendums')
-      .select('addendum_no, created_at')
-      .eq('contract_id', contractId)
-      .order('addendum_no', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    setLatestAddendum(addData || null);
+    try {
+      const { data: addData } = await supabase
+        .from('subcontractor_addendums')
+        .select('addendum_no, created_at')
+        .eq('contract_id', contractId)
+        .order('addendum_no', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      setLatestAddendum(addData || null);
+    } catch (err) {
+      console.error('Gagal memuat addendum terakhir:', err);
+      setLatestAddendum(null);
+    }
   };
 
   const handleSelectSPK = async (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -212,6 +217,7 @@ export function BAPPView({ projectId, spks, showToast, onSuccess }: BAPPViewProp
   };
 
   const handlePrint = async () => {
+    if (saving) return;
     const printElement = document.getElementById('bapp-print-area');
     if (!printElement || !data || !sakResult) return;
 
@@ -323,17 +329,18 @@ export function BAPPView({ projectId, spks, showToast, onSuccess }: BAPPViewProp
   };
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isDeleting) return;
     setIsDeleting(true);
     try {
       const dataToDelete = history.find((h) => h.id === deleteTarget);
       await deleteBAPPDocument(deleteTarget);
 
       if (dataToDelete?.bputk_id) {
-        await supabase
+        const { error: unlockErr } = await supabase
           .from('bputk_documents')
           .update({ is_billed: false })
           .eq('id', dataToDelete.bputk_id);
+        if (unlockErr) console.error('Gagal membuka kunci BPUTK:', unlockErr.message);
       }
 
       showToast('Dokumen berhasil dihapus. BPUTK telah dibuka kembali.', 'success');

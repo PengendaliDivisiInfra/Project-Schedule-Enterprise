@@ -37,6 +37,7 @@ export function ReceiptModal({ isOpen, onClose, invoice, onSuccess, showToast }:
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     if (form.amount <= 0 || form.amount > invoice.outstanding) {
       showToast('Jumlah tidak valid atau melebihi sisa tagihan', 'error');
       return;

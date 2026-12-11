@@ -61,6 +61,7 @@ export function TerminFormModal({
   if (!isOpen) return null;
 
   const handlePullBakpProgress = async () => {
+    if (pullingBakp) return;
     setPullingBakp(true);
     try {
       const bakp = await getVerifiedBakpProgress(
@@ -89,6 +90,7 @@ export function TerminFormModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     try {
       const dynamicCoa = {

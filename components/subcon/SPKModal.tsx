@@ -64,6 +64,24 @@ export function SPKModal({ isOpen, onClose, projectId, subcontractors, onSuccess
     setForm({ ...form, subcontractor_id: vendorId, pph_pct: selectedVendor?.pph_rate ?? 1.75 });
   };
 
+  const [ktpPreviewUrl, setKtpPreviewUrl] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    if (!isOpen || !form.ktp_url) {
+      setKtpPreviewUrl('');
+      return;
+    }
+    getSignedFileUrl('ktp_documents', form.ktp_url, SIGNED_URL_EXPIRY_SECONDS)
+      .then((url) => {
+        if (active) setKtpPreviewUrl(url);
+      })
+      .catch(() => {
+        if (active) setKtpPreviewUrl('');
+      });
+    return () => { active = false; };
+  }, [isOpen, form.ktp_url]);
+
   const handleTaxModeChange = (mode: 'EXCLUDE' | 'INCLUDE' | 'NON_PAJAK') => {
     if (mode === 'NON_PAJAK') setForm({ ...form, tax_mode: mode, ppn_pct: 0, pph_pct: 0 });
     else setForm({ ...form, tax_mode: mode });
@@ -84,20 +102,6 @@ export function SPKModal({ isOpen, onClose, projectId, subcontractors, onSuccess
 
   const grandTotalAsli = dpp + ppnNominal;
   const totalValueBulat = roundSPK_Thousands(grandTotalAsli);
-
-  const [ktpPreviewUrl, setKtpPreviewUrl] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    if (!form.ktp_url) {
-      setKtpPreviewUrl('');
-      return;
-    }
-    getSignedFileUrl('ktp_documents', form.ktp_url, SIGNED_URL_EXPIRY_SECONDS).then((url) => {
-      if (active) setKtpPreviewUrl(url);
-    });
-    return () => { active = false; };
-  }, [form.ktp_url]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -122,6 +126,7 @@ export function SPKModal({ isOpen, onClose, projectId, subcontractors, onSuccess
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     if (isUploading) return showToast('Tunggu proses upload KTP selesai', 'error');
     if (!form.subcontractor_id) return showToast('Pilih vendor subkon terlebih dahulu', 'error');
     if (totalValueBulat <= 0) return showToast('Total nilai SPK harus lebih dari 0', 'error');

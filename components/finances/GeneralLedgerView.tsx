@@ -40,6 +40,10 @@ export default function GeneralLedgerView({ projectId }: { projectId: string }) 
 
   useEffect(() => {
     if (projectId) fetchLedger();
+    else {
+      setEntries([]);
+      setLoading(false);
+    }
   }, [projectId]);
 
   // Agregasi Saldo per Akun (Untuk Ringkasan Atas)

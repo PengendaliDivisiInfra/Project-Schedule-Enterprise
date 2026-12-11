@@ -204,8 +204,8 @@ export async function getBAPPData(contractId: string, startDate: string, endDate
       projects ( name, location, company_name, contractor_address, contractor_pic_name, contractor_pic_title, logo_url )
     `)
     .eq('id', contractId)
-    .single();
-  if (cError) throw new Error(cError.message);
+    .maybeSingle();
+  if (cError || !contract) throw new Error(cError?.message || 'Kontrak SPK tidak ditemukan.');
 
   const { data: baopData } = await supabase
     .from('baop_documents')
@@ -325,8 +325,8 @@ export async function getBAOPData(contractId: string, startDate: string, endDate
       projects ( name, location, company_name, contractor_address, contractor_pic_name, contractor_pic_title, logo_url, contract_number )
     `)
     .eq('id', contractId)
-    .single();
-  if (cError) throw new Error(cError.message);
+    .maybeSingle();
+  if (cError || !contract) throw new Error(cError?.message || 'Kontrak SPK tidak ditemukan.');
 
   const { data: opnames, error: oError } = await supabase
     .from('subcon_opnames')
@@ -386,8 +386,8 @@ export async function getBPUTKData(contractId: string, startDate: string, endDat
       projects ( name, location, company_name, contractor_address, logo_url )
     `)
     .eq('id', contractId)
-    .single();
-  if (cError) throw new Error(cError.message);
+    .maybeSingle();
+  if (cError || !contract) throw new Error(cError?.message || 'Kontrak SPK tidak ditemukan.');
 
   const { data: spkItems, error: iError } = await supabase
     .from('subcontractor_spk_items')

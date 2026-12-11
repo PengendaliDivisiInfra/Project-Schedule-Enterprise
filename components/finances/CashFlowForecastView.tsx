@@ -70,7 +70,7 @@ export default function CashFlowForecastView({ projectId }: { projectId: string 
           .from('projects')
           .select('name, contract_number, contractor_name, company_name, contractor_address, logo_url')
           .eq('id', projectId)
-          .single();
+          .maybeSingle();
         if (proj) setProjectData(proj);
 
       } catch (err) {
@@ -80,13 +80,14 @@ export default function CashFlowForecastView({ projectId }: { projectId: string 
       }
     }
     if (projectId) load();
+    else setLoading(false);
   }, [projectId]);
 
   const formatRp = (num: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(num || 0);
   const formatNum = (num: number) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(num || 0);
 
   const handlePrintForecast = async () => {
-    if (!data || !projectData) return;
+    if (isPrinting || !data || !projectData) return;
     setIsPrinting(true);
 
     try {

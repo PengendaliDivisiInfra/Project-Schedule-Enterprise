@@ -173,6 +173,7 @@ export function KwitansiView({ projectId, projectData, spks, showToast }: { proj
   const totalNet = totalGross - totalDeduction;
 
   const handleSaveAndPrint = async () => {
+    if (isSaving) return;
     if (!form.contractId) return showToast('Pilih Mandor terlebih dahulu', 'error');
     setIsSaving(true);
     try {
@@ -181,7 +182,7 @@ export function KwitansiView({ projectId, projectData, spks, showToast }: { proj
         total_gross: totalGross, total_deduction: totalDeduction, total_net: totalNet, details: coaList.filter(c => c.isChecked), status: 'PENDING'
       }]);
       if (error) throw error;
-      fetchHistory();
+      await fetchHistory();
       showToast('Kwitansi berhasil disimpan. Masuk ke antrean pembayaran.', 'success');
       await handlePrint();
     } catch (error: any) {
@@ -192,13 +193,14 @@ export function KwitansiView({ projectId, projectData, spks, showToast }: { proj
   };
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isDeleting) return;
     setIsDeleting(true);
     try {
       const { error } = await supabase.from('subcon_receipts').update({ status: 'VOID', voided_at: new Date().toISOString() }).eq('id', deleteTarget);
       if (error) throw error;
       showToast('Kwitansi dibatalkan (VOID). Data hilang dari Antrean Persetujuan.', 'success');
-      fetchHistory(); setDeleteTarget(null);
+      setDeleteTarget(null);
+      await fetchHistory();
     } catch (error: any) {
       showToast(error.message, 'error');
     } finally {

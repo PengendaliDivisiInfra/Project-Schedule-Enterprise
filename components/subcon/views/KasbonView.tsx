@@ -89,7 +89,11 @@ export function KasbonView({ projectId, projectData, spks, showToast }: KasbonVi
   const [isDeleting, setIsDeleting] = useState(false);
 
   const loadHistory = async () => {
-    if (!projectId) return;
+    if (!projectId) {
+      setHistory([]);
+      setLoadingHistory(false);
+      return;
+    }
     setLoadingHistory(true);
     try {
       const data = await getAllKasbonHistory(projectId);
@@ -167,6 +171,7 @@ export function KasbonView({ projectId, projectData, spks, showToast }: KasbonVi
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     if (!form.contract_id) {
       showToast('Silakan pilih Mandor / SPK terlebih dahulu', 'error');
       return;
@@ -214,7 +219,7 @@ export function KasbonView({ projectId, projectData, spks, showToast }: KasbonVi
   };
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isDeleting) return;
     setIsDeleting(true);
     try {
       await softDeleteSubconPayment(

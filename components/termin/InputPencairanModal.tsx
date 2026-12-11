@@ -43,6 +43,10 @@ export function InputPencairanModal({ isOpen, onClose, terminData, onSuccess, sh
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    if (!form.sp2d_number.trim()) {
+      return showToast('Nomor SP2D wajib diisi', 'error');
+    }
     setLoading(true);
 
     try {

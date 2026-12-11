@@ -34,6 +34,10 @@ export function ContractFormModal({ isOpen, onClose, projectId, onSuccess, showT
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    if (!Number.isFinite(Number(form.contract_value)) || Number(form.contract_value) <= 0) {
+      return showToast('Nilai kontrak harus lebih besar dari Rp 0', 'error');
+    }
     setLoading(true);
     try {
       await createContract({

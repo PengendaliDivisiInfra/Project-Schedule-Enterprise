@@ -269,7 +269,7 @@ export async function receiveGoods(
     .from('purchase_order_items')
     .select('received_qty')
     .eq('id', poItemId)
-    .single();
+    .maybeSingle();
     
   const newReceivedQty = (currentItem?.received_qty || 0) + receivedQty;
   
@@ -284,15 +284,15 @@ export async function receiveGoods(
     .from('purchase_order_items')
     .select('hsd_id')
     .eq('id', poItemId)
-    .single();
-    
-  if (itemData) {
+    .maybeSingle();
+
+  if (itemData?.hsd_id) {
     let { data: inv } = await supabase
       .from('inventory_materials')
       .select('id')
       .eq('project_id', projectId)
       .eq('hsd_id', itemData.hsd_id)
-      .single();
+      .maybeSingle();
     
     if (!inv) {
       const { data: newInv } = await supabase

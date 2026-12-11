@@ -67,6 +67,10 @@ export function SubcontractorModal({ isOpen, onClose, projectId, onSuccess, show
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    if (!String(form.company_name || '').trim()) {
+      return showToast('Nama perusahaan / mandor wajib diisi', 'error');
+    }
     setLoading(true);
     try {
       if (isEditMode && editingSubcon) {

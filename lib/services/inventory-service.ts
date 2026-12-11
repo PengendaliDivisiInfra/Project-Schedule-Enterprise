@@ -71,7 +71,7 @@ export async function recordTransaction(
 ) {
   if (quantity <= 0) throw new Error("Jumlah transaksi harus lebih besar dari 0.");
 
-  let { data: inv } = await supabase.from('inventory_materials').select('id').eq('project_id', projectId).eq('hsd_id', hsdId).single();
+  let { data: inv } = await supabase.from('inventory_materials').select('id').eq('project_id', projectId).eq('hsd_id', hsdId).maybeSingle();
   if (!inv) {
     const { data: newInv, error: createError } = await supabase.from('inventory_materials').insert({ project_id: projectId, hsd_id: hsdId, stok_on_hand: 0 }).select('id').single();
     if (createError) throw new Error(createError.message);
@@ -87,7 +87,7 @@ export async function recordTransaction(
   if (trxError) throw new Error(trxError.message);
 
   if (type === 'OUT') {
-    const { data: hsd } = await supabase.from('master_hsd').select('harga_dasar').eq('id', hsdId).single();
+    const { data: hsd } = await supabase.from('master_hsd').select('harga_dasar').eq('id', hsdId).maybeSingle();
     const costAmount = quantity * (hsd?.harga_dasar || 0);
     await supabase.from('actual_costs').insert({
       project_id: projectId, task_id: taskId || null, resource_type: resourceType, 
@@ -131,7 +131,7 @@ export async function voidTransaction(transactionId: string, inventoryId: string
   if (trxError) throw new Error(trxError.message);
 
   if (inventoryId) {
-    const { data: inv } = await supabase.from('inventory_materials').select('stok_on_hand').eq('id', inventoryId).single();
+    const { data: inv } = await supabase.from('inventory_materials').select('stok_on_hand').eq('id', inventoryId).maybeSingle();
     if (inv) {
       const adjustment = type === 'IN' ? -qty : qty; 
       await supabase.from('inventory_materials').update({ stok_on_hand: inv.stok_on_hand + adjustment }).eq('id', inventoryId);
@@ -163,8 +163,8 @@ export async function getMaterialHistory(inventoryId: string): Promise<Inventory
 export async function updateTransaction(transactionId: string, newQty: number, newNotes: string, oldQty: number, type: 'IN' | 'OUT', inventoryId: string) {
   if (newQty <= 0) throw new Error("Jumlah koreksi harus lebih besar dari 0.");
   
-  const { data: originalTrx, error: fetchError } = await supabase.from('inventory_transactions').select('reference, notes').eq('id', transactionId).single();
-  if (fetchError) throw new Error("Gagal memvalidasi transaksi.");
+  const { data: originalTrx, error: fetchError } = await supabase.from('inventory_transactions').select('reference, notes').eq('id', transactionId).maybeSingle();
+  if (fetchError || !originalTrx) throw new Error("Gagal memvalidasi transaksi (data tidak ditemukan).");
 
   const isFromPO = originalTrx?.reference?.includes('PO') || originalTrx?.notes?.includes('Penerimaan');
   if (isFromPO) throw new Error("AKSES DITOLAK: Transaksi dari PO/BBM tidak bisa diedit di sini. Gunakan VOID.");
@@ -176,7 +176,7 @@ export async function updateTransaction(transactionId: string, newQty: number, n
   const adjustment = type === 'IN' ? diff : -diff;
   
   if (adjustment !== 0 && inventoryId) {
-    const { data: inv } = await supabase.from('inventory_materials').select('stok_on_hand').eq('id', inventoryId).single();
+    const { data: inv } = await supabase.from('inventory_materials').select('stok_on_hand').eq('id', inventoryId).maybeSingle();
     if (inv) await supabase.from('inventory_materials').update({ stok_on_hand: inv.stok_on_hand + adjustment }).eq('id', inventoryId);
   }
 }

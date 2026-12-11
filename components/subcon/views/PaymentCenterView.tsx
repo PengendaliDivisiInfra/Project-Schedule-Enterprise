@@ -54,7 +54,11 @@ export function PaymentCenterView({ projectId, showToast }: PaymentCenterViewPro
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
 
   const loadPayments = async () => {
-    if (!projectId) return;
+    if (!projectId) {
+      setItems([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await listAllProjectPayments(projectId);
@@ -71,7 +75,7 @@ export function PaymentCenterView({ projectId, showToast }: PaymentCenterViewPro
   }, [projectId]);
 
   const handleAuthorizePayment = async (targetStatus: 'Approved' | 'Paid') => {
-    if (!reviewItem) return;
+    if (!reviewItem || isProcessingPay) return;
     if (!auditChecked) {
       showToast('Centang verifikasi kepatuhan SAK/KUP terlebih dahulu', 'error');
       return;
@@ -97,7 +101,7 @@ export function PaymentCenterView({ projectId, showToast }: PaymentCenterViewPro
   };
 
   const handleConfirmAction = async () => {
-    if (!actionModal) return;
+    if (!actionModal || isSubmittingAction) return;
     if (actionModal.type === 'VOID' && !reason.trim()) {
       showToast('Alasan pembatalan wajib diisi', 'error');
       return;

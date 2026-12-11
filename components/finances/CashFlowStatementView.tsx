@@ -179,16 +179,17 @@ export default function CashFlowStatementView({ projectId }: { projectId: string
   }, [projectId, startDate, endDate]);
 
   const handlePrintAndSave = async () => {
-    if (!data || !projectId) return;
+    if (isPrinting || !data || !projectId) return;
     setIsPrinting(true);
-    
+
     try {
       const { data: { user } } = await supabase.auth.getUser();
-      await supabase.from('cash_flow_snapshots').insert([{
+      const { error: snapErr } = await supabase.from('cash_flow_snapshots').insert([{
         project_id: projectId, period_start: startDate, period_end: endDate, data: data, created_by: user?.id
       }]);
+      if (snapErr) console.error('Gagal menyimpan snapshot arus kas:', snapErr.message);
 
-      const { data: project } = await supabase.from('projects').select('*').eq('id', projectId).single();
+      const { data: project } = await supabase.from('projects').select('*').eq('id', projectId).maybeSingle();
       const branding = resolveProjectBranding(project);
       const companyName = escapePrintHtml(branding.companyName);
       const companyAddress = escapePrintHtml(branding.companyAddress);

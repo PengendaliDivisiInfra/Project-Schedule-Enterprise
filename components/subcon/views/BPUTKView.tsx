@@ -223,7 +223,7 @@ export function BPUTKView({ projectId, spks, showToast }: BPUTKViewProps) {
   const fin = getFinancials();
 
   const handleSaveProgress = async () => {
-    if (!data || !currentData || isReprint) return;
+    if (saving || !data || !currentData || isReprint) return;
     setSaving(true);
     try {
       const isOverlap = await checkOverlappingOpnames(form.contractId, form.tglMulai, form.tglSelesai);
@@ -240,6 +240,7 @@ export function BPUTKView({ projectId, spks, showToast }: BPUTKViewProps) {
   };
 
   const processSave = async () => {
+    if (saving || !currentData) return;
     setSaving(true);
     setShowOverlapModal(false);
     try {
@@ -257,6 +258,7 @@ export function BPUTKView({ projectId, spks, showToast }: BPUTKViewProps) {
   };
 
   const handlePrint = async () => {
+    if (loading) return;
     const printElement = document.getElementById('bputk-print-area');
     if (!printElement || !currentData || !fin) return;
 
@@ -264,9 +266,10 @@ export function BPUTKView({ projectId, spks, showToast }: BPUTKViewProps) {
       setLoading(true);
       if (!isReprint) {
         if (editTarget) {
-          await supabase.from('bputk_documents').update({
+          const { error: updErr } = await supabase.from('bputk_documents').update({
             bputk_number: form.nomorBPUTK, period_start: form.tglMulai, period_end: form.tglSelesai, total_value: fin.Net_transfer, tax_mode: fin.taxMode, nilai_dpp: fin.C_dpp, nilai_ppn: fin.D_ppn, nilai_pph: fin.F_pph42, signatures: signatures
           }).eq('id', editTarget.id);
+          if (updErr) throw new Error(updErr.message);
           showToast('BPUTK berhasil diperbarui', 'success');
           setEditTarget(null);
         } else {
@@ -274,7 +277,7 @@ export function BPUTKView({ projectId, spks, showToast }: BPUTKViewProps) {
             project_id: projectId, contract_id: form.contractId, bputk_number: form.nomorBPUTK, period_start: form.tglMulai, period_end: form.tglSelesai, total_value: fin.Net_transfer, tax_mode: fin.taxMode, nilai_dpp: fin.C_dpp, nilai_ppn: fin.D_ppn, nilai_pph: fin.F_pph42, signatures: signatures
           });
         }
-        loadHistory();
+        await loadHistory();
       }
 
       const htmlContent = printElement.innerHTML;
@@ -343,7 +346,7 @@ export function BPUTKView({ projectId, spks, showToast }: BPUTKViewProps) {
   };
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isDeleting) return;
     setIsDeleting(true);
     try {
       await deleteBPUTKDocument(deleteTarget);
@@ -534,7 +537,7 @@ export function BPUTKView({ projectId, spks, showToast }: BPUTKViewProps) {
                       <td className="text-right">{item.volKontrak.toLocaleString('id-ID')}</td>
                       <td className="text-right">{item.hargaSatuan.toLocaleString('id-ID')}</td>
                       <td className="text-right">{item.jumlahKontrak.toLocaleString('id-ID')}</td>
-                      <td className="text-center">{item.bobot.toFixed(2)}%</td>
+                      <td className="text-center">{(Number(item.bobot) || 0).toFixed(2)}%</td>
                       <td className="text-right">{item.volLalu.toLocaleString('id-ID')}</td>
                       <td className="text-right">{item.nilaiLalu.toLocaleString('id-ID')}</td>
                       
@@ -571,7 +574,7 @@ export function BPUTKView({ projectId, spks, showToast }: BPUTKViewProps) {
                 <tr className="bg-gray font-bold">
                   <td colSpan={5} className="text-right">SUB TOTAL PEMBAYARAN MANDOR :</td>
                   <td className="text-right">{currentData.totalKontrak.toLocaleString('id-ID')}</td>
-                  <td className="text-center">{currentData.totalBobot.toFixed(2)}%</td>
+                  <td className="text-center">{(Number(currentData.totalBobot) || 0).toFixed(2)}%</td>
                   <td></td>
                   <td className="text-right">{currentData.totalNilaiLalu.toLocaleString('id-ID')}</td>
                   <td className="bg-yellow"></td>

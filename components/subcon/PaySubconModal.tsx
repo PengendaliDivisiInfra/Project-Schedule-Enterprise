@@ -52,6 +52,7 @@ export function PaySubconModal({ isOpen, onClose, spk, onSuccess, showToast }: P
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     if (grossAmount <= 0) return showToast('Nominal pembayaran harus lebih dari 0', 'error');
     
     setLoading(true);

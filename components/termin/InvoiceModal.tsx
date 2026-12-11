@@ -43,6 +43,7 @@ export function InvoiceModal({ isOpen, onClose, termin, onSuccess, showToast }: 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     try {
       await issueInvoice({
