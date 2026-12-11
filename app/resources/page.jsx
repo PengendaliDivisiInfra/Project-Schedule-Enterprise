@@ -2,12 +2,100 @@
 import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useProject } from '../../context/ProjectContext';
-import { Users, Search, Edit, Calculator, CheckCircle, XCircle, X, AlertTriangle, Info, HelpCircle, BarChart3, Filter, ShieldCheck, Settings2, Wand2, CalendarClock, ArrowRight, Loader2 } from 'lucide-react';
+import { Users, Search, Edit, Calculator, CheckCircle, XCircle, X, AlertTriangle, Info, HelpCircle, BarChart3, Filter, ShieldCheck, Settings2, Wand2, CalendarClock, ArrowRight, Loader2, HardHat, Truck, Package, BookOpen } from 'lucide-react';
 import { ResourceCostHeader, ResourceCostCells, useCostSummary } from '@/components/resource-plan/ResourceCostColumns';
 import { ResourceHistogram } from '@/components/resource-plan/ResourceHistogram';
 import { generateResourceHistogram } from '@/lib/utils/resource-histogram';
 import { generateLevelingSuggestion } from '@/lib/utils/resource-leveling';
 import { SkeletonLoader } from '@/components/ui/SkeletonLoader';
+
+
+const AHSP_STANDARDS_REFERENCE = [
+  {
+    title: '1. Pasangan Batu (per 1 m³)',
+    ideal: '1 Tukang Batu + 2 Pekerja ≈ 1,33 – 1,67 m³/hari',
+    rows: [
+      { role: 'Pekerja (L.01)', v1: '1,500 OH (Manual)', v2: '1,500 OH (Molen)', note: 'Langsir batu/pasir & aduk mortar' },
+      { role: 'Tukang Batu (L.02)', v1: '0,750 OH (Manual)', v2: '0,600 OH (Molen)', note: 'Susun batu, spesi & kelurusan profil' },
+      { role: 'Kepala Tukang (L.03)', v1: '0,075 OH (Manual)', v2: '0,060 OH (Molen)', note: 'Pengawasan mutu & teknis pasangan' },
+      { role: 'Mandor (L.04)', v1: '0,075 OH (Manual)', v2: '0,150 OH (Molen)', note: 'Pengaturan regu kerja & target harian' },
+    ],
+  },
+  {
+    title: '2. Pengecoran Beton (per 1 m³)',
+    ideal: 'Ready Mix + Concrete Pump: Pekerja lebih efisien (0,400 – 0,600 OH)',
+    rows: [
+      { role: 'Pekerja (L.01)', v1: '1,650 (Manual) / 1,323 (Molen)', v2: '1,000 OH (Ready Mix)', note: 'Penuangan, pemadatan & langsir' },
+      { role: 'Tukang Batu (L.02)', v1: '0,275 (Manual) / 0,189 (Molen)', v2: '0,250 OH (Ready Mix)', note: 'Finishing permukaan & perataan' },
+      { role: 'Kepala Tukang (L.03)', v1: '0,028 (Manual) / 0,019 (Molen)', v2: '0,025 OH (Ready Mix)', note: 'Kontrol elevasi & mutu beton' },
+      { role: 'Mandor (L.04)', v1: '0,083 (Manual) / 0,132 (Molen)', v2: '0,050 OH (Ready Mix)', note: 'Koordinasi pengecoran & ritasi' },
+    ],
+  },
+  {
+    title: '3. Plesteran 15 mm & Plester Siaran (per 1 m²)',
+    ideal: '1 Tukang Batu + 2 Pekerja ≈ 6,67 m²/hari',
+    rows: [
+      { role: 'Pekerja (L.01)', v1: '0,300 OH', v2: 'Sama (1:2 s/d 1:5)', note: 'Ayak pasir, aduk spesi, siram bidang' },
+      { role: 'Tukang Batu (L.02)', v1: '0,150 OH', v2: 'Sama (Plester/Siar)', note: 'Kepalaan, tempel adukan, bentuk nat' },
+      { role: 'Kepala Tukang (L.03)', v1: '0,015 OH', v2: 'Sama', note: 'Cek kerataan, ketebalan & garis nat' },
+      { role: 'Mandor (L.04)', v1: '0,015 OH', v2: 'Sama', note: 'Kontrol target luasan harian' },
+    ],
+  },
+  {
+    title: '4. Pasangan Bata (per 1 m²)',
+    ideal: 'Bata Merah: 1 Tukang + 3 Pekerja ≈ 10 m²/hari | Hebel: 1 Tukang + 2 Pekerja ≈ 15 m²/hari',
+    rows: [
+      { role: 'Pekerja (L.01)', v1: '0,300 OH (Bata Merah ½)', v2: '0,134 OH (Bata Ringan/Hebel)', note: 'Langsir bata & aduk mortar' },
+      { role: 'Tukang Batu (L.02)', v1: '0,100 OH (Bata Merah ½)', v2: '0,067 OH (Bata Ringan/Hebel)', note: 'Pemasangan & lot vertikal' },
+      { role: 'Kepala Tukang (L.03)', v1: '0,010 OH (Bata Merah ½)', v2: '0,007 OH (Bata Ringan/Hebel)', note: 'Kontrol siku & ketegakan' },
+      { role: 'Mandor (L.04)', v1: '0,015 OH (Bata Merah ½)', v2: '0,007 OH (Bata Ringan/Hebel)', note: 'Pengaturan progres dinding' },
+    ],
+  },
+];
+
+const AHSP_GENERAL_WORKS = [
+  { name: 'Acian Dinding / Beton', unit: 'm²', pekerja: '0,200', tukang: '0,100', kepTukang: '0,010', mandor: '0,010' },
+  { name: 'Pembesian (Besi Polos / Ulir)', unit: 'kg', pekerja: '0,007', tukang: '0,007 (Besi)', kepTukang: '0,0007', mandor: '0,0004' },
+  { name: 'Pemasangan Wiremesh', unit: 'kg', pekerja: '0,0025', tukang: '0,0025 (Besi)', kepTukang: '0,0003', mandor: '0,0001' },
+  { name: 'Bekisting Pondasi / Sloof', unit: 'm²', pekerja: '0,520', tukang: '0,260 (Kayu)', kepTukang: '0,026', mandor: '0,026' },
+  { name: 'Bekisting Kolom / Balok', unit: 'm²', pekerja: '0,660', tukang: '0,330 (Kayu)', kepTukang: '0,033', mandor: '0,033' },
+  { name: 'Galian Tanah Biasa (Manual < 1 m)', unit: 'm³', pekerja: '0,750', tukang: '-', kepTukang: '-', mandor: '0,025' },
+  { name: 'Urugan Pasir Padat (Manual)', unit: 'm³', pekerja: '0,300', tukang: '-', kepTukang: '-', mandor: '0,010' },
+  { name: 'Pasangan Batu Kosong (Aanstamping)', unit: 'm³', pekerja: '0,780', tukang: '0,390 (Batu)', kepTukang: '0,039', mandor: '0,039' },
+];
+
+function classifyResourceCategory(req) {
+  const rType = String(req?.resource_type || '').toLowerCase();
+  const rName = String(req?.resource_name || '').toLowerCase();
+  const unit = String(req?.unit || '').trim().toLowerCase();
+
+  if (
+    rType.includes('bahan') ||
+    rType.includes('material')
+  ) {
+    return 'material';
+  }
+  if (
+    rType.includes('tenaga') ||
+    rType.includes('upah') ||
+    rType.includes('labor') ||
+    rType.includes('work') ||
+    rType.includes('manpower') ||
+    ['oh', 'org', 'orang', 'orang-hari', 'man-day'].includes(unit) ||
+    /\b(pekerja|tukang|mandor|operator|helper|kenek|sopir|driver)\b/.test(rName)
+  ) {
+    return 'labor';
+  }
+  if (
+    rType.includes('alat') ||
+    rType.includes('equipment') ||
+    rType.includes('cost') ||
+    ['jam', 'hm', 'hour', 'jam kerja', 'jam alat', 'sewa'].includes(unit)
+  ) {
+    return 'equipment';
+  }
+  return 'material';
+}
 
 export default function ResourcesPage() {
   const { activeProjectId } = useProject();
@@ -16,6 +104,9 @@ export default function ResourcesPage() {
   const [planData, setPlanData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [planCategoryFilter, setPlanCategoryFilter] = useState('ALL'); // ALL | labor | equipment | material
+  const [detailModalRow, setDetailModalRow] = useState(null);
+  const [isAhspGuideOpen, setIsAhspGuideOpen] = useState(false);
   
   const [manualLimit, setManualLimit] = useState(''); 
   const [isEditingLimit, setIsEditingLimit] = useState(false);
@@ -105,37 +196,124 @@ export default function ResourcesPage() {
             const task = safeTasks.find(t => req.task_id && t.id === req.task_id)
               || safeTasks.find(t => t.wbs_code === req.wbs_code);
           
-          if (task && task.volume > 0) {
-            const actualVol = task.actual_vol || (task.volume * (task.progress_percent / 100));
-            const sisaVolume = Math.max(0, task.volume - actualVol);
-            
-            const sisaHari = task.end_date ? Math.max(1, Math.ceil((new Date(task.end_date) - new Date()) / (1000 * 60 * 60 * 24))) : 1;
-            const targetHarianVol = sisaVolume / sisaHari;
-            
-            const totalRequirement = Number(req.total_requirement) || 0;
-            const proporsiSisa = sisaVolume / task.volume;
-            const sisaTotalKebutuhan = totalRequirement * proporsiSisa;
-            
-            const dailyReq = sisaTotalKebutuhan / sisaHari;
-            const kapasitasNyataPerTim = Number(req.capacity_per_day) || 1; 
-            const jumlahTim = dailyReq / kapasitasNyataPerTim;
+          const resourceCategory = classifyResourceCategory(req);
+          const unitLower = String(req?.unit || '').trim().toLowerCase();
 
+          if (task && Number(task.volume) > 0) {
+            const volTotal = Number(task.volume) || 0;
+            const progPct = Number(task.progress_percent) || 0;
+            const hasExplicitActual =
+              task.actual_vol !== null &&
+              task.actual_vol !== undefined &&
+              Number.isFinite(Number(task.actual_vol)) &&
+              Math.abs((Number(task.actual_vol) / volTotal) * 100 - progPct) <= 0.02;
+            const actualVol = hasExplicitActual
+              ? Math.min(volTotal, Math.max(0, Number(task.actual_vol)))
+              : volTotal * (progPct / 100);
+            const sisaVolume = Math.max(0, volTotal - actualVol);
+
+            const endDt = task.end_date ? new Date(task.end_date) : null;
+            const sisaHari = endDt && !isNaN(endDt.getTime())
+              ? Math.max(1, Math.ceil((endDt - new Date()) / (1000 * 60 * 60 * 24)))
+              : 1;
+            const targetHarianVol = sisaVolume / sisaHari;
+
+            const totalRequirement = Number(req.total_requirement) || 0;
+            const proporsiSisa = sisaVolume / volTotal;
+            const sisaTotalKebutuhan = totalRequirement * proporsiSisa;
+            const dailyReq = sisaTotalKebutuhan / sisaHari;
+
+            let divisor = 1;
+            let kebutuhanOperasional = dailyReq;
+            let displayUnitLabel = req.unit ? `${req.unit}/hr` : 'unit/hr';
+            let formulaNote = '';
+            let jumlahTim = 0;
             let rekomendasi = 'Normal';
-            if (jumlahTim > 3) rekomendasi = 'Shift';
-            else if (jumlahTim > 2) rekomendasi = 'Lembur';
+
+            if (resourceCategory === 'labor') {
+              // Standar AHSP PUPR: 1 OH = 1 Orang bekerja 1 hari penuh (8 jam). Tidak boleh dibagi 8 lagi!
+              const isHourUnit = ['jam', 'hour', 'jam kerja'].includes(unitLower);
+              divisor = isHourUnit ? (Number(req.capacity_per_day) || 8) : 1;
+              kebutuhanOperasional = dailyReq / divisor;
+              jumlahTim = kebutuhanOperasional;
+              displayUnitLabel = 'Orang';
+              formulaNote = isHourUnit
+                ? `(${sisaTotalKebutuhan.toFixed(2)} ${req.unit || 'Jam'} ÷ ${sisaHari} hari) ÷ ${divisor} jam/hari`
+                : `${sisaTotalKebutuhan.toFixed(2)} ${req.unit || 'OH'} ÷ ${sisaHari} hari (1 OH = 1 Orang/hari)`;
+
+              if (jumlahTim > 12) rekomendasi = 'Shift';
+              else if (jumlahTim > 6) rekomendasi = 'Lembur';
+              else rekomendasi = 'Normal';
+            } else if (resourceCategory === 'equipment') {
+              // Peralatan bersatuan Jam/HM dibagi jam kerja efektif alat per hari (default 8 jam/hari) -> Unit Alat
+              const isHourUnit = ['jam', 'hm', 'hour', 'jam kerja', 'jam alat'].includes(unitLower);
+              divisor = isHourUnit ? (Number(req.capacity_per_day) || 8) : 1;
+              kebutuhanOperasional = dailyReq / divisor;
+              jumlahTim = kebutuhanOperasional;
+              displayUnitLabel = 'Unit Alat';
+              formulaNote = isHourUnit
+                ? `(${sisaTotalKebutuhan.toFixed(2)} ${req.unit || 'Jam'} ÷ ${sisaHari} hari) ÷ ${divisor} jam/unit/hari`
+                : `${sisaTotalKebutuhan.toFixed(2)} ${req.unit || 'Unit'} ÷ ${sisaHari} hari`;
+
+              if (jumlahTim > 3) rekomendasi = 'Shift';
+              else if (jumlahTim > 2) rekomendasi = 'Lembur';
+              else rekomendasi = 'Normal';
+            } else {
+              // Material / Bahan adalah kebutuhan pasokan logistik per hari, BUKAN Tim orang/alat
+              divisor = 1;
+              kebutuhanOperasional = dailyReq;
+              jumlahTim = 0;
+              displayUnitLabel = `${req.unit || 'unit'}/hr`;
+              formulaNote = `${sisaTotalKebutuhan.toFixed(2)} ${req.unit || ''} ÷ ${sisaHari} hari (Pasokan Material/Logistik)`;
+              rekomendasi = 'Logistik';
+            }
 
             return {
-              ...req, task_id: task.id, start_date: task.start_date, end_date: task.end_date,
-              remaining_volume: sisaVolume, remaining_days: sisaHari, daily_requirement: dailyReq,
-              sisa_volume: sisaVolume, sisa_hari: sisaHari, target_harian_vol: targetHarianVol,
+              ...req,
+              task_id: task.id,
+              task_volume: volTotal,
+              task_progress_percent: progPct,
+              start_date: task.start_date,
+              end_date: task.end_date,
+              resource_category: resourceCategory,
+              capacity_divisor: divisor,
+              daily_display_value: isNaN(kebutuhanOperasional) ? 0 : kebutuhanOperasional,
+              daily_display_unit: displayUnitLabel,
+              rounded_headcount: kebutuhanOperasional > 0 ? Math.ceil(kebutuhanOperasional) : 0,
+              formula_note: formulaNote,
+              remaining_volume: sisaVolume,
+              remaining_days: sisaHari,
+              daily_requirement: dailyReq,
+              sisa_volume: sisaVolume,
+              sisa_hari: sisaHari,
+              target_harian_vol: targetHarianVol,
               sisa_total_kebutuhan: isNaN(sisaTotalKebutuhan) ? 0 : sisaTotalKebutuhan,
-              jumlah_tim: jumlahTim, rekomendasi: rekomendasi
+              jumlah_tim: isNaN(jumlahTim) ? 0 : jumlahTim,
+              rekomendasi: rekomendasi
             };
           }
-          return { 
-            ...req, task_id: task?.id, start_date: task?.start_date, end_date: task?.end_date,
-            remaining_volume: 0, remaining_days: 1, daily_requirement: 0, sisa_volume: 0, sisa_hari: 1, 
-            target_harian_vol: 0, sisa_total_kebutuhan: 0, jumlah_tim: 0, rekomendasi: 'Normal' 
+          return {
+            ...req,
+            task_id: task?.id,
+            task_volume: Number(task?.volume) || 0,
+            task_progress_percent: Number(task?.progress_percent) || 0,
+            start_date: task?.start_date,
+            end_date: task?.end_date,
+            resource_category: resourceCategory,
+            capacity_divisor: 1,
+            daily_display_value: 0,
+            daily_display_unit: resourceCategory === 'labor' ? 'Orang' : resourceCategory === 'equipment' ? 'Unit Alat' : `${req.unit || 'unit'}/hr`,
+            rounded_headcount: 0,
+            formula_note: 'Volume pekerjaan belum diisi atau sudah selesai 100%',
+            remaining_volume: 0,
+            remaining_days: 1,
+            daily_requirement: 0,
+            sisa_volume: 0,
+            sisa_hari: 1,
+            target_harian_vol: 0,
+            sisa_total_kebutuhan: 0,
+            jumlah_tim: 0,
+            rekomendasi: resourceCategory === 'material' ? 'Logistik' : 'Normal'
           };
         });
 
@@ -150,8 +328,14 @@ export default function ResourcesPage() {
   };
 
   const histogramData = useMemo(() => {
-    const uniqueTasks = planData.reduce((acc, current) => {
-      if (!acc.find(item => item.wbs_code === current.wbs_code)) acc.push(current);
+    const operationalRows = planData.filter(p => p.resource_category !== 'material' && p.jumlah_tim > 0);
+    const uniqueTasks = operationalRows.reduce((acc, current) => {
+      const existing = acc.find(item => item.wbs_code === current.wbs_code);
+      if (!existing) {
+        acc.push({ ...current });
+      } else {
+        existing.jumlah_tim = Math.max(Number(existing.jumlah_tim) || 0, Number(current.jumlah_tim) || 0);
+      }
       return acc;
     }, []);
     return generateResourceHistogram(uniqueTasks);
@@ -180,7 +364,7 @@ export default function ResourcesPage() {
     if (maxDayTeams <= histogramThreshold) return { deficitTasks: [], peakDate: peakDateStr };
 
     const activeTasks = planData.filter(p => {
-      if (!p.start_date || !p.end_date || p.resource_type === 'Bahan' || p.jumlah_tim <= 0) return false;
+      if (!p.start_date || !p.end_date || p.resource_category === 'material' || p.jumlah_tim <= 0) return false;
       const sDate = new Date(p.start_date);
       const eDate = new Date(p.end_date);
       if (isNaN(sDate.getTime()) || isNaN(eDate.getTime())) return false;
@@ -258,10 +442,50 @@ export default function ResourcesPage() {
     String(r?.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
     String(r?.role || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
-  const filteredPlan = (Array.isArray(planData) ? planData : []).filter(p =>
-    String(p?.task_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-    String(p?.resource_type || '').toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const planCounts = useMemo(() => {
+    const safe = Array.isArray(planData) ? planData : [];
+    return {
+      all: safe.length,
+      labor: safe.filter(p => p.resource_category === 'labor').length,
+      equipment: safe.filter(p => p.resource_category === 'equipment').length,
+      material: safe.filter(p => p.resource_category === 'material').length,
+    };
+  }, [planData]);
+
+  const wbsCrewMap = useMemo(() => {
+    const map = new Map();
+    (Array.isArray(planData) ? planData : []).forEach(p => {
+      const key = p.wbs_code || 'UNKNOWN';
+      if (!map.has(key)) {
+        map.set(key, {
+          wbs_code: p.wbs_code,
+          task_name: p.task_name,
+          sisa_volume: p.sisa_volume,
+          sisa_hari: p.sisa_hari,
+          target_harian_vol: p.target_harian_vol,
+          labor: [],
+          equipment: [],
+          material: [],
+        });
+      }
+      const entry = map.get(key);
+      if (p.resource_category === 'labor') entry.labor.push(p);
+      else if (p.resource_category === 'equipment') entry.equipment.push(p);
+      else entry.material.push(p);
+    });
+    return map;
+  }, [planData]);
+
+  const filteredPlan = (Array.isArray(planData) ? planData : []).filter(p => {
+    const matchCategory = planCategoryFilter === 'ALL' || p.resource_category === planCategoryFilter;
+    const q = searchTerm.toLowerCase();
+    const matchSearch =
+      String(p?.task_name || '').toLowerCase().includes(q) ||
+      String(p?.resource_name || '').toLowerCase().includes(q) ||
+      String(p?.resource_type || '').toLowerCase().includes(q) ||
+      String(p?.wbs_code || '').toLowerCase().includes(q);
+    return matchCategory && matchSearch;
+  });
 
   const tabClass = (isActive) =>
     `executive-tab-item ${isActive ? 'executive-tab-active' : ''}`;
@@ -359,8 +583,87 @@ export default function ResourcesPage() {
 
         {activeTab === 'plan' && (
           <>
-            <div className="mb-6">
+            <div className="mb-5">
               <ResourceCostHeader summary={costSummary} />
+            </div>
+
+            {/* PANEL PENJELASAN RUMUS & PERBEDAAN TENAGA vs ALAT vs MATERIAL */}
+            <div className="mb-5 bg-white rounded-2xl border border-indigo-200/80 shadow-sm p-4 md:p-5 space-y-3">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100 shrink-0">
+                    <Info className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-extrabold text-slate-800">
+                      Panduan Perhitungan Kebutuhan Resource (Standar AHSP PUPR)
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Rumus dasar: <b>Sisa Kebutuhan = Sisa Volume × Koefisien AHSP</b>. Klik ikon <Calculator className="w-3.5 h-3.5 inline text-indigo-600 mx-0.5" /> pada baris tabel untuk melihat rincian rumus &amp; komposisi personel Tim per WBS.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsAhspGuideOpen(true)}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors shrink-0"
+                >
+                  <BookOpen className="w-4 h-4" /> Standar Koefisien AHSP &amp; Tim Ideal
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
+                  <div className="font-extrabold text-emerald-800 flex items-center gap-1.5 mb-1">
+                    <HardHat className="w-4 h-4" /> Tenaga Kerja (Orang / Regu)
+                  </div>
+                  <p className="text-emerald-900/80 leading-relaxed">
+                    <b>Rumus:</b> <code className="font-mono font-bold">Sisa Kebutuhan (OH) ÷ Sisa Hari</code>. Karena <b>1 OH = 1 Orang bekerja 1 hari (8 jam)</b>, angka ini langsung menunjukkan <b>jumlah Orang/hari</b> (Pekerja, Tukang, Kepala Tukang, Mandor).
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80">
+                  <div className="font-extrabold text-blue-800 flex items-center gap-1.5 mb-1">
+                    <Truck className="w-4 h-4" /> Peralatan / Alat Berat (Unit)
+                  </div>
+                  <p className="text-blue-900/80 leading-relaxed">
+                    <b>Rumus:</b> <code className="font-mono font-bold">(Sisa Jam ÷ Sisa Hari) ÷ 8 Jam</code>. Menunjukkan <b>jumlah Unit Alat</b> yang harus beroperasi simultan per hari (1 Unit = 8 jam kerja efektif/hari).
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80">
+                  <div className="font-extrabold text-amber-800 flex items-center gap-1.5 mb-1">
+                    <Package className="w-4 h-4" /> Material / Bahan (Pasokan)
+                  </div>
+                  <p className="text-amber-900/80 leading-relaxed">
+                    <b>Rumus:</b> <code className="font-mono font-bold">Sisa Kebutuhan ÷ Sisa Hari</code>. Menunjukkan <b>target pengiriman material per hari</b> (m³/hr, kg/hr, btg/hr) — <b>bukan</b> jumlah tim/shift kerja.
+                  </p>
+                </div>
+              </div>
+
+              {/* FILTER KATEGORI CEPAT */}
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1 mr-1">
+                  <Filter className="w-3.5 h-3.5" /> Filter Kategori:
+                </span>
+                {[
+                  { id: 'ALL', label: `Semua (${planCounts.all})`, activeCls: 'bg-slate-800 text-white border-slate-800' },
+                  { id: 'labor', label: `Tenaga Kerja (${planCounts.labor})`, activeCls: 'bg-emerald-600 text-white border-emerald-600' },
+                  { id: 'equipment', label: `Alat Berat (${planCounts.equipment})`, activeCls: 'bg-blue-600 text-white border-blue-600' },
+                  { id: 'material', label: `Material (${planCounts.material})`, activeCls: 'bg-amber-600 text-white border-amber-600' },
+                ].map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setPlanCategoryFilter(opt.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                      planCategoryFilter === opt.id
+                        ? opt.activeCls
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
@@ -370,13 +673,21 @@ export default function ResourcesPage() {
                     <tr className="text-slate-600 text-xs uppercase tracking-wider">
                       <th className="p-4 font-bold border-b border-slate-300 text-center sticky top-0 bg-slate-50 z-10">WBS</th>
                       <th className="p-4 font-bold border-b border-slate-300 sticky top-0 bg-slate-50 z-10">Uraian Pekerjaan</th>
-                      <th className="p-4 font-bold border-b border-slate-300 sticky top-0 bg-slate-50 z-10">Resource / Crew</th>
+                      <th className="p-4 font-bold border-b border-slate-300 sticky top-0 bg-slate-50 z-10">Resource / Kategori</th>
                       <th className="p-4 font-bold border-b border-slate-300 text-right sticky top-0 bg-slate-50 z-10">Sisa Vol</th>
                       <th className="p-4 font-bold border-b border-slate-300 text-center sticky top-0 bg-slate-50 z-10">Sisa Hari</th>
                       <th className="p-4 font-bold border-b border-slate-300 text-right bg-indigo-50 text-indigo-700 sticky top-0 z-10">Sisa Kebutuhan</th>
                       <th className="p-4 font-bold border-b border-slate-300 text-right bg-blue-50 text-blue-700 sticky top-0 z-10">Target Vol / Hari</th>
-                      <th className="p-4 font-bold border-b border-slate-300 text-right bg-emerald-50 text-emerald-700 sticky top-0 z-10 flex items-center justify-end gap-1" title="Dihitung berdasarkan Asumsi Kapasitas 1 Tim = 10 unit/hari">
-                        Jumlah Tim <HelpCircle className="w-3.5 h-3.5 text-slate-400" />
+                      <th
+                        className="p-4 font-bold border-b border-slate-300 text-right bg-emerald-50 text-emerald-700 sticky top-0 z-10"
+                        title="Tenaga Kerja = Orang/Hari (OH ÷ Sisa Hari) | Alat = Unit/Hari (Jam ÷ Sisa Hari ÷ 8 Jam) | Material = Pasokan/Hari"
+                      >
+                        <div className="flex items-center justify-end gap-1">
+                          Kebutuhan / Hari <HelpCircle className="w-3.5 h-3.5 text-emerald-600" />
+                        </div>
+                        <span className="block text-[9px] font-semibold normal-case text-emerald-700/80">
+                          Orang • Unit Alat • Pasok
+                        </span>
                       </th>
                       <th className="p-4 font-bold border-b border-slate-300 text-center sticky top-0 bg-slate-50 z-10">Rekomendasi</th>
                       <th className="p-4 font-bold border-b border-slate-300 text-right bg-teal-50 text-teal-700 sticky top-0 z-10">Estimasi Biaya</th>
@@ -387,27 +698,80 @@ export default function ResourcesPage() {
                     {loading ? (
                       <tr><td colSpan="11" className="p-0"><SkeletonLoader rows={6} cols={8} /></td></tr>
                     ) : filteredPlan.length === 0 ? (
-                      <tr><td colSpan="11" className="p-16 text-center text-slate-400 font-medium italic">Belum ada data perencanaan resource.</td></tr>
-                    ) : filteredPlan.map((r, i) => (
-                      <tr key={i} className="hover:bg-slate-50/80 transition-colors">
+                      <tr><td colSpan="11" className="p-16 text-center text-slate-400 font-medium italic">Belum ada data perencanaan resource untuk filter ini.</td></tr>
+                    ) : filteredPlan.map((r, i) => {
+                      const isLabor = r.resource_category === 'labor';
+                      const isEquip = r.resource_category === 'equipment';
+                      const isMat = r.resource_category === 'material';
+                      const badgeCls = isLabor
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : isEquip
+                        ? 'bg-blue-50 text-blue-700 border-blue-200'
+                        : 'bg-amber-50 text-amber-700 border-amber-200';
+                      const categoryLabel = isLabor ? 'Tenaga' : isEquip ? 'Alat' : 'Material';
+
+                      return (
+                      <tr key={`${r.wbs_code}-${r.resource_name}-${i}`} className="hover:bg-slate-50/80 transition-colors">
                         <td className="p-4 font-mono text-center font-bold text-slate-500">{r.wbs_code}</td>
                         <td className="p-4 font-bold text-slate-800">{r.task_name}</td>
-                        <td className="p-4 text-slate-600 font-medium">{r.resource_name} <span className="text-[10px] text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded border ml-1">{r.resource_type}</span></td>
+                        <td className="p-4 text-slate-600 font-medium">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span>{r.resource_name}</span>
+                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${badgeCls}`}>
+                              {categoryLabel}
+                            </span>
+                          </div>
+                        </td>
                         <td className="p-4 text-right tabular-nums font-semibold text-slate-700">{formatNum(r.sisa_volume)}</td>
                         <td className="p-4 text-center tabular-nums font-medium text-slate-600">{r.sisa_hari} hr</td>
                         <td className="p-4 text-right tabular-nums font-bold text-indigo-700 bg-indigo-50/20">
                           {formatNum(r.sisa_total_kebutuhan)} <span className="text-[10px] font-normal text-slate-500">{r.unit}</span>
                         </td>
                         <td className="p-4 text-right tabular-nums font-bold text-blue-700 bg-blue-50/20">{formatNum(r.target_harian_vol)}</td>
-                        <td className="p-4 text-right tabular-nums font-bold text-emerald-700 bg-emerald-50/20 text-lg">{formatNum(r.jumlah_tim)}</td>
+                        <td className="p-4 text-right tabular-nums bg-emerald-50/20">
+                          <div className="flex items-center justify-end gap-2">
+                            <div>
+                              <div className={`font-bold text-base leading-tight ${isMat ? 'text-amber-700' : isEquip ? 'text-blue-700' : 'text-emerald-700'}`}>
+                                {formatNum(r.daily_display_value)}{' '}
+                                <span className="text-[11px] font-semibold opacity-80">{r.daily_display_unit}</span>
+                              </div>
+                              {(isLabor || isEquip) && r.daily_display_value > 0 && (
+                                <div className="text-[10px] font-semibold text-slate-500 mt-0.5">
+                                  Min. {r.rounded_headcount} {isLabor ? 'Org riil' : 'Unit aktif'}
+                                </div>
+                              )}
+                              {isMat && (
+                                <div className="text-[10px] font-medium text-amber-600 mt-0.5">
+                                  Kebutuhan pasok/hr
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setDetailModalRow(r)}
+                              className="p-1.5 rounded-lg bg-white border border-slate-200 text-indigo-600 hover:bg-indigo-50 hover:border-indigo-300 transition-colors shrink-0"
+                              title="Lihat Rincian Rumus & Komposisi Tim WBS"
+                            >
+                              <Calculator className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
                         <td className="p-4 text-center">
-                          {r.rekomendasi === 'Normal' ? (<span className="text-xs text-slate-400 font-bold uppercase">Normal</span>) : (
-                            <span className="px-2 py-1 bg-rose-50 text-rose-700 rounded-lg border border-rose-200 text-[10px] font-bold flex items-center justify-center gap-1"><AlertTriangle className="w-3 h-3" /> {r.rekomendasi}</span>
+                          {r.rekomendasi === 'Logistik' ? (
+                            <span className="px-2 py-1 bg-amber-50 text-amber-700 rounded-lg border border-amber-200 text-[10px] font-bold uppercase">
+                              Logistik
+                            </span>
+                          ) : r.rekomendasi === 'Normal' ? (
+                            <span className="text-xs text-slate-400 font-bold uppercase">Normal</span>
+                          ) : (
+                            <span className="px-2 py-1 bg-rose-50 text-rose-700 rounded-lg border border-rose-200 text-[10px] font-bold inline-flex items-center justify-center gap-1">
+                              <AlertTriangle className="w-3 h-3" /> {r.rekomendasi}
+                            </span>
                           )}
                         </td>
                         <ResourceCostCells req={r} />
                       </tr>
-                    ))}
+                    )})}
                   </tbody>
                 </table>
               </div>
@@ -495,6 +859,258 @@ export default function ResourcesPage() {
         )}
 
       </div>
+
+
+      {/* MODAL RINCIAN PERHITUNGAN & KOMPOSISI TIM WBS */}
+      {detailModalRow && (() => {
+        const crewGroup = wbsCrewMap.get(detailModalRow.wbs_code);
+        const totalLaborReal = (crewGroup?.labor || []).reduce((sum, item) => sum + (item.rounded_headcount || 0), 0);
+        const totalLaborExact = (crewGroup?.labor || []).reduce((sum, item) => sum + (Number(item.daily_display_value) || 0), 0);
+        const totalEquipReal = (crewGroup?.equipment || []).reduce((sum, item) => sum + (item.rounded_headcount || 0), 0);
+
+        return (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[88vh]">
+              <div className="flex justify-between items-center px-6 py-4 border-b bg-slate-50">
+                <div>
+                  <span className="text-[10px] font-mono font-bold uppercase text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
+                    WBS {detailModalRow.wbs_code}
+                  </span>
+                  <h2 className="text-lg font-extrabold text-slate-800 mt-1 flex items-center gap-2">
+                    <Calculator className="w-5 h-5 text-indigo-600" /> Rincian Rumus &amp; Komposisi Tim
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailModalRow(null)}
+                  className="text-slate-400 hover:text-rose-500 bg-white p-1.5 rounded-lg border border-slate-200"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-5 overflow-y-auto custom-scrollbar text-sm">
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-bold text-slate-800">{detailModalRow.resource_name}</p>
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
+                      {detailModalRow.resource_category === 'labor'
+                        ? 'Tenaga Kerja (Upah)'
+                        : detailModalRow.resource_category === 'equipment'
+                        ? 'Peralatan / Alat Berat'
+                        : 'Material / Logistik'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500">Pekerjaan: <b>{detailModalRow.task_name}</b></p>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
+                    <div className="bg-white p-2.5 rounded-lg border text-center">
+                      <div className="text-[10px] text-slate-400 font-bold uppercase">Sisa Vol</div>
+                      <div className="font-mono font-bold text-slate-800">{formatNum(detailModalRow.sisa_volume)}</div>
+                    </div>
+                    <div className="bg-white p-2.5 rounded-lg border text-center">
+                      <div className="text-[10px] text-slate-400 font-bold uppercase">Sisa Hari</div>
+                      <div className="font-mono font-bold text-slate-800">{detailModalRow.sisa_hari} hr</div>
+                    </div>
+                    <div className="bg-white p-2.5 rounded-lg border text-center">
+                      <div className="text-[10px] text-slate-400 font-bold uppercase">Sisa Kebutuhan</div>
+                      <div className="font-mono font-bold text-indigo-700">{formatNum(detailModalRow.sisa_total_kebutuhan)} {detailModalRow.unit}</div>
+                    </div>
+                    <div className="bg-emerald-50 p-2.5 rounded-lg border border-emerald-200 text-center">
+                      <div className="text-[10px] text-emerald-700 font-bold uppercase">Hasil / Hari</div>
+                      <div className="font-mono font-extrabold text-emerald-800">{formatNum(detailModalRow.daily_display_value)} {detailModalRow.daily_display_unit}</div>
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-lg border border-indigo-100 p-3 text-xs text-slate-700">
+                    <span className="font-bold text-indigo-700">Jejak Perhitungan: </span>
+                    <code className="font-mono">{detailModalRow.formula_note}</code>
+                    {' = '}
+                    <b className="font-mono text-emerald-700">
+                      {formatNum(detailModalRow.daily_display_value)} {detailModalRow.daily_display_unit}
+                    </b>
+                    {(detailModalRow.resource_category === 'labor' || detailModalRow.resource_category === 'equipment') &&
+                      detailModalRow.daily_display_value > 0 && (
+                        <span>
+                          {' '}→ pengerahan lapangan minimal <b>{detailModalRow.rounded_headcount} {detailModalRow.resource_category === 'labor' ? 'Orang' : 'Unit'}</b>.
+                        </span>
+                      )}
+                  </div>
+                </div>
+
+                {crewGroup && (
+                  <div className="space-y-3">
+                    <h3 className="font-bold text-slate-800 flex items-center gap-2 text-sm">
+                      <Users className="w-4 h-4 text-emerald-600" />
+                      Komposisi Lengkap Tim &amp; Alat pada WBS [{crewGroup.wbs_code}]
+                    </h3>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="border border-emerald-200 rounded-xl overflow-hidden">
+                        <div className="bg-emerald-50 px-3.5 py-2 border-b border-emerald-200 flex items-center justify-between">
+                          <span className="text-xs font-extrabold text-emerald-800 flex items-center gap-1.5">
+                            <HardHat className="w-3.5 h-3.5" /> Tenaga Kerja (Orang/Hari)
+                          </span>
+                          <span className="text-[11px] font-mono font-bold text-emerald-700">
+                            Total: {totalLaborReal} Org ({formatNum(totalLaborExact)} OH/hr)
+                          </span>
+                        </div>
+                        <div className="p-3 space-y-1.5 text-xs">
+                          {crewGroup.labor.length === 0 ? (
+                            <p className="text-slate-400 italic">Belum ada komponen tenaga kerja pada AHSP WBS ini.</p>
+                          ) : (
+                            crewGroup.labor.map((lb, idx) => (
+                              <div key={idx} className="flex items-center justify-between py-1 border-b border-slate-100 last:border-0">
+                                <span className="font-semibold text-slate-700">{lb.resource_name}</span>
+                                <span className="font-mono font-bold text-emerald-700">
+                                  {formatNum(lb.daily_display_value)} Org <span className="text-slate-400 font-normal">(min. {lb.rounded_headcount})</span>
+                                </span>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="border border-blue-200 rounded-xl overflow-hidden">
+                        <div className="bg-blue-50 px-3.5 py-2 border-b border-blue-200 flex items-center justify-between">
+                          <span className="text-xs font-extrabold text-blue-800 flex items-center gap-1.5">
+                            <Truck className="w-3.5 h-3.5" /> Peralatan / Alat Berat
+                          </span>
+                          <span className="text-[11px] font-mono font-bold text-blue-700">
+                            Total: {totalEquipReal} Unit
+                          </span>
+                        </div>
+                        <div className="p-3 space-y-1.5 text-xs">
+                          {crewGroup.equipment.length === 0 ? (
+                            <p className="text-slate-400 italic">Tidak ada alat berat pada AHSP WBS ini.</p>
+                          ) : (
+                            crewGroup.equipment.map((eq, idx) => (
+                              <div key={idx} className="flex items-center justify-between py-1 border-b border-slate-100 last:border-0">
+                                <span className="font-semibold text-slate-700">{eq.resource_name}</span>
+                                <span className="font-mono font-bold text-blue-700">
+                                  {formatNum(eq.daily_display_value)} Unit <span className="text-slate-400 font-normal">(min. {eq.rounded_headcount})</span>
+                                </span>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="px-6 py-3.5 bg-slate-50 border-t flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setDetailModalRow(null)}
+                  className="px-5 py-2 text-sm font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-xl"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MODAL REFERENSI STANDAR KOEFISIEN AHSP PUPR & KOMPOSISI TIM */}
+      {isAhspGuideOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[88vh]">
+            <div className="flex justify-between items-center px-6 py-4 border-b bg-slate-50">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-800 flex items-center gap-2">
+                  <BookOpen className="w-5 h-5 text-indigo-600" /> Standar Koefisien Tenaga AHSP PUPR &amp; Kapasitas Tim Ideal
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Rumus Dasar: <b>Total Kebutuhan Tenaga (OH) = Volume Pekerjaan × Koefisien AHSP</b> | <b>Jumlah Orang/Hari = Total OH ÷ Durasi (Hari)</b>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAhspGuideOpen(false)}
+                className="text-slate-400 hover:text-rose-500 bg-white p-1.5 rounded-lg border border-slate-200"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto custom-scrollbar space-y-5 text-xs">
+              {AHSP_STANDARDS_REFERENCE.map((sec, idx) => (
+                <div key={idx} className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="bg-slate-50 px-4 py-2.5 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                    <h3 className="font-extrabold text-slate-800 text-sm">{sec.title}</h3>
+                    <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                      {sec.ideal}
+                    </span>
+                  </div>
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-white text-slate-500 text-[10px] uppercase border-b">
+                      <tr>
+                        <th className="p-2.5 font-bold">Kategori Tenaga</th>
+                        <th className="p-2.5 font-bold">Koefisien Standar 1</th>
+                        <th className="p-2.5 font-bold">Koefisien Standar 2</th>
+                        <th className="p-2.5 font-bold">Peran di Lapangan</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {sec.rows.map((row, rIdx) => (
+                        <tr key={rIdx} className="hover:bg-slate-50">
+                          <td className="p-2.5 font-bold text-slate-800">{row.role}</td>
+                          <td className="p-2.5 font-mono text-indigo-700 font-semibold">{row.v1}</td>
+                          <td className="p-2.5 font-mono text-emerald-700 font-semibold">{row.v2}</td>
+                          <td className="p-2.5 text-slate-600">{row.note}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
+
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="bg-slate-50 px-4 py-2.5 border-b">
+                  <h3 className="font-extrabold text-slate-800 text-sm">5. Pekerjaan Konstruksi Umum Lainnya (OH per Satuan)</h3>
+                </div>
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-white text-slate-500 text-[10px] uppercase border-b">
+                    <tr>
+                      <th className="p-2.5 font-bold">Jenis Pekerjaan</th>
+                      <th className="p-2.5 font-bold text-center">Satuan</th>
+                      <th className="p-2.5 font-bold text-right">Pekerja (OH)</th>
+                      <th className="p-2.5 font-bold text-right">Tukang (OH)</th>
+                      <th className="p-2.5 font-bold text-right">Kep. Tukang (OH)</th>
+                      <th className="p-2.5 font-bold text-right">Mandor (OH)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {AHSP_GENERAL_WORKS.map((gw, gIdx) => (
+                      <tr key={gIdx} className="hover:bg-slate-50">
+                        <td className="p-2.5 font-bold text-slate-800">{gw.name}</td>
+                        <td className="p-2.5 text-center font-mono">{gw.unit}</td>
+                        <td className="p-2.5 text-right font-mono">{gw.pekerja}</td>
+                        <td className="p-2.5 text-right font-mono">{gw.tukang}</td>
+                        <td className="p-2.5 text-right font-mono">{gw.kepTukang}</td>
+                        <td className="p-2.5 text-right font-mono">{gw.mandor}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="px-6 py-3.5 bg-slate-50 border-t flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsAhspGuideOpen(false)}
+                className="px-5 py-2 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl"
+              >
+                Tutup Panduan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL LEVELING SUGGESTION */}
       {isLevelingModalOpen && levelingSuggestion && (
