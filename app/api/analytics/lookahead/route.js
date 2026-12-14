@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireProjectAccess } from '@/lib/utils/api-auth';
+import { getLocalDateStr } from '@/lib/utils/field-progress';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,7 +9,7 @@ export async function GET(request) {
     const { searchParams } = new URL(request.url);
     const projectId = searchParams.get('project_id');
     const statusDate =
-      searchParams.get('status_date') || new Date().toISOString().split('T')[0];
+      searchParams.get('status_date') || getLocalDateStr();
     const windowDays = Math.max(1, Number(searchParams.get('window_days')) || 7);
 
     const auth = await requireProjectAccess(request, projectId);
@@ -16,8 +17,8 @@ export async function GET(request) {
 
     const { supabase } = auth;
 
-    const statusD = new Date(statusDate);
-    if (isNaN(statusD.getTime())) {
+    const statusD = new Date(`${String(statusDate).slice(0, 10)}T00:00:00`);
+    if (Number.isNaN(statusD.getTime())) {
       return NextResponse.json(
         { ok: false, error: 'Format status_date tidak valid.' },
         { status: 400 }
@@ -45,27 +46,44 @@ export async function GET(request) {
         const startVal = t.start_date;
         const finishVal = t.end_date || t.finish_date;
         if (!startVal || !finishVal) return false;
-        const s = new Date(startVal);
-        const f = new Date(finishVal);
-        if (isNaN(s.getTime()) || isNaN(f.getTime())) return false;
-        return s <= windowEnd && f >= statusD;
+        const s = new Date(`${String(startVal).slice(0, 10)}T00:00:00`);
+        const f = new Date(`${String(finishVal).slice(0, 10)}T00:00:00`);
+        if (Number.isNaN(s.getTime()) || Number.isNaN(f.getTime())) return false;
+
+        const prog = Number(t.progress_percent || 0);
+        const isUnfinishedOverdue = f < statusD && prog < 100;
+        const isInLookaheadWindow = s <= windowEnd && f >= statusD;
+        return isUnfinishedOverdue || isInLookaheadWindow;
       })
       .map((t) => {
         const finishVal = t.end_date || t.finish_date;
+        const sDate = new Date(`${String(t.start_date).slice(0, 10)}T00:00:00`);
+        const fDate = new Date(`${String(finishVal).slice(0, 10)}T00:00:00`);
+
+        const totalVol = Number(t.volume) || 0;
+        const prog = Number(t.progress_percent) || 0;
+        const actualVol =
+          t.actual_vol !== null &&
+          t.actual_vol !== undefined &&
+          t.actual_vol !== '' &&
+          Number.isFinite(Number(t.actual_vol))
+            ? Math.min(totalVol, Math.max(0, Number(t.actual_vol)))
+            : totalVol * (prog / 100);
+        const remainingVol = Math.max(0, totalVol - actualVol);
+
         const rd = readinessMap.get(t.id) || {
           material_ready: false,
           alat_ready: false,
           tenaga_ready: false,
-          volume: Number(t.volume) || 0,
+          volume: remainingVol > 0 ? remainingVol : totalVol,
         };
         const duration = Math.max(1, Number(t.duration) || 1);
+        const targetVol = Number(rd.volume) || remainingVol;
         const dailyTarget =
-          rd.volume > 0 ? +(Number(rd.volume) / duration).toFixed(2) : 0;
+          targetVol > 0 ? +(targetVol / duration).toFixed(2) : 0;
 
-        const isOverdue =
-          new Date(finishVal) < statusD && Number(t.progress_percent || 0) < 100;
-        const isOngoing =
-          new Date(t.start_date) <= statusD && new Date(finishVal) >= statusD;
+        const isOverdue = fDate < statusD && prog < 100;
+        const isOngoing = sDate <= statusD && fDate >= statusD;
 
         return {
           id: t.id,
@@ -74,14 +92,20 @@ export async function GET(request) {
           start: t.start_date,
           finish: finishVal,
           duration,
-          progress: Number(t.progress_percent) || 0,
-          volume: Number(rd.volume) || 0,
+          progress: prog,
+          volume: targetVol,
+          remainingVolume: Number(remainingVol.toFixed(4)),
           dailyTarget,
           materialReady: Boolean(rd.material_ready),
           alatReady: Boolean(rd.alat_ready),
           tenagaReady: Boolean(rd.tenaga_ready),
           status: isOverdue ? 'OVERDUE' : isOngoing ? 'ONGOING' : 'UPCOMING',
         };
+      })
+      .sort((a, b) => {
+        const rank = { OVERDUE: 0, ONGOING: 1, UPCOMING: 2 };
+        if (rank[a.status] !== rank[b.status]) return rank[a.status] - rank[b.status];
+        return String(a.wbs).localeCompare(String(b.wbs), undefined, { numeric: true });
       });
 
     return NextResponse.json({ ok: true, statusDate, windowDays, rows });

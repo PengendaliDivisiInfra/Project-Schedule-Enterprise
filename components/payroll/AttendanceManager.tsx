@@ -6,6 +6,7 @@ import {
   Paperclip
 } from 'lucide-react';
 import { getMonthlyAttendance, getAttendanceByDate, saveAttendance } from '@/lib/services/payroll-service';
+import { getLocalDateStr } from '@/lib/utils/field-progress';
 import { useRole } from '@/lib/hooks/useRole';
 import LoadingSpinner from '@/components/LoadingSpinner';
 
@@ -19,8 +20,8 @@ export function AttendanceManager({ projectId }: { projectId: string }) {
 
   // State Mode & Waktu
   const [viewMode, setViewMode] = useState<'matrix' | 'daily'>('matrix');
-  const [monthStr, setMonthStr] = useState(new Date().toISOString().slice(0, 7)); // YYYY-MM
-  const [dateStr, setDateStr] = useState(new Date().toISOString().split('T')[0]); // YYYY-MM-DD
+  const [monthStr, setMonthStr] = useState(() => getLocalDateStr().slice(0, 7)); // YYYY-MM
+  const [dateStr, setDateStr] = useState(() => getLocalDateStr()); // YYYY-MM-DD
   
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);

@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getWorkingDaysDiff } from '@/lib/cpmEngine';
 import { requireProjectAccess } from '@/lib/utils/api-auth';
+import { buildBaselineMap } from '@/lib/evm';
+import { getLocalDateStr } from '@/lib/utils/field-progress';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,12 +39,24 @@ export async function GET(request) {
 
     const { supabase } = auth;
 
-    const [projRes, tasksRes, acRes, cfRes, subconRes] = await Promise.all([
+    const [projRes, calRes, baselineRes, tasksRes, acRes, cfRes, subconRes] = await Promise.all([
       supabase
         .from('projects')
         .select('working_days, exceptions')
         .eq('id', projectId)
-        .single(),
+        .maybeSingle(),
+      supabase
+        .from('calendars')
+        .select('id, work_days')
+        .eq('project_id', projectId)
+        .maybeSingle(),
+      supabase
+        .from('baselines')
+        .select('id, name, data, created_at')
+        .eq('project_id', projectId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
       supabase
         .from('wbs_tasks')
         .select('*')
@@ -102,15 +116,51 @@ export async function GET(request) {
       }
     }
 
-    const leafTasks = tasks.filter((t) => {
-      if (t.summary === 'Yes') return false;
-      const sStr = t.start_date;
-      const eStr = t.end_date || t.finish_date;
-      if (!sStr || !eStr) return false;
-      const s = new Date(sStr);
-      const e = new Date(eStr);
-      return !isNaN(s.getTime()) && !isNaN(e.getTime());
-    });
+    // Prioritaskan Kalender Kerja Proyek resmi (`calendars` & `calendar_exceptions`)
+    if (calRes.data) {
+      if (calRes.data.work_days) {
+        const parsedDays = String(calRes.data.work_days)
+          .split(',')
+          .map(Number)
+          .filter((n) => !Number.isNaN(n));
+        if (parsedDays.length > 0) workingDays = parsedDays;
+      }
+      const { data: excRows } = await supabase
+        .from('calendar_exceptions')
+        .select('exception_date, description')
+        .eq('calendar_id', calRes.data.id);
+      if (Array.isArray(excRows)) {
+        exceptionsData = excRows;
+      }
+    }
+
+    const activeBaseline = !baselineRes.error && baselineRes.data ? baselineRes.data : null;
+    const baselineMaps = buildBaselineMap(activeBaseline);
+
+    const leafTasks = tasks
+      .filter((t) => t.summary !== 'Yes')
+      .map((t) => {
+        const blEntry =
+          (t.id && baselineMaps.byId.get(String(t.id))) ||
+          (t.wbs_code && baselineMaps.byWbs.get(String(t.wbs_code))) ||
+          null;
+        const planStart = blEntry?.start || t.start_date;
+        const planEnd = blEntry?.finish || t.end_date || t.finish_date;
+        const planCost =
+          blEntry && Number(blEntry.cost) > 0 ? Number(blEntry.cost) : Number(t.cost) || 0;
+        return {
+          ...t,
+          _planStart: planStart,
+          _planEnd: planEnd,
+          _planCost: planCost,
+        };
+      })
+      .filter((t) => {
+        if (!t._planStart || !t._planEnd) return false;
+        const s = new Date(t._planStart);
+        const e = new Date(t._planEnd);
+        return !Number.isNaN(s.getTime()) && !Number.isNaN(e.getTime());
+      });
 
     if (!leafTasks.length) {
       return NextResponse.json({
@@ -124,10 +174,6 @@ export async function GET(request) {
     }
 
     // 1. Kumpulkan event Actual Cost (AC) NYATA berdasarkan tanggal (bebas double counting)
-    // Sumber AC:
-    //  - actual_costs (kecuali subcon payment yang sudah dicatat di subcontractor_payments)
-    //  - subcontractor_payments (Opname Approved/Paid; Kasbon/DP adalah uang muka)
-    //  - cash_flows keluar manual/langsung (bukan pasangan jurnal akrual)
     const acEvents = [];
 
     (acRes.data || []).forEach((ac) => {
@@ -161,24 +207,40 @@ export async function GET(request) {
       }
     });
 
-    // 2. Hitung EV kumulatif saat ini dari progres fisik WBS
+    // 2. Hitung EV kumulatif saat ini dari progres fisik WBS (presisi actual_vol)
     let evToday = 0;
     leafTasks.forEach((t) => {
       const cost = Number(t.cost) || 0;
-      const progress = Number(t.progress_percent) || 0;
-      evToday += cost * (progress / 100);
+      const vol = Number(t.volume) || 0;
+      const progPct = Number(t.progress_percent) || 0;
+      const hasExplicitActualVol =
+        t.actual_vol !== null &&
+        t.actual_vol !== undefined &&
+        t.actual_vol !== '' &&
+        Number.isFinite(Number(t.actual_vol));
+      const candidateActualVol = hasExplicitActualVol
+        ? Math.min(vol, Math.max(0, Number(t.actual_vol)))
+        : null;
+      const isActualVolConsistent =
+        candidateActualVol !== null &&
+        vol > 0 &&
+        Math.abs((candidateActualVol / vol) * 100 - progPct) <= 0.02;
+      const effectiveProgress =
+        isActualVolConsistent && vol > 0 ? (candidateActualVol / vol) * 100 : progPct;
+
+      evToday += cost * (effectiveProgress / 100);
     });
 
     const minDate = new Date(
-      Math.min(...leafTasks.map((t) => new Date(t.start_date).getTime()))
+      Math.min(...leafTasks.map((t) => new Date(t._planStart).getTime()))
     );
     const maxDate = new Date(
-      Math.max(...leafTasks.map((t) => new Date(t.end_date || t.finish_date).getTime()))
+      Math.max(...leafTasks.map((t) => new Date(t._planEnd).getTime()))
     );
 
     const today = new Date();
     today.setHours(23, 59, 59, 999);
-    const todayIso = today.toISOString().split('T')[0];
+    const todayIso = getLocalDateStr(today);
 
     // 3. Bangun kurva PV bulanan berdasarkan hari kerja & pengecualian kalender
     const monthlyBuckets = new Map();
@@ -188,22 +250,21 @@ export async function GET(request) {
 
     while (curDate <= maxDate) {
       let dailyPV = 0;
-      const dateStr = curDate.toISOString().split('T')[0];
+      const dateStr = getLocalDateStr(curDate);
       const dayOfWeek = curDate.getDay();
       const isHoliday = exceptionsData.some(
-        (e) => (e?.exception_date || e) === dateStr
+        (e) => String(e?.exception_date || e).slice(0, 10) === dateStr
       );
 
       if (workingDays.includes(dayOfWeek) && !isHoliday) {
         leafTasks.forEach((t) => {
-          const cost = Number(t.cost) || 0;
-          const tEndStr = t.end_date || t.finish_date;
-          const tStart = new Date(t.start_date);
-          const tEnd = new Date(tEndStr);
+          const cost = t._planCost;
+          const tStart = new Date(t._planStart);
+          const tEnd = new Date(t._planEnd);
           if (curDate >= tStart && curDate <= tEnd) {
             const duration = Math.max(
               1,
-              getWorkingDaysDiff(t.start_date, tEndStr, workingDays, exceptionsData)
+              getWorkingDaysDiff(t._planStart, t._planEnd, workingDays, exceptionsData)
             );
             dailyPV += cost / duration;
           }
@@ -211,7 +272,7 @@ export async function GET(request) {
       }
 
       cumulativePV += dailyPV;
-      if (curDate <= today) {
+      if (dateStr <= todayIso) {
         pvToday = cumulativePV;
       }
 
@@ -221,7 +282,7 @@ export async function GET(request) {
         year: '2-digit',
       });
 
-      // Simpan snapshot akhir bulan (bukan tanggal 1) agar PV & AC akurat sampai penutupan bulan
+      // Simpan snapshot akhir bulan agar PV & AC akurat sampai penutupan bulan
       monthlyBuckets.set(monthKey, {
         monthKey,
         month: monthLabel,
@@ -249,14 +310,12 @@ export async function GET(request) {
       if (isPastOrCurrentMonth) {
         const cutoffDate = d.date <= todayIso ? d.date : todayIso;
 
-        // EV proporsional terhadap kurva PV sampai hari ini (terbatas maksimum evToday)
         if (pvToday > 0) {
           ev = Math.round(Math.min(evToday, evToday * (d.pv / pvToday)));
         } else {
           ev = Math.round(evToday);
         }
 
-        // AC murni kumulatif dari transaksi keuangan/akrual hingga cutoffDate (TIDAK lagi ac = ev)
         const acSum = acEvents.reduce((sum, evItem) => {
           return evItem.date <= cutoffDate ? sum + evItem.amount : sum;
         }, 0);
@@ -274,6 +333,7 @@ export async function GET(request) {
 
     return NextResponse.json({
       ok: true,
+      baselineName: activeBaseline?.name || null,
       data: finalData,
       labels: finalData.map((d) => d.month),
       planned: finalData.map((d) => d.planned_cost_cumulative),

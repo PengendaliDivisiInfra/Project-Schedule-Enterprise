@@ -25,6 +25,7 @@ import {
 } from '@/lib/services/supply-chain.service';
 import { getInventoryStock } from '@/lib/services/inventory-service';
 import { calculateStockOpnameVariance } from '@/lib/utils/supply-chain';
+import { getLocalDateStr } from '@/lib/utils/field-progress';
 
 export function MultiWarehouseManager({ projectId }: { projectId: string }) {
   const { can } = useRole(projectId);
@@ -59,7 +60,7 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
   // Modal Stock Opname
   const [opModal, setOpModal] = useState(false);
   const [opNumber, setOpNumber] = useState('');
-  const [opDate, setOpDate] = useState(new Date().toISOString().split('T')[0]);
+  const [opDate, setOpDate] = useState(() => getLocalDateStr());
   const [opNotes, setOpNotes] = useState('');
   const [opLines, setOpLines] = useState<any[]>([]);
 
@@ -173,7 +174,7 @@ export function MultiWarehouseManager({ projectId }: { projectId: string }) {
 
   const openOpnameModal = () => {
     setOpNumber(`OPN-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`);
-    setOpDate(new Date().toISOString().split('T')[0]);
+    setOpDate(getLocalDateStr());
     setOpNotes('');
     const activeStock = inventory.filter((i) => Number(i.stok_on_hand || 0) > 0 || i.id);
     setOpLines(

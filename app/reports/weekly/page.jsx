@@ -4,6 +4,7 @@ import { supabase } from '../../../lib/supabase';
 import LoadingSpinner from '../../../components/LoadingSpinner';
 import { useProject } from '../../../context/ProjectContext';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
+import { getLocalDateStr } from '@/lib/utils/field-progress';
 import { Printer } from 'lucide-react';
 
 export default function WeeklyReportPage() {
@@ -13,14 +14,10 @@ export default function WeeklyReportPage() {
   const [projectInfo, setProjectInfo] = useState({});
   const [loading, setLoading] = useState(true);
 
-  const today = new Date();
-  const lastWeek = new Date(today); lastWeek.setDate(today.getDate() - 7);
-  const twoWeeksAgo = new Date(today); twoWeeksAgo.setDate(today.getDate() - 14);
-
-  const [dateStart, setDateStart] = useState(lastWeek.toISOString().split('T')[0]);
-  const [dateEnd, setDateEnd] = useState(today.toISOString().split('T')[0]);
-  const [prevDateStart, setPrevDateStart] = useState(twoWeeksAgo.toISOString().split('T')[0]);
-  const [prevDateEnd, setPrevDateEnd] = useState(lastWeek.toISOString().split('T')[0]);
+  const [dateStart, setDateStart] = useState(() => getLocalDateStr(new Date(), -7));
+  const [dateEnd, setDateEnd] = useState(() => getLocalDateStr(new Date(), 0));
+  const [prevDateStart, setPrevDateStart] = useState(() => getLocalDateStr(new Date(), -14));
+  const [prevDateEnd, setPrevDateEnd] = useState(() => getLocalDateStr(new Date(), -7));
 
   const fetchData = async () => {
     if (!activeProjectId) {
@@ -40,13 +37,13 @@ export default function WeeklyReportPage() {
           setDateStart(pData.contract_start);
           const end = new Date(pData.contract_start);
           end.setDate(end.getDate() + 7);
-          setDateEnd(end.toISOString().split('T')[0]);
+          setDateEnd(getLocalDateStr(end));
           const prevEnd = new Date(pData.contract_start);
           prevEnd.setDate(prevEnd.getDate() - 1);
           const prevStart = new Date(prevEnd);
           prevStart.setDate(prevStart.getDate() - 7);
-          setPrevDateStart(prevStart.toISOString().split('T')[0]);
-          setPrevDateEnd(prevEnd.toISOString().split('T')[0]);
+          setPrevDateStart(getLocalDateStr(prevStart));
+          setPrevDateEnd(getLocalDateStr(prevEnd));
         }
       }
 

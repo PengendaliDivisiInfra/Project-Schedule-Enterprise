@@ -22,6 +22,7 @@ import {
 } from '@/lib/services/hse-workforce.service';
 import { uploadPrivateFile, getSignedFileUrl, SIGNED_URL_EXPIRY_SECONDS } from '@/lib/utils/secure-storage';
 import { compressFieldPhoto } from '@/lib/utils/image-compressor';
+import { getLocalDateStr } from '@/lib/utils/field-progress';
 
 interface Props {
   projectId: string;
@@ -42,10 +43,8 @@ export function HsePermitGateManager({ projectId, showToast }: Props) {
   const [wbsCode, setWbsCode] = useState('');
   const [workTitle, setWorkTitle] = useState('');
   const [riskLevel, setRiskLevel] = useState<'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'>('HIGH');
-  const [validFrom, setValidFrom] = useState(new Date().toISOString().split('T')[0]);
-  const [validUntil, setValidUntil] = useState(
-    new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]
-  );
+  const [validFrom, setValidFrom] = useState(() => getLocalDateStr());
+  const [validUntil, setValidUntil] = useState(() => getLocalDateStr(new Date(), 7));
   const [picName, setPicName] = useState('');
   const [hseOfficer, setHseOfficer] = useState('');
   const [notes, setNotes] = useState('');
