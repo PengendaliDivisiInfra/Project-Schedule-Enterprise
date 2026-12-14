@@ -12,7 +12,7 @@ import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { saveToCache, getFromCache } from '../../lib/utils/cache';
 import {
   ListTree, Plus, Edit, Trash2, X, Settings, Pin, CheckCircle, XCircle,
-  TrendingDown, TrendingUp, Minus, Eye, EyeOff, Info, Link2, Folder, AlertTriangle, Diamond, Loader2, Lock
+  TrendingDown, TrendingUp, Minus, Eye, EyeOff, Info, Link2, Folder, AlertTriangle, Diamond, Loader2, Lock, Unlock
 } from 'lucide-react';
 
 const SATUAN_OPTIONS = [
@@ -34,6 +34,8 @@ export default function TasksPage() {
   const [activeBaseline, setActiveBaseline] = useState(null);
   const [projectEndDate, setProjectEndDate] = useState(null);
   const [isSavingBaseline, setIsSavingBaseline] = useState(false);
+  const [isReleasingBaseline, setIsReleasingBaseline] = useState(false);
+  const [isReleaseBaselineModalOpen, setIsReleaseBaselineModalOpen] = useState(false);
 
   const [showCPM, setShowCPM] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -266,6 +268,37 @@ export default function TasksPage() {
       showToast(err?.message || 'Gagal menyimpan baseline.', 'error');
     } finally {
       setIsSavingBaseline(false);
+    }
+  };
+
+  const handleReleaseBaseline = async () => {
+    if (!activeProjectId || isReleasingBaseline) return;
+    setIsReleasingBaseline(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      const headers = { 'Content-Type': 'application/json' };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+
+      const res = await fetch('/api/baselines/release', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          project_id: activeProjectId,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || 'Gagal melepas acuan baseline jadwal.');
+      }
+      setIsReleaseBaselineModalOpen(false);
+      setActiveBaseline(null);
+      showToast('Acuan baseline jadwal berhasil dilepas. Target (%) kembali mengikuti jadwal aktif.', 'success');
+      await fetchTasksAndCalendar();
+    } catch (err) {
+      showToast(err?.message || 'Gagal melepas baseline.', 'error');
+    } finally {
+      setIsReleasingBaseline(false);
     }
   };
 
@@ -566,16 +599,30 @@ export default function TasksPage() {
             </div>
             <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
               {canEdit && safeTasks.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleSaveBaseline}
-                  disabled={isSavingBaseline}
-                  title="Kunci jadwal saat ini sebagai Baseline EVM (PMI/AACE)"
-                  className="flex-1 lg:flex-none justify-center flex items-center gap-2 px-4 py-2.5 rounded-xl font-extrabold text-xs md:text-sm transition-all badge-auto-contrast hover:opacity-90 disabled:opacity-50"
-                >
-                  {isSavingBaseline ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
-                  {activeBaseline ? 'Update Baseline' : 'Kunci Baseline'}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={handleSaveBaseline}
+                    disabled={isSavingBaseline || isReleasingBaseline}
+                    title="Kunci jadwal saat ini sebagai Baseline EVM (PMI/AACE)"
+                    className="flex-1 lg:flex-none justify-center flex items-center gap-2 px-4 py-2.5 rounded-xl font-extrabold text-xs md:text-sm transition-all badge-auto-contrast hover:opacity-90 disabled:opacity-50"
+                  >
+                    {isSavingBaseline ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
+                    {activeBaseline ? 'Update Baseline' : 'Kunci Baseline'}
+                  </button>
+                  {activeBaseline && (
+                    <button
+                      type="button"
+                      onClick={() => setIsReleaseBaselineModalOpen(true)}
+                      disabled={isSavingBaseline || isReleasingBaseline}
+                      title="Lepas acuan Baseline jadwal sehingga Target (%) kembali dihitung dari jadwal aktif"
+                      className="flex-1 lg:flex-none justify-center flex items-center gap-2 px-4 py-2.5 rounded-xl font-extrabold text-xs md:text-sm transition-all bg-rose-500/20 text-rose-100 border border-rose-300/35 hover:bg-rose-500/30 disabled:opacity-50"
+                    >
+                      {isReleasingBaseline ? <Loader2 className="w-4 h-4 animate-spin" /> : <Unlock className="w-4 h-4" />}
+                      Lepas Baseline
+                    </button>
+                  )}
+                </>
               )}
               <button
                 onClick={() => setShowCPM(!showCPM)}
@@ -1051,6 +1098,15 @@ export default function TasksPage() {
         onConfirm={confirmDelete}
         title="Hapus Tugas"
         message="Apakah Anda yakin ingin menghapus tugas ini? Tindakan ini tidak dapat dibatalkan dan akan mempengaruhi jadwal CPM."
+      />
+
+      <ConfirmModal
+        isOpen={isReleaseBaselineModalOpen}
+        onClose={() => !isReleasingBaseline && setIsReleaseBaselineModalOpen(false)}
+        onConfirm={handleReleaseBaseline}
+        isLoading={isReleasingBaseline}
+        title="Lepas Acuan Baseline Jadwal?"
+        message={`Acuan "${activeBaseline?.name || 'Baseline Aktif'}" akan dilepas sehingga perhitungan Target (%), Varian, dan tampilan Gantt kembali mengikuti jadwal kerja aktif saat ini. Anda tetap dapat mengunci baseline baru kapan saja.`}
       />
     </div>
   );
