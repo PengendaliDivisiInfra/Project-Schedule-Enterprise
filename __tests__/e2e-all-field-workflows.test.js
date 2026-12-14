@@ -23,7 +23,7 @@ import {
   buildAssetQrPayload,
 } from '@/lib/utils/vendor-equipment-controls';
 import {
-  validateThreeWayMatch,
+  evaluateThreeWayMatch,
   calculateStockOpnameVariance,
 } from '@/lib/utils/supply-chain';
 import { calculateResourceHistogram } from '@/lib/histogramCalculator';
@@ -242,16 +242,29 @@ describe('E2E Simulasi Otomatis Seluruh Alur Operasional Lapangan (Enterprise St
     expect(scorecard.grade).toBe('A');
 
     // 2. Supply Chain 3-Way Match & Stock Opname
-    const match = validateThreeWayMatch({
-      poOrderedQty: 100,
-      grnReceivedQty: 80,
-      alreadyInvoicedQty: 30,
-      invoiceQty: 50,
-      poUnitPrice: 1_200_000,
-      invoiceUnitPrice: 1_200_000,
-      hasDeliveryPhoto: true,
+    const match = evaluateThreeWayMatch({
+      items: [
+        {
+          itemName: 'Besi Tulangan Ulir D16',
+          orderedQty: 100,
+          receivedQty: 80,
+          invoicedQty: 80,
+          poUnitPrice: 1_200_000,
+          invoiceUnitPrice: 1_200_000,
+        },
+      ],
+      evidences: [
+        {
+          doNumber: 'SJ-2026-014',
+          suratJalanUrl: 'proj-saddang/sj_014.jpg',
+          gpsLatitude: -3.785211,
+          gpsLongitude: 119.654321,
+          capturedAt: '2026-12-14T08:30:00.000Z',
+        },
+      ],
     });
-    expect(match.valid).toBe(true);
+    expect(match.canApprovePayment).toBe(true);
+    expect(match.status).toBe('MATCHED');
 
     const opname = calculateStockOpnameVariance([
       { itemName: 'Semen PCC 50kg', systemQty: 200, physicalQty: 196, unitCost: 65_000 },
@@ -279,14 +292,15 @@ describe('E2E Simulasi Otomatis Seluruh Alur Operasional Lapangan (Enterprise St
 
     // 4. Resource Histogram beban kerja harian
     const hist = calculateResourceHistogram(
-      [{ id: 't1', summary: 'No', start_date: '2026-12-14', end_date: '2026-12-15' }],
-      [{ task_id: 't1', resource_id: 'r1', units: 2 }],
-      [{ id: 'r1', name: 'Pekerja', max_units: 10 }],
+      [{ id: 't1', summary: 'No', start_date: '2026-12-14', end_date: '2026-12-15', volume: 100, progress_percent: 0, duration: 2 }],
+      [{ task_id: 't1', resource_id: 'r1', koefisien: 0.2 }],
+      [{ id: 'r1', name: 'Pekerja', category: 'Tenaga Kerja', daily_capacity: 8 }],
       workingDays,
       exceptions
     );
-    expect(hist['2026-12-14']).toBe(2);
-    expect(hist['2026-12-15']).toBe(2);
+    expect(hist.overallocatedCount).toBe(2);
+    expect(hist.overallocatedDates['2026-12-14']).toContain('r1');
+    expect(hist.overallocatedDates['2026-12-15']).toContain('r1');
 
     // 5. Auto-Pull Laporan Harian dari hasil lapangan
     const dailySheet = buildDailyReportAutoFill({
