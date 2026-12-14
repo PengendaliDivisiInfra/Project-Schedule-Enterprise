@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { updateProjectScheduleSecure, addWorkingDays, countWorkingDays } from '../../lib/scheduler';
+import { calculateProfessionalEVM } from '../../lib/evm';
 import { useProject } from '../../context/ProjectContext';
 import { useProjectStore } from '../../store/useProjectStore';
 import { useRealtimeWBS } from '../../hooks/useRealtimeWBS';
@@ -11,7 +12,7 @@ import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { saveToCache, getFromCache } from '../../lib/utils/cache';
 import {
   ListTree, Plus, Edit, Trash2, X, Settings, Pin, CheckCircle, XCircle,
-  TrendingDown, TrendingUp, Minus, Eye, EyeOff, Info, Link2, Folder, AlertTriangle, Diamond, Loader2
+  TrendingDown, TrendingUp, Minus, Eye, EyeOff, Info, Link2, Folder, AlertTriangle, Diamond, Loader2, Lock
 } from 'lucide-react';
 
 const SATUAN_OPTIONS = [
@@ -30,6 +31,9 @@ export default function TasksPage() {
   const [loading, setLoading] = useState(true);
   const [workingDays, setWorkingDays] = useState([1, 2, 3, 4, 5]);
   const [exceptions, setExceptions] = useState([]);
+  const [activeBaseline, setActiveBaseline] = useState(null);
+  const [projectEndDate, setProjectEndDate] = useState(null);
+  const [isSavingBaseline, setIsSavingBaseline] = useState(false);
 
   const [showCPM, setShowCPM] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -54,9 +58,21 @@ export default function TasksPage() {
       String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
     );
 
-  const persistTasksCache = (nextTasks, cwd = workingDays, cex = exceptions) => {
+  const persistTasksCache = (
+    nextTasks,
+    cwd = workingDays,
+    cex = exceptions,
+    bl = activeBaseline,
+    pEnd = projectEndDate
+  ) => {
     if (!activeProjectId) return;
-    saveToCache(`tasks_${activeProjectId}`, { tasks: nextTasks, workingDays: cwd, exceptions: cex });
+    saveToCache(`tasks_${activeProjectId}`, {
+      tasks: nextTasks,
+      workingDays: cwd,
+      exceptions: cex,
+      activeBaseline: bl,
+      projectEndDate: pEnd,
+    });
   };
 
   const showToast = (message, type = 'success') => {
@@ -100,67 +116,12 @@ export default function TasksPage() {
       .join(', ');
   };
 
-  const calculateEVM = (data, cwd, cex) => {
-    if (!Array.isArray(data)) return [];
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    return data.map(t => {
-      const vol = Number(t.volume) || 0;
-      const progPct = Number(t.progress_percent) || 0;
-      const startDate = t.start_date ? new Date(t.start_date) : null;
-      const endDate = t.end_date ? new Date(t.end_date) : null;
-
-      let smartTargetPct = 0;
-      let sisaHari = t.duration || 1;
-
-      if (t.summary === 'No' && startDate && endDate && !isNaN(startDate.getTime()) && !isNaN(endDate.getTime())) {
-        if (today >= endDate) {
-          smartTargetPct = 100;
-          sisaHari = 0;
-        } else if (today > startDate) {
-          const totalWorkingDays = countWorkingDays(startDate, endDate, cwd, cex) || 1;
-          const elapsedWorkingDays = countWorkingDays(startDate, today, cwd, cex);
-
-          smartTargetPct = Math.min(100, Math.max(0, (elapsedWorkingDays / totalWorkingDays) * 100));
-          sisaHari = Math.max(0, totalWorkingDays - elapsedWorkingDays);
-        } else {
-          sisaHari = countWorkingDays(startDate, endDate, cwd, cex);
-        }
-      }
-
-      const hasExplicitActualVol =
-        t.actual_vol !== null &&
-        t.actual_vol !== undefined &&
-        t.actual_vol !== '' &&
-        Number.isFinite(Number(t.actual_vol));
-      const candidateActualVol = hasExplicitActualVol
-        ? Math.min(vol, Math.max(0, Number(t.actual_vol)))
-        : null;
-      const isActualVolConsistent =
-        candidateActualVol !== null &&
-        vol > 0 &&
-        Math.abs((candidateActualVol / vol) * 100 - progPct) <= 0.02;
-
-      const actualVol = isActualVolConsistent
-        ? candidateActualVol
-        : vol * (progPct / 100);
-      const effectiveProgPct =
-        isActualVolConsistent && vol > 0 ? (actualVol / vol) * 100 : progPct;
-      const sisaVol = Math.max(0, vol - actualVol);
-      const varianPct = effectiveProgPct - smartTargetPct;
-      const butuhTHr = sisaHari > 0 ? (sisaVol / sisaHari) : 0;
-
-      return {
-        ...t,
-        progress_percent: effectiveProgPct,
-        smart_target: Number(smartTargetPct.toFixed(1)),
-        sisa_hari_efektif: sisaHari,
-        actual_vol: actualVol,
-        sisa_vol: sisaVol,
-        varian_pct: Number(varianPct.toFixed(1)),
-        butuh_t_hr: Number(butuhTHr.toFixed(3))
-      };
+  const calculateEVM = (data, cwd, cex, bl = activeBaseline, pEnd = projectEndDate) => {
+    return calculateProfessionalEVM(data, {
+      workingDays: cwd,
+      exceptions: cex,
+      baseline: bl,
+      projectEndDate: pEnd,
     });
   };
 
@@ -197,6 +158,8 @@ export default function TasksPage() {
     if (cached) {
       setWorkingDays(Array.isArray(cached.workingDays) ? cached.workingDays : [1, 2, 3, 4, 5]);
       setExceptions(Array.isArray(cached.exceptions) ? cached.exceptions : []);
+      if (cached.activeBaseline !== undefined) setActiveBaseline(cached.activeBaseline);
+      if (cached.projectEndDate !== undefined) setProjectEndDate(cached.projectEndDate);
       if (Array.isArray(cached.tasks)) setTasks(cached.tasks);
     }
 
@@ -214,8 +177,20 @@ export default function TasksPage() {
       let cwd = [1, 2, 3, 4, 5];
       let cex = [];
 
-      const { data: calData } = await supabase.from('calendars').select('id, work_days').eq('project_id', activeProjectId).maybeSingle();
+      const [calRes, projRes, baselineRes, taskRes] = await Promise.all([
+        supabase.from('calendars').select('id, work_days').eq('project_id', activeProjectId).maybeSingle(),
+        supabase.from('projects').select('end_date').eq('id', activeProjectId).maybeSingle(),
+        supabase
+          .from('baselines')
+          .select('id, name, data, created_at')
+          .eq('project_id', activeProjectId)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId).order('wbs_code', { ascending: true }),
+      ]);
 
+      const calData = calRes.data;
       if (calData) {
         if (calData.work_days) {
           const parsed = String(calData.work_days).split(',').map(Number).filter(n => !isNaN(n));
@@ -226,10 +201,15 @@ export default function TasksPage() {
         if (Array.isArray(excData)) cex = excData;
       }
 
+      const loadedBaseline = !baselineRes.error && baselineRes.data ? baselineRes.data : null;
+      const loadedProjectEnd = projRes.data?.end_date || null;
+
       setWorkingDays(cwd);
       setExceptions(cex);
+      setActiveBaseline(loadedBaseline);
+      setProjectEndDate(loadedProjectEnd);
 
-      const { data, error } = await supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId).order('wbs_code', { ascending: true });
+      const { data, error } = taskRes;
 
       if (error) {
         console.error(error);
@@ -241,21 +221,51 @@ export default function TasksPage() {
         const engineResult = updateProjectScheduleSecure(data, cwd, cex);
         let finalTasks = [];
         if (engineResult.success && Array.isArray(engineResult.tasks)) {
-          finalTasks = calculateEVM(engineResult.tasks, cwd, cex);
+          finalTasks = calculateEVM(engineResult.tasks, cwd, cex, loadedBaseline, loadedProjectEnd);
           await syncScheduleToDB(engineResult.tasks);
         } else {
-          finalTasks = calculateEVM(data, cwd, cex);
+          finalTasks = calculateEVM(data, cwd, cex, loadedBaseline, loadedProjectEnd);
         }
         const sorted = sortByWbs(finalTasks);
 
         setTasks(sorted);
-        persistTasksCache(sorted, cwd, cex);
+        persistTasksCache(sorted, cwd, cex, loadedBaseline, loadedProjectEnd);
       }
     } catch (err) {
       console.error('Fetch error:', err);
       showToast('Gagal memuat data tugas: ' + (err?.message || 'Gangguan jaringan'), 'error');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSaveBaseline = async () => {
+    if (!activeProjectId || isSavingBaseline) return;
+    setIsSavingBaseline(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      const headers = { 'Content-Type': 'application/json' };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+
+      const res = await fetch('/api/baselines/save', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          project_id: activeProjectId,
+          name: `Baseline ${new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}`,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || 'Gagal mengunci baseline jadwal.');
+      }
+      showToast(`Baseline "${json.baseline?.name || 'Baru'}" berhasil dikunci!`, 'success');
+      await fetchTasksAndCalendar();
+    } catch (err) {
+      showToast(err?.message || 'Gagal menyimpan baseline.', 'error');
+    } finally {
+      setIsSavingBaseline(false);
     }
   };
 
@@ -539,9 +549,34 @@ export default function TasksPage() {
                 <p className="text-xs md:text-sm text-auto-muted mt-0.5">
                   Ketik Volume Realisasi untuk memperbarui progres berbobot, jalur kritis CPM, dan deviasi jadwal secara otomatis.
                 </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold badge-auto-contrast"
+                    title={
+                      activeBaseline
+                        ? `Target (%) diukur terhadap ${activeBaseline.name}`
+                        : 'Belum ada baseline tersimpan — Target (%) diukur terhadap jadwal aktif'
+                    }
+                  >
+                    <Lock className="w-3 h-3" />
+                    {activeBaseline ? `Target: ${activeBaseline.name}` : 'Target: Jadwal Aktif (Belum Ada Baseline)'}
+                  </span>
+                </div>
               </div>
             </div>
-            <div className="flex items-center gap-2.5 w-full lg:w-auto">
+            <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+              {canEdit && safeTasks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleSaveBaseline}
+                  disabled={isSavingBaseline}
+                  title="Kunci jadwal saat ini sebagai Baseline EVM (PMI/AACE)"
+                  className="flex-1 lg:flex-none justify-center flex items-center gap-2 px-4 py-2.5 rounded-xl font-extrabold text-xs md:text-sm transition-all badge-auto-contrast hover:opacity-90 disabled:opacity-50"
+                >
+                  {isSavingBaseline ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
+                  {activeBaseline ? 'Update Baseline' : 'Kunci Baseline'}
+                </button>
+              )}
               <button
                 onClick={() => setShowCPM(!showCPM)}
                 className="flex-1 lg:flex-none justify-center flex items-center gap-2 px-4 py-2.5 rounded-xl font-extrabold text-xs md:text-sm transition-all badge-auto-contrast hover:opacity-90"
@@ -721,30 +756,72 @@ export default function TasksPage() {
                         {isSummary || Number(t.volume) === 0 ? '-' : (Number(t.sisa_vol) || 0).toFixed(2)}
                       </td>
 
-                      <td className="p-3 text-center font-mono tabular-nums font-bold text-indigo-600 bg-indigo-50/20">{isSummary ? '-' : `${(Number(t.smart_target) || 0).toFixed(1)}%`}</td>
+                      <td
+                        className="p-3 text-center font-mono tabular-nums font-bold text-indigo-600 bg-indigo-50/20"
+                        title={
+                          isSummary
+                            ? 'Rollup Target (%) berbobot biaya/durasi dari sub-pekerjaan'
+                            : t.has_baseline
+                            ? `Berdasarkan Baseline (${formatDateDisplay(t.baseline_start)} – ${formatDateDisplay(t.baseline_finish)})`
+                            : 'Berdasarkan jadwal aktif (batas inklusif hari terakhir)'
+                        }
+                      >
+                        {isSummary && !t.has_summary_rollup
+                          ? '-'
+                          : `${(Number(t.smart_target) || 0).toFixed(1)}%`}
+                      </td>
 
                       <td className="p-3 text-center font-mono tabular-nums font-bold text-blue-600 bg-blue-50/20 border-r-2 border-blue-200">
-                        {isSummary ? '-' : (
+                        {isSummary && !t.has_summary_rollup ? '-' : (
                           <div className="flex flex-col items-center gap-1.5 w-full">
                             <span>{Number(t.progress_percent || 0).toFixed(1)}%</span>
                             <div className="w-full bg-slate-200 rounded-full h-1.5 relative overflow-hidden">
-                              <div className={`h-1.5 rounded-full ${varian < 0 ? 'bg-amber-400' : 'bg-blue-500'}`} style={{ width: `${t.progress_percent || 0}%` }}></div>
-                              <div className="absolute top-0 bottom-0 w-0.5 bg-red-500 z-10" style={{ left: `${t.smart_target || 0}%` }} title={`Target: ${t.smart_target}%`}></div>
+                              <div className={`h-1.5 rounded-full ${varian < 0 ? 'bg-amber-400' : isSummary ? 'bg-indigo-600' : 'bg-blue-500'}`} style={{ width: `${Math.min(100, Math.max(0, Number(t.progress_percent) || 0))}%` }}></div>
+                              <div className="absolute top-0 bottom-0 w-0.5 bg-red-500 z-10" style={{ left: `${Math.min(100, Math.max(0, Number(t.smart_target) || 0))}%` }} title={`Target: ${t.smart_target}%`}></div>
                             </div>
                           </div>
                         )}
                       </td>
 
                       <td className={`p-3 text-center font-mono tabular-nums font-bold ${varian < 0 ? 'text-red-600' : varian > 0 ? 'text-emerald-600' : 'text-slate-500'}`}>
-                        {isSummary ? '-' : (
+                        {isSummary && !t.has_summary_rollup ? '-' : (
                           <div className="flex items-center justify-center gap-1">
                             {varian > 0 ? <TrendingUp className="w-3.5 h-3.5" /> : varian < 0 ? <TrendingDown className="w-3.5 h-3.5" /> : <Minus className="w-3.5 h-3.5" />}
                             {varian > 0 ? '+' : ''}{varian.toFixed(1)}%
                           </div>
                         )}
                       </td>
-                      <td className={`p-3 text-center font-mono tabular-nums font-bold bg-emerald-50/20 ${varian < 0 ? 'text-red-600' : 'text-emerald-600'}`}>
-                        {isSummary || Number(t.volume) === 0 ? '-' : (Number(t.butuh_t_hr) || 0).toFixed(3)}
+
+                      <td
+                        className={`p-3 text-center font-mono tabular-nums font-bold bg-emerald-50/20 ${t.is_overdue ? 'text-rose-600' : varian < 0 ? 'text-red-600' : 'text-emerald-600'}`}
+                        title={
+                          isSummary
+                            ? t.overdue_children_count > 0
+                              ? `${t.overdue_children_count} sub-pekerjaan melewati jadwal selesai`
+                              : 'Seluruh sub-pekerjaan masih dalam batas jadwal'
+                            : t.is_overdue
+                            ? `Overdue +${t.overdue_days} hari kerja. Target recovery kejar: ${(Number(t.butuh_t_hr) || 0).toFixed(3)} ${t.satuan_hsd || 'unit'}/hari kerja sisa proyek`
+                            : `Target harian sisa: ${(Number(t.butuh_t_hr) || 0).toFixed(3)} ${t.satuan_hsd || 'unit'}/hari kerja`
+                        }
+                      >
+                        {isSummary ? (
+                          t.overdue_children_count > 0 ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-700 border border-rose-200">
+                              {t.overdue_children_count} telat
+                            </span>
+                          ) : '-'
+                        ) : Number(t.volume) === 0 ? (
+                          '-'
+                        ) : t.is_overdue ? (
+                          <div className="flex flex-col items-center leading-tight">
+                            <span>{(Number(t.butuh_t_hr) || 0).toFixed(3)}</span>
+                            <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-rose-100 text-rose-700 border border-rose-200">
+                              Overdue +{t.overdue_days} hr
+                            </span>
+                          </div>
+                        ) : (
+                          (Number(t.butuh_t_hr) || 0).toFixed(3)
+                        )}
                       </td>
 
                       <td className="p-3 text-center border-l border-slate-200">

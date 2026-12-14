@@ -4,8 +4,9 @@ import { supabase } from '../../lib/supabase';
 import ClientGanttWrapper from '../../components/ClientGanttWrapper';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { updateProjectScheduleSecure, countWorkingDays } from '../../lib/scheduler';
+import { calculateProfessionalEVM } from '../../lib/evm';
 import { useProject } from '../../context/ProjectContext';
-import { AlertTriangle, BarChart3 } from 'lucide-react';
+import { AlertTriangle, BarChart3, Lock } from 'lucide-react';
 import { saveToCache, getFromCache } from '../../lib/utils/cache'; // IMPORT CACHE
 
 export default function GanttPage() {
@@ -16,6 +17,8 @@ export default function GanttPage() {
   const [exceptions, setExceptions] = useState([]);
   const [taskAssignments, setTaskAssignments] = useState([]);
   const [resources, setResources] = useState([]);
+  const [activeBaseline, setActiveBaseline] = useState(null);
+  const [projectEndDate, setProjectEndDate] = useState(null);
   const [loading, setLoading] = useState(true);
   const [schedulerError, setSchedulerError] = useState(null);
   const isUpdatingRef = useRef(false);
@@ -27,67 +30,12 @@ export default function GanttPage() {
     }
   };
 
-  const calculateEVM = (data, cwd, cex) => {
-    if (!Array.isArray(data)) return [];
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    return data.map(t => {
-      const vol = Number(t.volume) || 0;
-      const progPct = Number(t.progress_percent) || 0;
-      const startDate = t.start_date ? new Date(t.start_date) : null;
-      const endDate = t.end_date ? new Date(t.end_date) : null;
-
-      let smartTargetPct = 0;
-      let sisaHari = t.duration || 1;
-
-      if (t.summary === 'No' && startDate && endDate && !isNaN(startDate.getTime()) && !isNaN(endDate.getTime())) {
-        if (today >= endDate) {
-          smartTargetPct = 100;
-          sisaHari = 0;
-        } else if (today > startDate) {
-          const totalWorkingDays = countWorkingDays(startDate, endDate, cwd, cex) || 1;
-          const elapsedWorkingDays = countWorkingDays(startDate, today, cwd, cex);
-          
-          smartTargetPct = Math.min(100, Math.max(0, (elapsedWorkingDays / totalWorkingDays) * 100));
-          sisaHari = Math.max(0, totalWorkingDays - elapsedWorkingDays); 
-        } else {
-          sisaHari = countWorkingDays(startDate, endDate, cwd, cex);
-        }
-      }
-
-      const hasExplicitActualVol =
-        t.actual_vol !== null &&
-        t.actual_vol !== undefined &&
-        t.actual_vol !== '' &&
-        Number.isFinite(Number(t.actual_vol));
-      const candidateActualVol = hasExplicitActualVol
-        ? Math.min(vol, Math.max(0, Number(t.actual_vol)))
-        : null;
-      const isActualVolConsistent =
-        candidateActualVol !== null &&
-        vol > 0 &&
-        Math.abs((candidateActualVol / vol) * 100 - progPct) <= 0.02;
-
-      const actualVol = isActualVolConsistent
-        ? candidateActualVol
-        : vol * (progPct / 100);
-      const effectiveProgPct =
-        isActualVolConsistent && vol > 0 ? (actualVol / vol) * 100 : progPct;
-      const sisaVol = Math.max(0, vol - actualVol);
-      const varianPct = effectiveProgPct - smartTargetPct;
-      const butuhTHr = sisaHari > 0 ? (sisaVol / sisaHari) : 0;
-
-      return {
-        ...t,
-        progress_percent: effectiveProgPct,
-        smart_target: Number(smartTargetPct.toFixed(1)),
-        sisa_hari_efektif: sisaHari,
-        actual_vol: actualVol,
-        sisa_vol: sisaVol,
-        varian_pct: Number(varianPct.toFixed(1)),
-        butuh_t_hr: Number(butuhTHr.toFixed(3))
-      };
+  const calculateEVM = (data, cwd, cex, bl = activeBaseline, pEnd = projectEndDate) => {
+    return calculateProfessionalEVM(data, {
+      workingDays: cwd,
+      exceptions: cex,
+      baseline: bl,
+      projectEndDate: pEnd,
     });
   };
 
@@ -106,6 +54,8 @@ export default function GanttPage() {
       setExceptions(Array.isArray(cached.exceptions) ? cached.exceptions : []);
       setTaskAssignments(Array.isArray(cached.taskAssignments) ? cached.taskAssignments : []);
       setResources(Array.isArray(cached.resources) ? cached.resources : []);
+      if (cached.activeBaseline !== undefined) setActiveBaseline(cached.activeBaseline);
+      if (cached.projectEndDate !== undefined) setProjectEndDate(cached.projectEndDate);
     }
 
     // 2. Jika offline, hentikan proses (jangan panggil supabase)
@@ -137,14 +87,32 @@ export default function GanttPage() {
       setWorkingDays(currentWorkingDays);
       setExceptions(currentExceptions);
 
-      const { data: taskData, error: taskError } = await supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId).order('wbs_code');
-      if (taskError) throw taskError;
-      const { data: assignmentsData } = await supabase.from('task_assignments').select('*');
-      const { data: resourcesData } = await supabase.from('project_resources').select('*');
-      
+      const [taskRes, projRes, baselineRes, assignmentsRes, resourcesRes] = await Promise.all([
+        supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId).order('wbs_code'),
+        supabase.from('projects').select('end_date').eq('id', activeProjectId).maybeSingle(),
+        supabase
+          .from('baselines')
+          .select('id, name, data, created_at')
+          .eq('project_id', activeProjectId)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabase.from('task_assignments').select('*'),
+        supabase.from('project_resources').select('*'),
+      ]);
+
+      if (taskRes.error) throw taskRes.error;
+      const taskData = taskRes.data;
+      const assignmentsData = assignmentsRes.data;
+      const resourcesData = resourcesRes.data;
+      const loadedBaseline = !baselineRes.error && baselineRes.data ? baselineRes.data : null;
+      const loadedProjectEnd = projRes.data?.end_date || null;
+
       if (assignmentsData) setTaskAssignments(assignmentsData);
       if (resourcesData) setResources(resourcesData);
-        
+      setActiveBaseline(loadedBaseline);
+      setProjectEndDate(loadedProjectEnd);
+
       let sortedTasks = [];
       let rels = [];
 
@@ -155,19 +123,19 @@ export default function GanttPage() {
           if (t.summary !== 'Yes' && t.start_date && t.end_date) {
             calculatedDuration = countWorkingDays(t.start_date, t.end_date, currentWorkingDays, currentExceptions);
           }
-          return { 
-            ...t, 
-            satuan_hsd: t.satuan_hsd || '-', 
-            volume: Number(t.volume) || 0, 
-            cost: Number(t.cost) || 0, 
-            duration: calculatedDuration 
+          return {
+            ...t,
+            satuan_hsd: t.satuan_hsd || '-',
+            volume: Number(t.volume) || 0,
+            cost: Number(t.cost) || 0,
+            duration: calculatedDuration
           };
         });
 
         const result = updateProjectScheduleSecure(formattedTasks, currentWorkingDays, currentExceptions);
         let finalTasks = result.success ? result.tasks : formattedTasks;
-        
-        finalTasks = calculateEVM(finalTasks, currentWorkingDays, currentExceptions);
+
+        finalTasks = calculateEVM(finalTasks, currentWorkingDays, currentExceptions, loadedBaseline, loadedProjectEnd);
         sortedTasks = finalTasks.sort((a, b) =>
           String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
         );
@@ -195,7 +163,9 @@ export default function GanttPage() {
         workingDays: currentWorkingDays,
         exceptions: currentExceptions,
         taskAssignments: assignmentsData || [],
-        resources: resourcesData || []
+        resources: resourcesData || [],
+        activeBaseline: loadedBaseline,
+        projectEndDate: loadedProjectEnd,
       });
 
     } catch (err) {
@@ -348,6 +318,12 @@ export default function GanttPage() {
               <p className="text-xs md:text-sm text-auto-muted mt-0.5">
                 Jadwal proyek interaktif berstandar MS Project dengan mesin Critical Path Method (CPM) &amp; EVM terintegrasi.
               </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold badge-auto-contrast">
+                  <Lock className="w-3 h-3" />
+                  {activeBaseline ? `Target: ${activeBaseline.name}` : 'Target: Jadwal Aktif (Belum Ada Baseline)'}
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -356,6 +332,7 @@ export default function GanttPage() {
           <ClientGanttWrapper 
             tasks={tasks} relations={relations} taskAssignments={taskAssignments} resources={resources}
             workingDays={workingDays} exceptions={exceptions} statusDate={new Date().toISOString().split('T')[0]}
+            activeBaseline={activeBaseline} projectEndDate={projectEndDate}
             onInlineUpdate={handleInlineUpdate} onRefresh={fetchData}
           />
         </div>

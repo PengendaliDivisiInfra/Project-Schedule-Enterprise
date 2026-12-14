@@ -1,17 +1,20 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable @next/next/no-img-element */
 'use client';
-import { useRef, useEffect, useState, useMemo } from 'react';
+import React, { useRef, useEffect, useState, useMemo } from 'react';
 import { Folder, FileText, Pin, Settings, Calendar, SlidersHorizontal } from 'lucide-react';
 import ResourceHistogram from './ResourceHistogram';
 import { calculateResourceHistogram } from '../lib/histogramCalculator';
+import { calculateProfessionalEVM } from '../lib/evm';
 
 const ROW_HEIGHT = 38;
 const BUFFER_SIZE = 10;
 
 export default function AdvancedGantt({ 
   tasks, relations, taskAssignments = [], resources = [], 
-  workingDays = [1,2,3,4,5], statusDate, exceptions = [], onInlineUpdate, onRefresh 
+  workingDays = [1,2,3,4,5], statusDate, exceptions = [],
+  activeBaseline = null, projectEndDate = null,
+  onInlineUpdate, onRefresh 
 }) {
   const leftPanelRef = useRef(null);
   const rightPanelRef = useRef(null);
@@ -29,8 +32,16 @@ export default function AdvancedGantt({
   const [dataDate, setDataDate] = useState(statusDate || new Date().toISOString().split('T')[0]);
 
   useEffect(() => {
-    setLocalTasks(tasks);
-  }, [tasks]);
+    setLocalTasks(
+      calculateProfessionalEVM(tasks, {
+        workingDays,
+        exceptions,
+        baseline: activeBaseline,
+        projectEndDate,
+        referenceDate: dataDate,
+      })
+    );
+  }, [tasks, workingDays, exceptions, activeBaseline, projectEndDate, dataDate]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -460,13 +471,50 @@ export default function AdvancedGantt({
                     )}
                   </div>
                   
-                  <span className="w-10 text-center font-bold text-slate-700 border-l border-slate-100">{Number(t.progress_percent || 0).toFixed(1)}%</span>
-                  <span className="w-12 text-center font-bold text-indigo-700 border-l border-slate-100">{isSummary ? '-' : Number(t.smart_target || 0).toFixed(1) + '%'}</span>
+                  <span className="w-10 text-center font-bold text-slate-700 border-l border-slate-100">
+                    {isSummary && !t.has_summary_rollup ? '-' : `${Number(t.progress_percent || 0).toFixed(1)}%`}
+                  </span>
+                  <span
+                    className="w-12 text-center font-bold text-indigo-700 border-l border-slate-100"
+                    title={
+                      isSummary
+                        ? 'Rollup Target (%) berbobot biaya/durasi'
+                        : t.has_baseline
+                        ? `Baseline: ${fmtDate(t.baseline_start)} – ${fmtDate(t.baseline_finish)}`
+                        : 'Target jadwal aktif (batas inklusif hari terakhir)'
+                    }
+                  >
+                    {isSummary && !t.has_summary_rollup ? '-' : Number(t.smart_target || 0).toFixed(1) + '%'}
+                  </span>
                   <span className="w-12 text-center text-slate-600 font-semibold border-l border-slate-100">{isSummary ? '-' : Number(t.sisa_vol || 0).toFixed(2)}</span>
-                  <span className="w-12 text-center text-indigo-600 font-bold border-l border-slate-100">{isSummary ? '-' : Number(t.butuh_t_hr || 0).toFixed(3)}</span>
+                  <span
+                    className={`w-12 text-center font-bold border-l border-slate-100 leading-tight ${t.is_overdue ? 'text-rose-600' : 'text-indigo-600'}`}
+                    title={
+                      isSummary
+                        ? t.overdue_children_count > 0
+                          ? `${t.overdue_children_count} sub-pekerjaan terlambat`
+                          : 'Ringkasan divisi'
+                        : t.is_overdue
+                        ? `Overdue +${t.overdue_days} hr kerja • Target recovery: ${Number(t.butuh_t_hr || 0).toFixed(3)}/hr`
+                        : `Target harian sisa: ${Number(t.butuh_t_hr || 0).toFixed(3)}/hr`
+                    }
+                  >
+                    {isSummary ? (
+                      t.overdue_children_count > 0 ? (
+                        <span className="text-[9px] font-extrabold text-rose-600">{t.overdue_children_count} telat</span>
+                      ) : '-'
+                    ) : t.is_overdue ? (
+                      <span className="flex flex-col items-center">
+                        <span>{Number(t.butuh_t_hr || 0).toFixed(2)}</span>
+                        <span className="text-[8px] font-extrabold text-rose-600">+{t.overdue_days}hr</span>
+                      </span>
+                    ) : (
+                      Number(t.butuh_t_hr || 0).toFixed(3)
+                    )}
+                  </span>
                   
                   <span className={`w-14 text-center font-mono font-bold border-l border-slate-100 ${Number(t.varian_pct) < 0 ? 'text-rose-600' : Number(t.varian_pct) > 0 ? 'text-emerald-600' : 'text-slate-500'}`}>
-                    {isSummary ? '-' : `${Number(t.varian_pct || 0) > 0 ? '+' : ''}${Number(t.varian_pct || 0).toFixed(1)}%`}
+                    {isSummary && !t.has_summary_rollup ? '-' : `${Number(t.varian_pct || 0) > 0 ? '+' : ''}${Number(t.varian_pct || 0).toFixed(1)}%`}
                   </span>
                   
                   <span className={`w-12 text-center font-mono font-bold border-l border-slate-100 ${Number(t.slack) < 0 ? 'text-rose-600' : 'text-slate-600'}`}>
@@ -539,23 +587,46 @@ export default function AdvancedGantt({
                 if (t.duration === 0) return <div key={t.id} className="absolute pointer-events-auto flex items-center" style={{ left: left - 5, top: top + 2 }}><div className="w-3 h-3 bg-black rotate-45 shadow-sm z-30"></div></div>;
                 if (isSummary) {
                   if (!startD || !endD) return null; 
-                  return <div key={t.id} className="absolute pointer-events-auto" style={{ left, width, top: top + 2 }}><div className="absolute top-0 w-full h-[4px] bg-slate-800"></div><div className="absolute top-0 left-0 w-[4px] h-[10px] bg-slate-800" style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%, 0 60%)' }}></div><div className="absolute top-0 right-0 w-[4px] h-[10px] bg-slate-800" style={{ clipPath: 'polygon(0 0, 100% 0, 100% 60%, 0 100%)' }}></div></div>;
+                  const summaryPct = Math.min(100, Math.max(0, progress));
+                  return (
+                    <div key={t.id} className="absolute pointer-events-auto" style={{ left, width, top: top + 2 }} title={`${t.name}: Aktual ${summaryPct.toFixed(1)}% vs Target ${(Number(t.smart_target) || 0).toFixed(1)}%`}>
+                      <div className="absolute top-0 w-full h-[5px] bg-slate-800 overflow-hidden">
+                        <div className="h-full bg-emerald-400" style={{ width: `${summaryPct}%` }} />
+                      </div>
+                      <div className="absolute top-0 left-0 w-[4px] h-[10px] bg-slate-800" style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%, 0 60%)' }}></div>
+                      <div className="absolute top-0 right-0 w-[4px] h-[10px] bg-slate-800" style={{ clipPath: 'polygon(0 0, 100% 0, 100% 60%, 0 100%)' }}></div>
+                    </div>
+                  );
                 }
 
+                const hasBlBar = Boolean(t.has_baseline && t.baseline_start && t.baseline_finish);
+                const blLeft = hasBlBar ? Math.max(0, getX(t.baseline_start)) : left;
+                const blWidth = hasBlBar
+                  ? Math.max(8, (getX(t.baseline_finish) - getX(t.baseline_start)) + pixelsPerDay)
+                  : width;
+
                 return (
-                  <div 
-                    key={t.id} 
-                    onMouseEnter={() => setHoveredTaskId(t.id)} 
-                    onMouseLeave={() => setHoveredTaskId(null)} 
-                    className={`absolute group pointer-events-auto ${isHovered ? 'z-30 ring-2 ring-indigo-400' : ''}`} 
-                    style={{ left, width, top }}
-                  >
-                    <div className={`h-[16px] rounded-[3px] relative shadow-sm border ${isCritical ? 'bg-rose-500 border-rose-600' : 'bg-blue-500 border-blue-600'} ${isHovered ? 'ring-2 ring-blue-400 ring-offset-1' : ''}`}>
-                      <div style={{ width: `${progress}%` }} className="bg-black/20 h-full text-[8px] text-white flex items-center justify-end pr-1 font-bold overflow-hidden rounded-l-[2px]">
-                        {progress > 20 && `${progress}%`}
+                  <React.Fragment key={t.id}>
+                    {hasBlBar && (
+                      <div
+                        className="absolute h-[3px] bg-amber-400/90 rounded-full pointer-events-none"
+                        style={{ left: blLeft, width: blWidth, top: top + 18 }}
+                        title={`Baseline: ${fmtDate(t.baseline_start)} – ${fmtDate(t.baseline_finish)}`}
+                      />
+                    )}
+                    <div 
+                      onMouseEnter={() => setHoveredTaskId(t.id)} 
+                      onMouseLeave={() => setHoveredTaskId(null)} 
+                      className={`absolute group pointer-events-auto ${isHovered ? 'z-30 ring-2 ring-indigo-400' : ''}`} 
+                      style={{ left, width, top }}
+                    >
+                      <div className={`h-[16px] rounded-[3px] relative shadow-sm border ${isCritical ? 'bg-rose-500 border-rose-600' : 'bg-blue-500 border-blue-600'} ${isHovered ? 'ring-2 ring-blue-400 ring-offset-1' : ''}`}>
+                        <div style={{ width: `${Math.min(100, Math.max(0, progress))}%` }} className="bg-black/20 h-full text-[8px] text-white flex items-center justify-end pr-1 font-bold overflow-hidden rounded-l-[2px]">
+                          {progress > 20 && `${progress.toFixed(0)}%`}
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  </React.Fragment>
                 );
               })}
             </div>
