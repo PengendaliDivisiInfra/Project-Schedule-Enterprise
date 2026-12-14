@@ -4,13 +4,16 @@ import { supabase } from '../../../lib/supabase';
 import LoadingSpinner from '../../../components/LoadingSpinner';
 import { useProject } from '../../../context/ProjectContext';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
-import { Printer, Trash2 } from 'lucide-react';
+import { getLocalDateStr, buildDailyReportAutoFill } from '@/lib/utils/field-progress';
+import { Printer, Trash2, Sparkles, Loader2 } from 'lucide-react';
 
 export default function DailyReportPage() {
   const { activeProjectId } = useProject();
   const [projectInfo, setProjectInfo] = useState({});
   const [loading, setLoading] = useState(true);
-  const [reportDate, setReportDate] = useState(new Date().toISOString().split('T')[0]);
+  const [pullingFieldData, setPullingFieldData] = useState(false);
+  const [reportDate, setReportDate] = useState(() => getLocalDateStr());
+  const [weather, setWeather] = useState({ morning: 'Cerah', afternoon: 'Cerah', evening: 'Hujan Ringan' });
   const [workers, setWorkers] = useState([{ id: 1, role: '', qty: 1 }]);
   const [equipments, setEquipments] = useState([{ id: 1, name: '', capacity: '', status: 'Operasi', unit: 1 }]);
   const [materials, setMaterials] = useState([{ id: 1, name: '', unit: '', volIn: 0, volUsed: 0 }]);
@@ -43,8 +46,84 @@ export default function DailyReportPage() {
 
   if (loading) return <LoadingSpinner text="Memuat data proyek..." />;
 
-  // Format tanggal untuk header
-  const formattedDate = new Date(reportDate).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const handlePullFieldData = async () => {
+    if (!activeProjectId || pullingFieldData) return;
+    setPullingFieldData(true);
+    try {
+      const [empRes, eqRes, tsRes, taskRes] = await Promise.all([
+        supabase.from('employees').select('id, position, role, jabatan').eq('project_id', activeProjectId),
+        supabase.from('equipment_units').select('id, unit_code, capacity, equipment_categories(name)').eq('project_id', activeProjectId),
+        supabase.from('equipment_timesheets').select('id, equipment_id, log_date, working_hours, standby_hours, breakdown_hours').eq('project_id', activeProjectId).eq('log_date', reportDate),
+        supabase.from('wbs_tasks').select('id, wbs_code, name, satuan_hsd').eq('project_id', activeProjectId).eq('summary', 'No'),
+      ]);
+
+      const employees = Array.isArray(empRes.data) ? empRes.data : [];
+      const eqUnits = Array.isArray(eqRes.data) ? eqRes.data : [];
+      const timesheets = Array.isArray(tsRes.data) ? tsRes.data : [];
+      const wbsTasks = Array.isArray(taskRes.data) ? taskRes.data : [];
+
+      const empIds = employees.map((e) => e.id).filter(Boolean);
+      const taskIds = wbsTasks.map((t) => t.id).filter(Boolean);
+
+      const [attRes, progRes] = await Promise.all([
+        empIds.length > 0
+          ? supabase
+              .from('employee_attendances')
+              .select('employee_id, attendance_date, status')
+              .in('employee_id', empIds)
+              .eq('attendance_date', reportDate)
+          : Promise.resolve({ data: [] }),
+        taskIds.length > 0
+          ? supabase
+              .from('daily_progress')
+              .select('task_id, record_date, completed_volume')
+              .in('task_id', taskIds)
+              .eq('record_date', reportDate)
+          : Promise.resolve({ data: [] }),
+      ]);
+
+      const filled = buildDailyReportAutoFill({
+        employees,
+        attendances: Array.isArray(attRes.data) ? attRes.data : [],
+        equipments: eqUnits,
+        timesheets,
+        tasks: wbsTasks,
+        progressRecords: Array.isArray(progRes.data) ? progRes.data : [],
+        reportDate,
+      });
+
+      setWorkers(filled.workers);
+      setEquipments(filled.equipments);
+      setProgressRows(filled.progressRows);
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('app-toast', {
+            detail: {
+              type: 'success',
+              message: `Data lapangan ditarik: ${filled.counts.workerTypes} jenis tenaga, ${filled.counts.equipmentUnits} alat, ${filled.counts.progressItems} item progres.`,
+            },
+          })
+        );
+      }
+    } catch (err) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('app-toast', {
+            detail: {
+              type: 'error',
+              message: 'Gagal menarik data lapangan: ' + (err?.message || 'Gangguan jaringan'),
+            },
+          })
+        );
+      }
+    } finally {
+      setPullingFieldData(false);
+    }
+  };
+
+  // Format tanggal lokal untuk header (anti geser hari UTC)
+  const formattedDate = new Date(`${reportDate}T12:00:00`).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   
   // Format periode kontrak
   const startDate = projectInfo.contract_start ? new Date(projectInfo.contract_start).toLocaleDateString('id-ID') : '-';
@@ -66,9 +145,21 @@ export default function DailyReportPage() {
             className="border p-1 text-sm rounded" 
           />
         </div>
-        <button onClick={() => window.print()} className="btn-executive-gradient px-4 py-2 rounded-xl font-bold text-sm inline-flex items-center gap-2">
-          <Printer size={16} /> Cetak PDF
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handlePullFieldData}
+            disabled={pullingFieldData}
+            className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3.5 py-2 rounded-xl font-bold text-sm inline-flex items-center gap-2 disabled:opacity-50 transition-colors"
+            title="Tarik otomatis Tenaga Kerja, Timesheet Alat, dan Progress Fisik untuk tanggal terpilih"
+          >
+            {pullingFieldData ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+            Tarik Data Hari Ini
+          </button>
+          <button onClick={() => window.print()} className="btn-executive-gradient px-4 py-2 rounded-xl font-bold text-sm inline-flex items-center gap-2">
+            <Printer size={16} /> Cetak PDF
+          </button>
+        </div>
       </div>
 
       {/* Kertas Laporan (A4) */}
@@ -103,7 +194,35 @@ export default function DailyReportPage() {
             </div>
           </div>
           <div className="grid grid-cols-2 gap-4 mt-2">
-             <div className="grid grid-cols-[140px_10px_1fr]"><span>Cuaca (Pagi/Siang/Sore)</span><span>:</span><span>Cerah / Cerah / Hujan Ringan</span></div>
+             <div className="grid grid-cols-[140px_10px_1fr] items-center">
+               <span>Cuaca (Pagi/Siang/Sore)</span>
+               <span>:</span>
+               <span className="inline-flex items-center gap-1">
+                 <input
+                   type="text"
+                   value={weather.morning}
+                   onChange={(e) => setWeather({ ...weather, morning: e.target.value })}
+                   className="w-20 border-b border-slate-300 print:border-none bg-transparent outline-none text-center"
+                   aria-label="Cuaca Pagi"
+                 />
+                 <span>/</span>
+                 <input
+                   type="text"
+                   value={weather.afternoon}
+                   onChange={(e) => setWeather({ ...weather, afternoon: e.target.value })}
+                   className="w-20 border-b border-slate-300 print:border-none bg-transparent outline-none text-center"
+                   aria-label="Cuaca Siang"
+                 />
+                 <span>/</span>
+                 <input
+                   type="text"
+                   value={weather.evening}
+                   onChange={(e) => setWeather({ ...weather, evening: e.target.value })}
+                   className="w-24 border-b border-slate-300 print:border-none bg-transparent outline-none text-center"
+                   aria-label="Cuaca Sore"
+                 />
+               </span>
+             </div>
           </div>
         </div>
 

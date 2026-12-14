@@ -4,10 +4,12 @@ import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase'; 
 import { Search, RefreshCw, BarChart3, Database, Loader2, CalendarDays, Download, Plus, X, Save, Camera, ShieldAlert, ShieldCheck, WifiOff } from 'lucide-react';
 import { useProject } from '../../context/ProjectContext'; 
+import { useProjectStore } from '../../store/useProjectStore';
 import { useRole } from '../../lib/hooks/useRole'; 
 import { queueOfflineAction, queueOfflinePhoto, getPendingOfflineCount, processSyncQueue } from '../../lib/services/sync-service';
 import { compressFieldPhoto } from '@/lib/utils/image-compressor';
 import { checkHseComplianceGateForTask } from '@/lib/services/hse-workforce.service';
+import { getLocalDateStr, aggregateDailyProgressForTask, computeWbsProgressSyncUpdate } from '@/lib/utils/field-progress';
 import { saveToCache, getFromCache } from '../../lib/utils/cache'; // IMPORT CACHE
 
 export default function ProgressHarianPage() {
@@ -53,18 +55,26 @@ export default function ProgressHarianPage() {
 
     // 3. Fetch Online
     try {
-      const today = new Date().toISOString().split('T')[0];
-      const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+      const today = getLocalDateStr(new Date(), 0);
+      const yesterday = getLocalDateStr(new Date(), -1);
 
-      const { data: tasks, error: taskErr } = await supabase
+      let taskRes = await supabase
         .from('wbs_tasks')
-        .select('id, wbs_code, name, volume, satuan_hsd, summary, is_high_risk')
+        .select('id, wbs_code, name, volume, actual_vol, progress_percent, satuan_hsd, summary, is_high_risk')
         .eq('project_id', activeProjectId)
         .eq('summary', 'No');
-      
-      if (taskErr) throw taskErr;
 
-      const safeTasks = tasks || [];
+      if (taskRes.error && taskRes.error.code === '42703') {
+        taskRes = await supabase
+          .from('wbs_tasks')
+          .select('id, wbs_code, name, volume, progress_percent, satuan_hsd, summary, is_high_risk')
+          .eq('project_id', activeProjectId)
+          .eq('summary', 'No');
+      }
+
+      if (taskRes.error) throw taskRes.error;
+
+      const safeTasks = taskRes.data || [];
       const taskIds = safeTasks.map(t => t.id);
       let progress = [];
       if (taskIds.length > 0) {
@@ -78,24 +88,18 @@ export default function ProgressHarianPage() {
 
       const merged = safeTasks.map(t => {
         const taskProgress = progress ? progress.filter(p => p.task_id === t.id) : [];
-        
-        const todayData = taskProgress.find(p => p.record_date === today);
-        const yesterdayData = taskProgress.find(p => p.record_date === yesterday);
-        
-        const latestData = taskProgress.length > 0 
-          ? taskProgress.sort((a, b) => new Date(b.record_date) - new Date(a.record_date))[0] 
-          : null;
-
-        const totalRealisasi = latestData ? (Number(latestData.completed_volume) || 0) : 0;
-        const realisasiHariIni = todayData ? (Number(todayData.completed_volume) || 0) : 0;
-        const realisasiKemarin = yesterdayData ? (Number(yesterdayData.completed_volume) || 0) : 0;
+        const agg = aggregateDailyProgressForTask({
+          volume: Number(t.volume) || 0,
+          records: taskProgress,
+          todayStr: today,
+          yesterdayStr: yesterday,
+          fallbackActualVol: t.actual_vol,
+          fallbackProgressPct: t.progress_percent,
+        });
 
         return {
           ...t,
-          realisasi_kemarin: realisasiKemarin,
-          realisasi_hari_ini: realisasiHariIni,
-          total_realisasi: totalRealisasi,
-          progress_pct: t.volume > 0 ? (totalRealisasi / t.volume) * 100 : 0
+          ...agg,
         };
       });
 
@@ -155,7 +159,7 @@ export default function ProgressHarianPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `Daily_Progress_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', `Daily_Progress_${getLocalDateStr()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -176,7 +180,7 @@ export default function ProgressHarianPage() {
           projectId: activeProjectId,
           wbsCode: task.wbs_code,
           isHighRisk: Boolean(task.is_high_risk),
-          recordDate: new Date().toISOString().split('T')[0],
+          recordDate: getLocalDateStr(),
         });
         setHseGateResult(res);
       } catch {
@@ -222,11 +226,21 @@ export default function ProgressHarianPage() {
       ? `${activeProjectId}/prog_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.jpg`
       : null;
 
+    const selectedTask = rawTasks.find((t) => t.id === formData.task_id);
+    const syncedWbs = selectedTask
+      ? computeWbsProgressSyncUpdate({
+          totalVolume: Number(selectedTask.volume) || 0,
+          currentActualVol: selectedTask.actual_vol,
+          currentProgressPct: selectedTask.progress_percent,
+          deltaVolume: parsedVol,
+        })
+      : null;
+
     const payload = {
       id: progressId,
       task_id: formData.task_id,
       completed_volume: parsedVol,
-      record_date: new Date().toISOString().split('T')[0],
+      record_date: getLocalDateStr(),
       created_at: new Date().toISOString(),
       ...(storagePath ? { photo_url: storagePath } : {}),
       ...(hseGateResult?.matchedPermitId ? { hse_permit_id: hseGateResult.matchedPermitId } : {}),
@@ -248,8 +262,34 @@ export default function ProgressHarianPage() {
           error = retry.error;
         }
         if (error) throw error;
+
+        // Sinkronkan kumulatif actual_vol & progress_percent ke tabel wbs_tasks & Zustand store
+        if (syncedWbs && selectedTask) {
+          const wbsUpdatePayload = {
+            actual_vol: syncedWbs.nextActualVol,
+            progress_percent: syncedWbs.nextProgressPct,
+          };
+          let { error: wbsErr } = await supabase
+            .from('wbs_tasks')
+            .update(wbsUpdatePayload)
+            .eq('id', selectedTask.id);
+          if (wbsErr && wbsErr.code === '42703') {
+            const retryWbs = await supabase
+              .from('wbs_tasks')
+              .update({ progress_percent: syncedWbs.nextProgressPct })
+              .eq('id', selectedTask.id);
+            wbsErr = retryWbs.error;
+          }
+          if (!wbsErr) {
+            useProjectStore.getState().updateTaskInStore({
+              id: selectedTask.id,
+              actual_vol: syncedWbs.nextActualVol,
+              progress_percent: syncedWbs.nextProgressPct,
+            });
+          }
+        }
         
-        window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'success', message: compressedPhoto ? `Progres & foto terkompresi (${compressedPhoto.stats.compressedLabel}) berhasil disimpan!` : 'Progres harian berhasil disimpan!' } }));
+        window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'success', message: compressedPhoto ? `Progres & foto terkompresi (${compressedPhoto.stats.compressedLabel}) tersinkron ke WBS!` : 'Progres harian berhasil disimpan & tersinkron ke WBS!' } }));
         await fetchProgress();
       } else {
         if (compressedPhoto && storagePath) {
@@ -267,6 +307,13 @@ export default function ProgressHarianPage() {
           });
         }
         await queueOfflineAction('daily_progress', 'INSERT', payload);
+        if (syncedWbs && selectedTask) {
+          await queueOfflineAction('wbs_tasks', 'UPDATE', {
+            id: selectedTask.id,
+            actual_vol: syncedWbs.nextActualVol,
+            progress_percent: syncedWbs.nextProgressPct,
+          });
+        }
         getPendingOfflineCount().then(setOfflineQueueCount).catch(() => {});
       }
       

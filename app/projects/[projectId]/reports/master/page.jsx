@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { updateProjectScheduleSecure, countWorkingDays } from '@/lib/scheduler';
+import { calculateProfessionalEVM } from '@/lib/evm';
 import { 
   Printer, ArrowLeft, Loader2, Settings, X, PieChart, Users, Package, Calendar 
 } from 'lucide-react';
@@ -354,66 +355,17 @@ export default function MasterReportPage() {
     );
   };
 
-  const calculateEVM = (data, cwd, cex) => {
-    const today = new Date(); 
-    today.setHours(0,0,0,0);
-    
-    return data.map(t => {
-      const vol = Number(t.volume) || 0; 
-      const progPct = Number(t.progress_percent) || 0;
-      const startDate = t.start_date ? new Date(t.start_date) : null;
-      const endDate = t.end_date ? new Date(t.end_date) : null;
-      let smartTargetPct = 0; 
-      let sisaHari = t.duration || 1;
-      
-      if (t.summary === 'No' && startDate && endDate && !isNaN(startDate.getTime()) && !isNaN(endDate.getTime())) {
-        if (today >= endDate) {
-          smartTargetPct = 100;
-          sisaHari = 0;
-        } else if (today > startDate) {
-          const totalWorkingDays = countWorkingDays(startDate, endDate, cwd, cex) || 1;
-          const elapsedWorkingDays = countWorkingDays(startDate, today, cwd, cex);
-
-          smartTargetPct = Math.min(100, Math.max(0, (elapsedWorkingDays / totalWorkingDays) * 100));
-          sisaHari = Math.max(0, totalWorkingDays - elapsedWorkingDays);
-        } else {
-          sisaHari = countWorkingDays(startDate, endDate, cwd, cex);
-        }
-      }
-
-      const hasExplicitActualVol =
-        t.actual_vol !== null &&
-        t.actual_vol !== undefined &&
-        t.actual_vol !== '' &&
-        Number.isFinite(Number(t.actual_vol));
-      const candidateActualVol = hasExplicitActualVol
-        ? Math.min(vol, Math.max(0, Number(t.actual_vol)))
-        : null;
-      const isActualVolConsistent =
-        candidateActualVol !== null &&
-        vol > 0 &&
-        Math.abs((candidateActualVol / vol) * 100 - progPct) <= 0.02;
-
-      const actualVol = isActualVolConsistent
-        ? candidateActualVol
-        : vol * (progPct / 100);
-      const effectiveProgPct =
-        isActualVolConsistent && vol > 0 ? (actualVol / vol) * 100 : progPct;
-      const sisaVol = Math.max(0, vol - actualVol);
-      const varianPct = effectiveProgPct - smartTargetPct;
-      const butuhTHr = sisaHari > 0 ? (sisaVol / sisaHari) : 0;
-
-      return {
-        ...t,
-        progress_percent: effectiveProgPct,
-        smart_target: smartTargetPct,
-        actual_vol: actualVol,
-        sisa_vol: sisaVol,
-        varian_pct: varianPct,
-        butuh_t_hr: butuhTHr,
-        sisa_hari: sisaHari
-      };
+  const calculateEVM = (data, cwd, cex, baseline = null, projectEndDate = null) => {
+    const evaluated = calculateProfessionalEVM(data, {
+      workingDays: cwd,
+      exceptions: cex,
+      baseline,
+      projectEndDate,
     });
+    return evaluated.map((t) => ({
+      ...t,
+      sisa_hari: t.sisa_hari_efektif ?? 0,
+    }));
   };
 
   const classifyMasterResource = (tipe, namaItem, unit) => {
@@ -520,9 +472,16 @@ export default function MasterReportPage() {
     if (!isBackground) setLoading(true);
 
     try {
-      const [projRes, calRes, taskRes, resRes, matRes] = await Promise.all([
+      const [projRes, calRes, baselineRes, taskRes, resRes, matRes] = await Promise.all([
         supabase.from('projects').select('*').eq('id', activeProjectId).maybeSingle(),
         supabase.from('calendars').select('id, work_days').eq('project_id', activeProjectId).maybeSingle(),
+        supabase
+          .from('baselines')
+          .select('id, name, data, created_at')
+          .eq('project_id', activeProjectId)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
         supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId).order('wbs_code'),
         supabase.from('v_resource_plan').select('*').eq('project_id', activeProjectId).order('wbs_code'),
         supabase.from('v_material_plan').select('*').eq('project_id', activeProjectId).order('wbs_code')
@@ -563,7 +522,8 @@ export default function MasterReportPage() {
         let finalTasks = taskRes.data;
         if (engineResult.success && Array.isArray(engineResult.tasks)) { finalTasks = engineResult.tasks; }
         const fixedTasks = recalculateRollupDates(finalTasks);
-        processedTasks = calculateEVM(fixedTasks, cwd, cex);
+        const loadedBaseline = !baselineRes.error && baselineRes.data ? baselineRes.data : null;
+        processedTasks = calculateEVM(fixedTasks, cwd, cex, loadedBaseline, projRes.data?.end_date || null);
         setAllTasks(processedTasks);
       }
 
