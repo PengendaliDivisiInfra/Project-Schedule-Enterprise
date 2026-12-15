@@ -18,6 +18,20 @@ export default function ClientLayout({ children }) {
 
   const { activeProjectId } = useProject();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+
+  // Tutup drawer mobile otomatis saat berpindah halaman
+  useEffect(() => {
+    setIsMobileSidebarOpen(false);
+  }, [pathname]);
+
+  const handleToggleSidebar = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setIsMobileSidebarOpen((open) => !open);
+    } else {
+      setIsSidebarCollapsed((collapsed) => !collapsed);
+    }
+  };
   const [currentUser, setCurrentUser] = useState(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [onlineUsers, setOnlineUsers] = useState([]);
@@ -117,25 +131,35 @@ export default function ClientLayout({ children }) {
     <div className="flex h-screen executive-canvas overflow-hidden font-sans">
       <TopLoader />
 
+      {isMobileSidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-950/65 backdrop-blur-sm md:hidden print:hidden animate-in fade-in duration-200"
+          onClick={() => setIsMobileSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       <Sidebar
         activeProjectId={activeProjectId}
         isCollapsed={isSidebarCollapsed}
-        toggleSidebar={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+        isMobileOpen={isMobileSidebarOpen}
+        onCloseMobile={() => setIsMobileSidebarOpen(false)}
+        toggleSidebar={handleToggleSidebar}
         currentUser={currentUser}
       />
 
       <div
-        className={`flex flex-col flex-1 min-w-0 transition-all duration-300 ease-in-out print:ml-0 ${
-          isSidebarCollapsed ? 'ml-20' : 'ml-64'
+        className={`flex flex-col flex-1 min-w-0 transition-all duration-300 ease-in-out ml-0 print:ml-0 ${
+          isSidebarCollapsed ? 'md:ml-20' : 'md:ml-64'
         }`}
       >
         <Header
-          toggleSidebar={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+          toggleSidebar={handleToggleSidebar}
           currentUser={currentUser}
           openSearch={() => setIsSearchOpen(true)}
           onlineUsers={onlineUsers}
         />
-        <main className="flex-1 overflow-auto executive-canvas p-4 md:p-6 pb-24 md:pb-6 print:p-0 print:bg-white">
+        <main className="flex-1 overflow-auto executive-canvas px-3 py-3 sm:p-4 md:p-6 pb-28 md:pb-6 print:p-0 print:bg-white">
           {children}
         </main>
       </div>

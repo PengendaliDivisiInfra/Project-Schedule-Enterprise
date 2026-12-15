@@ -253,7 +253,7 @@ export function buildDailyReportAutoFill(
 
     const emp = empMap.get(String(att.employee_id));
     const roleLabel = String(
-      emp?.position || emp?.role || emp?.jabatan || 'Pekerja Lapangan'
+      emp?.role_title || emp?.position || emp?.role || emp?.jabatan || 'Pekerja Lapangan'
     ).trim();
     roleCounts.set(roleLabel, (roleCounts.get(roleLabel) || 0) + 1);
   });
@@ -276,23 +276,25 @@ export function buildDailyReportAutoFill(
 
   const equipmentRows = dayTimesheets.map((ts, idx) => {
     const eq = eqMap.get(String(ts.equipment_id));
-    const catName =
-      (Array.isArray(eq?.equipment_categories)
-        ? eq.equipment_categories[0]?.name
-        : eq?.equipment_categories?.name) ||
-      eq?.name ||
-      'Alat Berat';
+    const catObj = Array.isArray(eq?.equipment_categories)
+      ? eq.equipment_categories[0]
+      : eq?.equipment_categories;
+    const catName = catObj?.name || eq?.name || 'Alat Berat';
     const unitCode = eq?.unit_code || ts.equipment_units?.unit_code || '';
     const displayName = unitCode ? `${catName} (${unitCode})` : catName;
     const workH = toSafeNumber(ts.working_hours);
     const breakdownH = toSafeNumber(ts.breakdown_hours);
     const status =
       workH > 0 ? 'Operasi' : breakdownH > 0 ? 'Breakdown' : 'Standby';
+    const capLabel =
+      eq?.capacity ||
+      eq?.specification ||
+      (catObj?.capacity_tank_liter ? `Tangki ${catObj.capacity_tank_liter} L` : '-');
 
     return {
       id: idx + 1,
       name: displayName,
-      capacity: String(eq?.capacity || eq?.specification || '-'),
+      capacity: String(capLabel),
       status,
       unit: 1,
     };

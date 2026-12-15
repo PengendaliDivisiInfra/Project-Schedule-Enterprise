@@ -336,29 +336,30 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
   return (
     <header
       ref={headerRef}
-      className="h-[72px] bg-white/90 backdrop-blur-xl border-b border-slate-200/80 shadow-[0_1px_3px_rgba(15,23,42,0.03)] flex items-center justify-between px-6 sticky top-0 z-40 print:hidden transition-all"
+      className="h-[60px] md:h-[72px] bg-white/95 backdrop-blur-xl border-b border-slate-200/80 shadow-[0_1px_3px_rgba(15,23,42,0.04)] flex items-center justify-between gap-2 px-2.5 sm:px-6 sticky top-0 z-30 print:hidden transition-all"
     >
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-1.5 sm:gap-4 min-w-0 flex-1">
         <button
           onClick={toggleSidebar}
-          className="p-2.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-all"
+          className="p-2 sm:p-2.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-all shrink-0"
           title="Buka/Tutup Menu Samping"
+          aria-label="Buka/Tutup Menu Samping"
         >
           <Menu size={20} />
         </button>
 
         {/* PROJECT SWITCHER */}
-        <div className="relative">
+        <div className="relative min-w-0">
           <button
             onClick={() => {
               setIsDropdownOpen(!isDropdownOpen);
               setIsThemeOpen(false);
               setIsNotifOpen(false);
             }}
-            className="flex items-center gap-2.5 px-3.5 py-2 bg-slate-50/90 hover:bg-white border border-slate-200/85 hover:border-slate-300 rounded-full transition-all group shadow-sm"
+            className="flex items-center gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-slate-50/90 hover:bg-white border border-slate-200/85 hover:border-slate-300 rounded-full transition-all group shadow-sm max-w-full"
           >
             <div
-              className="relative w-7 h-7 rounded-full flex items-center justify-center overflow-hidden shrink-0 border"
+              className="relative w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center overflow-hidden shrink-0 border"
               style={{
                 backgroundColor: activeProject?.logo_url ? '#ffffff' : 'var(--brand-soft-bg)',
                 borderColor: 'var(--brand-soft-border)',
@@ -366,32 +367,32 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
               }}
             >
               {activeProject?.logo_url ? (
-                <img src={activeProject.logo_url} alt={activeProject.company_name || activeProject.name} className="w-5 h-5 object-contain" />
+                <img src={activeProject.logo_url} alt={activeProject.company_name || activeProject.name} className="w-4 h-4 sm:w-5 sm:h-5 object-contain" />
               ) : (
-                <Building2 size={14} />
+                <Building2 size={13} />
               )}
               {activeProject && (
                 <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 bg-emerald-500 rounded-full ring-2 ring-white" />
               )}
             </div>
             <div className="text-left min-w-0">
-              <div className="text-xs sm:text-sm font-extrabold text-slate-900 max-w-[190px] sm:max-w-[230px] truncate leading-tight">
+              <div className="text-[11px] sm:text-sm font-extrabold text-slate-900 max-w-[125px] sm:max-w-[230px] truncate leading-tight">
                 {activeProject ? activeProject.name : 'Pilih Proyek'}
               </div>
               {activeProject?.company_name && (
-                <div className="text-[10px] font-bold text-slate-400 max-w-[190px] sm:max-w-[230px] truncate leading-tight">
+                <div className="text-[9px] sm:text-[10px] font-bold text-slate-400 max-w-[125px] sm:max-w-[230px] truncate leading-tight">
                   {activeProject.company_name}
                 </div>
               )}
             </div>
             <ChevronDown
-              size={14}
-              className={`text-slate-400 transition-transform duration-200 ${isDropdownOpen ? 'rotate-180' : ''}`}
+              size={13}
+              className={`text-slate-400 shrink-0 transition-transform duration-200 ${isDropdownOpen ? 'rotate-180' : ''}`}
             />
           </button>
 
           {isDropdownOpen && (
-            <div className="absolute left-0 mt-3 w-80 bg-white backdrop-blur-xl rounded-2xl shadow-modal border border-slate-200/90 py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+            <div className="absolute left-0 mt-2.5 w-[calc(100vw-24px)] max-w-[320px] bg-white backdrop-blur-xl rounded-2xl shadow-modal border border-slate-200/90 py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
               <div className="px-4 py-2 border-b border-slate-100 flex justify-between items-center">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Daftar Proyek Anda</span>
                 <Link
@@ -525,7 +526,7 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
           </button>
 
           {isThemeOpen && (
-            <div className="absolute right-0 mt-3 w-[340px] max-h-[82vh] overflow-y-auto bg-white rounded-2xl shadow-modal border border-slate-200/90 p-4 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+            <div className="absolute right-0 mt-2.5 w-[calc(100vw-24px)] max-w-[340px] max-h-[80vh] overflow-y-auto bg-white rounded-2xl shadow-modal border border-slate-200/90 p-4 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
               <div className="flex items-center justify-between mb-3 pb-2.5 border-b border-slate-100">
                 <div>
                   <p className="text-xs font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
@@ -666,7 +667,7 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
           </button>
 
           {isNotifOpen && (
-            <div className="absolute right-0 mt-3 w-80 bg-white backdrop-blur-xl rounded-2xl shadow-modal border border-slate-200/90 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+            <div className="absolute right-0 mt-2.5 w-[calc(100vw-24px)] max-w-[320px] bg-white backdrop-blur-xl rounded-2xl shadow-modal border border-slate-200/90 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
               <div className="px-4 py-3 bg-executive-gradient flex items-center justify-between">
                 <span className="text-xs font-extrabold uppercase tracking-wider">Pusat Kendali Notifikasi</span>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-auto-contrast">
@@ -720,9 +721,9 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
           )}
         </div>
 
-        <div className="h-6 w-px bg-slate-200 mx-0.5"></div>
+        <div className="hidden sm:block h-6 w-px bg-slate-200 mx-0.5"></div>
 
-        <Link href="/settings/security" className="flex items-center gap-3 cursor-pointer group" title="Profil & Keamanan 2FA">
+        <Link href="/settings/security" className="flex items-center gap-2.5 cursor-pointer group shrink-0" title="Profil & Keamanan 2FA">
           <div className="text-right hidden md:block">
             <div className="text-sm font-bold text-slate-800 group-hover:text-slate-950 transition-colors max-w-[155px] truncate">
               {displayName}
@@ -735,7 +736,7 @@ export default function Header({ toggleSidebar, currentUser, openSearch }) {
             className="p-[2px] rounded-full shadow-sm group-hover:shadow-md group-hover:scale-[1.03] transition-all"
             style={{ backgroundImage: 'var(--brand-gradient)' }}
           >
-            <div className="w-9 h-9 rounded-full bg-slate-900 text-white flex items-center justify-center text-xs font-extrabold tracking-wider">
+            <div className="w-8 h-8 md:w-9 md:h-9 rounded-full bg-slate-900 text-white flex items-center justify-center text-[11px] md:text-xs font-extrabold tracking-wider">
               {userInitials}
             </div>
           </div>

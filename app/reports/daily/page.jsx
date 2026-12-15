@@ -49,12 +49,12 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 
-const WEATHER_OPTIONS = ['Cerah', 'Cerah Berawan', 'Berawan', 'Hujan Ringan', 'Hujan Lebat', 'Mendung'];
+const WEATHER_OPTIONS = ['Cerah', 'Berawan', 'Mendung', 'Hujan Ringan', 'Hujan Lebat'];
 
 const WEATHER_PRESETS = [
-  { label: 'Cerah Seharian', morning: 'Cerah', afternoon: 'Cerah', evening: 'Cerah Berawan', tone: 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100' },
-  { label: 'Pagi Cerah → Siang Hujan', morning: 'Cerah', afternoon: 'Hujan Ringan', evening: 'Hujan Ringan', tone: 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100' },
-  { label: 'Hujan Lebat (Hambat)', morning: 'Mendung', afternoon: 'Hujan Lebat', evening: 'Hujan Lebat', tone: 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200' },
+  { label: 'Cerah Seharian', morning: 'Cerah', afternoon: 'Cerah', evening: 'Berawan' },
+  { label: 'Pagi Cerah • Siang Hujan', morning: 'Cerah', afternoon: 'Hujan Ringan', evening: 'Hujan Ringan' },
+  { label: 'Hujan Lebat', morning: 'Mendung', afternoon: 'Hujan Lebat', evening: 'Hujan Lebat' },
 ];
 
 const EQUIPMENT_STATUS_OPTIONS = ['Operasi', 'Standby', 'Breakdown', 'Mobilisasi'];
@@ -72,9 +72,9 @@ const DEFAULT_WORKER_ROLES = [
 ];
 
 const STATUS_META = {
-  Draft: { label: 'Draf', cls: 'bg-amber-100 text-amber-800 border-amber-300' },
-  Submitted: { label: 'Terkirim ke Site Eng.', cls: 'bg-blue-100 text-blue-800 border-blue-300' },
-  Approved: { label: 'Disetujui', cls: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
+  Draft: { label: 'Draf', pill: 'bg-amber-400/20 text-amber-200 border-amber-300/35' },
+  Submitted: { label: 'Terkirim', pill: 'bg-sky-400/20 text-sky-200 border-sky-300/35' },
+  Approved: { label: 'Disetujui', pill: 'bg-emerald-400/20 text-emerald-200 border-emerald-300/35' },
 };
 
 function emitToast(type, message) {
@@ -95,7 +95,7 @@ export default function DailyReportPage() {
   const [projectInfo, setProjectInfo] = useState({});
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState('mobile'); // 'mobile' | 'print'
-  const [activeSection, setActiveSection] = useState('all'); // 'all' | 'weather' | 'workers' | 'equipments' | 'materials' | 'progress' | 'photos'
+  const [activeSection, setActiveSection] = useState('all');
 
   const [reportDate, setReportDate] = useState(() => getLocalDateStr());
   const [reportStatus, setReportStatus] = useState('Draft');
@@ -103,16 +103,18 @@ export default function DailyReportPage() {
   const [syncSource, setSyncSource] = useState('new'); // 'new' | 'cloud' | 'local' | 'offline_queue'
   const [recentReports, setRecentReports] = useState([]);
 
-  const [weather, setWeather] = useState({ morning: 'Cerah', afternoon: 'Cerah', evening: 'Cerah Berawan' });
+  const [weather, setWeather] = useState({ morning: 'Cerah', afternoon: 'Cerah', evening: 'Berawan' });
   const [workers, setWorkers] = useState([{ id: 1, role: '', qty: 1 }]);
   const [equipments, setEquipments] = useState([{ id: 1, name: '', capacity: '', status: 'Operasi', unit: 1 }]);
   const [materials, setMaterials] = useState([{ id: 1, name: '', unit: '', volIn: 0, volUsed: 0 }]);
-  const [progressRows, setProgressRows] = useState([{ id: 1, taskId: null, wbsCode: null, desc: '', unit: 'Ls', volume: '', remainingVol: null }]);
+  const [progressRows, setProgressRows] = useState([
+    { id: 1, taskId: null, wbsCode: null, desc: '', unit: 'Ls', volume: '', remainingVol: null },
+  ]);
   const [photos, setPhotos] = useState([]);
   const [notes, setNotes] = useState('');
   const [syncProgressToWbs, setSyncProgressToWbs] = useState(false);
 
-  // Katalog master proyek untuk pemilih cepat (Tap & Pick)
+  // Katalog master proyek
   const [wbsCatalog, setWbsCatalog] = useState([]);
   const [equipmentCatalog, setEquipmentCatalog] = useState([]);
   const [materialCatalog, setMaterialCatalog] = useState([]);
@@ -131,14 +133,14 @@ export default function DailyReportPage() {
     rowId: null,
   });
 
-  // Deteksi layar default: HP/Tablet masuk Mode Input Cepat, Desktop lebar masuk Pratinjau A4 siap cek & cetak
+  // Default mode: HP/Tablet -> Input Cepat, Desktop lebar -> Pratinjau A4
   useEffect(() => {
     if (typeof window !== 'undefined' && window.innerWidth >= 1280) {
       setViewMode('print');
     }
   }, []);
 
-  // 1. Muat metadata proyek + katalog master (WBS, Alat, Material HSD, Jabatan) + riwayat laporan
+  // 1. Muat metadata proyek + katalog master (query aman select('*') bebas error 400)
   useEffect(() => {
     let active = true;
     const fetchProjectAndCatalogs = async () => {
@@ -154,36 +156,26 @@ export default function DailyReportPage() {
 
       setLoading(true);
       try {
-        let taskRes = await supabase
-          .from('wbs_tasks')
-          .select('id, wbs_code, name, satuan_hsd, volume, actual_vol, progress_percent, is_high_risk')
-          .eq('project_id', activeProjectId)
-          .eq('summary', 'No')
-          .order('wbs_code');
-
-        if (taskRes.error && taskRes.error.code === '42703') {
-          taskRes = await supabase
-            .from('wbs_tasks')
-            .select('id, wbs_code, name, satuan_hsd, volume, progress_percent')
-            .eq('project_id', activeProjectId)
-            .eq('summary', 'No')
-            .order('wbs_code');
-        }
-
-        const [projRes, eqRes, hsdRes, empRes, historyRes] = await Promise.all([
+        const [projRes, taskRes, eqRes, hsdRes, empRes, historyRes] = await Promise.all([
           supabase.from('projects').select('*').eq('id', activeProjectId).maybeSingle(),
           supabase
+            .from('wbs_tasks')
+            .select('*')
+            .eq('project_id', activeProjectId)
+            .eq('summary', 'No')
+            .order('wbs_code'),
+          supabase
             .from('equipment_units')
-            .select('id, unit_code, capacity, equipment_categories(name)')
+            .select('*, equipment_categories(name, capacity_tank_liter)')
             .eq('project_id', activeProjectId),
-          supabase.from('master_hsd').select('id, nama_item, satuan, tipe, spesifikasi').order('nama_item'),
-          supabase.from('employees').select('position, role, jabatan').eq('project_id', activeProjectId),
+          supabase.from('master_hsd').select('*').order('nama_item'),
+          supabase.from('employees').select('*').eq('project_id', activeProjectId),
           supabase
             .from('daily_reports')
             .select('report_date, status, submitted_by_name, updated_at')
             .eq('project_id', activeProjectId)
             .order('report_date', { ascending: false })
-            .limit(14),
+            .limit(12),
         ]);
 
         if (!active) return;
@@ -200,7 +192,7 @@ export default function DailyReportPage() {
 
         const roleSet = new Set(DEFAULT_WORKER_ROLES);
         (Array.isArray(empRes.data) ? empRes.data : []).forEach((e) => {
-          const r = String(e?.position || e?.role || e?.jabatan || '').trim();
+          const r = String(e?.role_title || e?.position || e?.role || e?.jabatan || '').trim();
           if (r) roleSet.add(r);
         });
         setWorkerRoleCatalog(Array.from(roleSet));
@@ -221,13 +213,11 @@ export default function DailyReportPage() {
     };
   }, [activeProjectId]);
 
-  // Helper resolusi Signed URL untuk foto dokumentasi privat
   const hydratePhotoPreviews = async (photoList) => {
     const safeList = Array.isArray(photoList) ? photoList : [];
-    const hydrated = await Promise.all(
+    return Promise.all(
       safeList.map(async (ph) => {
-        if (ph.preview_url) return ph;
-        if (!ph.storage_path) return ph;
+        if (ph.preview_url || !ph.storage_path) return ph;
         try {
           const url = await getSignedFileUrl('evidence', ph.storage_path, SIGNED_URL_EXPIRY_SECONDS);
           return { ...ph, preview_url: url || '' };
@@ -236,10 +226,9 @@ export default function DailyReportPage() {
         }
       })
     );
-    return hydrated;
   };
 
-  // 2. Muat laporan tersimpan (Cloud daily_reports -> fallback localStorage draft) saat tanggal/proyek berubah
+  // 2. Muat laporan untuk tanggal terpilih (Cloud daily_reports -> fallback draf lokal)
   useEffect(() => {
     let active = true;
     const loadReportForDate = async () => {
@@ -250,7 +239,7 @@ export default function DailyReportPage() {
         setWeather({
           morning: record.weather_morning || record.weather?.morning || 'Cerah',
           afternoon: record.weather_afternoon || record.weather?.afternoon || 'Cerah',
-          evening: record.weather_evening || record.weather?.evening || 'Cerah Berawan',
+          evening: record.weather_evening || record.weather?.evening || 'Berawan',
         });
         setWorkers(
           Array.isArray(record.workers) && record.workers.length > 0
@@ -286,7 +275,6 @@ export default function DailyReportPage() {
         if (active) setPhotos(hydratedPhotos);
       };
 
-      // Cek Cloud terlebih dahulu bila online
       if (typeof window === 'undefined' || navigator.onLine) {
         try {
           const { data: cloudRow, error } = await supabase
@@ -301,17 +289,15 @@ export default function DailyReportPage() {
             return;
           }
         } catch {
-          // Lanjut fallback draf lokal bila tabel belum dimigrasi atau offline
+          // Lanjut fallback draf lokal
         }
       }
 
-      // Cek draf lokal browser
       if (typeof window !== 'undefined') {
         try {
           const rawDraft = window.localStorage.getItem(getDraftStorageKey(activeProjectId, reportDate));
           if (rawDraft) {
-            const parsed = JSON.parse(rawDraft);
-            await applyState(parsed, 'local');
+            await applyState(JSON.parse(rawDraft), 'local');
             return;
           }
         } catch {
@@ -319,9 +305,8 @@ export default function DailyReportPage() {
         }
       }
 
-      // Kosongkan form bersih untuk tanggal baru
       if (!active) return;
-      setWeather({ morning: 'Cerah', afternoon: 'Cerah', evening: 'Cerah Berawan' });
+      setWeather({ morning: 'Cerah', afternoon: 'Cerah', evening: 'Berawan' });
       setWorkers([{ id: 1, role: '', qty: 1 }]);
       setEquipments([{ id: 1, name: '', capacity: '', status: 'Operasi', unit: 1 }]);
       setMaterials([{ id: 1, name: '', unit: '', volIn: 0, volUsed: 0 }]);
@@ -339,34 +324,36 @@ export default function DailyReportPage() {
     };
   }, [activeProjectId, reportDate]);
 
-  // 3. Auto-save draf lokal di HP/Laptop agar tidak pernah hilang saat pindah tab/refresh
+  // 3. Auto-save draf lokal browser
   useEffect(() => {
     if (!activeProjectId || !reportDate || loading || typeof window === 'undefined') return;
     const timer = setTimeout(() => {
       try {
-        const draftObj = {
-          weather_morning: weather.morning,
-          weather_afternoon: weather.afternoon,
-          weather_evening: weather.evening,
-          workers,
-          equipments,
-          materials,
-          progress_rows: progressRows,
-          photos: photos.map(({ preview_url: _p, ...rest }) => rest),
-          notes,
-          status: reportStatus,
-          submitted_by_name: submittedByName,
-          saved_at: new Date().toISOString(),
-        };
-        window.localStorage.setItem(getDraftStorageKey(activeProjectId, reportDate), JSON.stringify(draftObj));
+        window.localStorage.setItem(
+          getDraftStorageKey(activeProjectId, reportDate),
+          JSON.stringify({
+            weather_morning: weather.morning,
+            weather_afternoon: weather.afternoon,
+            weather_evening: weather.evening,
+            workers,
+            equipments,
+            materials,
+            progress_rows: progressRows,
+            photos: photos.map(({ preview_url: _p, ...rest }) => rest),
+            notes,
+            status: reportStatus,
+            submitted_by_name: submittedByName,
+            saved_at: new Date().toISOString(),
+          })
+        );
       } catch {
-        // Abaikan jika quota storage penuh
+        // Abaikan error quota storage
       }
     }, 500);
     return () => clearTimeout(timer);
   }, [activeProjectId, reportDate, loading, weather, workers, equipments, materials, progressRows, photos, notes, reportStatus, submittedByName]);
 
-  // Opsi Katalog siap tampil untuk DailyReportCatalogPicker
+  // Opsi Katalog untuk Bottom-Sheet Picker
   const pickerItems = useMemo(() => {
     if (pickerState.kind === 'wbs') {
       return wbsCatalog.map((t) => {
@@ -382,7 +369,7 @@ export default function DailyReportPage() {
         return {
           id: String(t.id),
           title: `[${t.wbs_code}] ${t.name}`,
-          subtitle: `Kontrak: ${totalVol.toLocaleString('id-ID')} ${t.satuan_hsd || 'Ls'} • Sisa: ${sisaVol.toLocaleString('id-ID', { maximumFractionDigits: 2 })} ${t.satuan_hsd || 'Ls'}`,
+          subtitle: `Kontrak ${totalVol.toLocaleString('id-ID')} ${t.satuan_hsd || 'Ls'} • Sisa ${sisaVol.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`,
           badge: t.satuan_hsd || 'Ls',
           badgeTone: sisaVol <= 0 ? 'emerald' : 'indigo',
           isHighRisk: Boolean(t.is_high_risk),
@@ -392,17 +379,20 @@ export default function DailyReportPage() {
     }
     if (pickerState.kind === 'equipment') {
       return equipmentCatalog.map((eq) => {
-        const catName =
-          (Array.isArray(eq.equipment_categories)
-            ? eq.equipment_categories[0]?.name
-            : eq.equipment_categories?.name) || 'Alat Berat';
+        const catObj = Array.isArray(eq.equipment_categories)
+          ? eq.equipment_categories[0]
+          : eq.equipment_categories;
+        const catName = catObj?.name || 'Alat Berat';
+        const capText =
+          eq.capacity ||
+          (catObj?.capacity_tank_liter ? `Tangki ${catObj.capacity_tank_liter} L` : '-');
         return {
           id: String(eq.id),
           title: eq.unit_code ? `${catName} (${eq.unit_code})` : catName,
-          subtitle: `Kapasitas: ${eq.capacity || '-'}`,
+          subtitle: `Kapasitas: ${capText}`,
           badge: eq.unit_code || 'UNIT',
           badgeTone: 'amber',
-          meta: { ...eq, catName },
+          meta: { ...eq, catName, capText },
         };
       });
     }
@@ -410,7 +400,7 @@ export default function DailyReportPage() {
       return materialCatalog.map((m) => ({
         id: String(m.id),
         title: m.nama_item || 'Material',
-        subtitle: m.spesifikasi ? `Spesifikasi: ${m.spesifikasi}` : 'Katalog Material HSD Proyek',
+        subtitle: m.spesifikasi ? `Spek: ${m.spesifikasi}` : 'Katalog Material HSD Proyek',
         badge: m.satuan || 'Unit',
         badgeTone: 'emerald',
         meta: m,
@@ -452,7 +442,7 @@ export default function DailyReportPage() {
             ? {
                 ...r,
                 name: item.title,
-                capacity: eq.capacity || r.capacity || '-',
+                capacity: eq.capText || r.capacity || '-',
               }
             : r
         )
@@ -461,13 +451,7 @@ export default function DailyReportPage() {
       const m = item.meta;
       setMaterials((prev) =>
         prev.map((r) =>
-          r.id === targetRowId
-            ? {
-                ...r,
-                name: m.nama_item,
-                unit: m.satuan || 'Unit',
-              }
-            : r
+          r.id === targetRowId ? { ...r, name: m.nama_item, unit: m.satuan || 'Unit' } : r
         )
       );
     } else if (pickerState.kind === 'worker') {
@@ -477,20 +461,22 @@ export default function DailyReportPage() {
     }
   };
 
-  // Shift tanggal cepat (Kemarin / Besok / Hari Ini)
   const shiftReportDate = (deltaDays) => {
     const base = new Date(`${reportDate}T12:00:00`);
     setReportDate(getLocalDateStr(base, deltaDays));
   };
 
-  // Tarik Otomatis 4 Modul Lapangan (Absensi, Timesheet Alat, Mutasi Material, Progres Harian)
+  // Tarik 4 Modul Lapangan (Absensi, Timesheet, Mutasi Material, Progres Harian)
   const handlePullFieldData = async () => {
     if (!activeProjectId || pullingFieldData) return;
     setPullingFieldData(true);
     try {
       const [empRes, eqRes, tsRes, taskRes, trxRes] = await Promise.all([
-        supabase.from('employees').select('id, position, role, jabatan').eq('project_id', activeProjectId),
-        supabase.from('equipment_units').select('id, unit_code, capacity, equipment_categories(name)').eq('project_id', activeProjectId),
+        supabase.from('employees').select('*').eq('project_id', activeProjectId),
+        supabase
+          .from('equipment_units')
+          .select('*, equipment_categories(name, capacity_tank_liter)')
+          .eq('project_id', activeProjectId),
         supabase
           .from('equipment_timesheets')
           .select('id, equipment_id, log_date, working_hours, standby_hours, breakdown_hours')
@@ -498,7 +484,7 @@ export default function DailyReportPage() {
           .eq('log_date', reportDate),
         supabase
           .from('wbs_tasks')
-          .select('id, wbs_code, name, satuan_hsd, volume, actual_vol, progress_percent')
+          .select('*')
           .eq('project_id', activeProjectId)
           .eq('summary', 'No'),
         supabase
@@ -553,7 +539,7 @@ export default function DailyReportPage() {
 
       emitToast(
         'success',
-        `Ditarik otomatis: ${filled.counts.workerTypes} tenaga, ${filled.counts.equipmentUnits} alat, ${filled.materialCount} material, ${filled.counts.progressItems} progres.`
+        `Ditarik: ${filled.counts.workerTypes} tenaga, ${filled.counts.equipmentUnits} alat, ${filled.materialCount} material, ${filled.counts.progressItems} progres.`
       );
     } catch (err) {
       emitToast('error', 'Gagal menarik data lapangan: ' + (err?.message || 'Gangguan jaringan'));
@@ -562,7 +548,7 @@ export default function DailyReportPage() {
     }
   };
 
-  // Salin susunan Tenaga Kerja & Alat dari hari sebelumnya (1-klik)
+  // Salin Tenaga & Alat dari Kemarin
   const handleCopyFromYesterday = async () => {
     if (!activeProjectId || copyingYesterday) return;
     setCopyingYesterday(true);
@@ -586,7 +572,7 @@ export default function DailyReportPage() {
       }
 
       if (!prevRecord) {
-        emitToast('warning', `Belum ada laporan tersimpan pada tanggal ${prevDate} untuk disalin.`);
+        emitToast('warning', `Belum ada laporan tersimpan pada ${prevDate} untuk disalin.`);
         return;
       }
 
@@ -595,7 +581,7 @@ export default function DailyReportPage() {
       setEquipments(copied.equipments);
       emitToast(
         'success',
-        `Berhasil menyalin ${copied.copiedWorkers} jenis tenaga & ${copied.copiedEquipments} alat dari ${prevDate}.`
+        `Disalin ${copied.copiedWorkers} jenis tenaga & ${copied.copiedEquipments} alat dari ${prevDate}.`
       );
     } catch (err) {
       emitToast('error', 'Gagal menyalin laporan kemarin: ' + (err?.message || 'Gangguan jaringan'));
@@ -604,7 +590,7 @@ export default function DailyReportPage() {
     }
   };
 
-  // Ambil / unggah foto dokumentasi lapangan (kompresi otomatis + dukungan offline Dexie v3)
+  // Foto kamera terkompresi
   const handleAddPhoto = async (e) => {
     const file = e.target.files?.[0];
     if (!file || !activeProjectId) return;
@@ -650,7 +636,7 @@ export default function DailyReportPage() {
       ]);
       emitToast(
         'success',
-        `Foto ditambahkan (${compressed.stats.originalLabel} → ${compressed.stats.compressedLabel}).`
+        `Foto terkompresi (${compressed.stats.originalLabel} → ${compressed.stats.compressedLabel}).`
       );
     } catch (err) {
       emitToast('error', err?.message || 'Gagal memproses foto lapangan.');
@@ -660,7 +646,7 @@ export default function DailyReportPage() {
     }
   };
 
-  // Simpan Laporan Harian ke Supabase Cloud (daily_reports) + Opsional sinkron progres ke WBS
+  // Simpan Laporan ke Supabase Cloud (daily_reports) + Opsional sinkron ke WBS
   const handleSaveReport = async (nextStatus = reportStatus) => {
     if (!activeProjectId || savingReport) return;
     setSavingReport(true);
@@ -717,14 +703,11 @@ export default function DailyReportPage() {
 
       if (upsertErr) {
         if (upsertErr.code === '42P01') {
-          throw new Error(
-            'Tabel daily_reports belum dibuat di Supabase. Jalankan Migrasi SQL #16 terlebih dahulu (draf Anda tetap aman tersimpan di browser).'
-          );
+          throw new Error('Tabel daily_reports belum dibuat di Supabase. Jalankan Migrasi SQL #16.');
         }
         throw upsertErr;
       }
 
-      // Opsional: Sinkronkan baris progres ber-taskId langsung ke daily_progress & wbs_tasks.actual_vol
       let syncedCount = 0;
       let blockedHseCount = 0;
 
@@ -790,25 +773,24 @@ export default function DailyReportPage() {
       setSubmittedByName(userName);
       setSyncSource('cloud');
 
-      // Perbarui daftar riwayat laporan terbaru
       const { data: refreshedHistory } = await supabase
         .from('daily_reports')
         .select('report_date, status, submitted_by_name, updated_at')
         .eq('project_id', activeProjectId)
         .order('report_date', { ascending: false })
-        .limit(14);
+        .limit(12);
       if (Array.isArray(refreshedHistory)) setRecentReports(refreshedHistory);
 
       const extraNote =
         syncedCount > 0
-          ? ` (+${syncedCount} item tersinkron ke WBS${blockedHseCount > 0 ? `, ${blockedHseCount} tertahan HSE Gate` : ''})`
+          ? ` (+${syncedCount} item sinkron ke WBS${blockedHseCount > 0 ? `, ${blockedHseCount} tertahan K3` : ''})`
           : blockedHseCount > 0
-          ? ` (${blockedHseCount} item risiko tinggi tertahan HSE Gate — lengkapi JSA/PTW)`
+          ? ` (${blockedHseCount} item K3 tinggi perlu JSA/PTW)`
           : '';
 
       emitToast(
         blockedHseCount > 0 ? 'warning' : 'success',
-        `Laporan Harian ${reportDate} (${STATUS_META[nextStatus]?.label || nextStatus}) tersimpan di Cloud${extraNote}.`
+        `Laporan ${reportDate} (${STATUS_META[nextStatus]?.label || nextStatus}) tersimpan di Cloud${extraNote}.`
       );
     } catch (err) {
       emitToast('error', err?.message || 'Gagal menyimpan Laporan Harian.');
@@ -823,6 +805,12 @@ export default function DailyReportPage() {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
+    year: 'numeric',
+  });
+  const compactDate = new Date(`${reportDate}T12:00:00`).toLocaleDateString('id-ID', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
     year: 'numeric',
   });
   const startDate = projectInfo.contract_start
@@ -841,56 +829,57 @@ export default function DailyReportPage() {
   const showSection = (key) => activeSection === 'all' || activeSection === key;
 
   return (
-    <div className="min-h-screen bg-slate-100/90 pb-28 md:pb-10 print:bg-white print:p-0">
+    <div className="w-full max-w-5xl mx-auto space-y-3.5 pb-16 md:pb-8 print:max-w-none print:space-y-0 print:pb-0">
       {/* ===================================================================
-          TOP CONTROL BAR (MOBILE-FIRST STICKY, HILANG SAAT PRINT)
+          1. EXECUTIVE HERO COMMAND CARD (QUIET LUXURY METALLIC — OBSIDIAN & GOLD)
          =================================================================== */}
-      <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm print:hidden">
-        <div className="max-w-5xl mx-auto px-3 sm:px-5 py-3 space-y-2.5">
-          {/* Baris 1: Judul, Status & Toggle Mode Input vs Pratinjau A4 */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="p-2 rounded-xl bg-indigo-600 text-white shrink-0">
-                <CalendarDays size={18} />
+      <div className="executive-hero p-4 sm:p-5 print:hidden">
+        <div className="relative z-10 space-y-3.5">
+          {/* Baris Atas: Eyebrow + Status + Cloud Sync */}
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap mb-1">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-[0.16em] badge-auto-contrast">
+                  <CalendarDays size={10} /> Daily Site Log
+                </span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${statusInfo.pill}`}>
+                  {statusInfo.label}
+                </span>
               </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="font-extrabold text-sm sm:text-base text-slate-900 truncate">
-                    Laporan Harian Lapangan
-                  </h1>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${statusInfo.cls}`}>
-                    {statusInfo.label}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 text-[11px] text-slate-500">
-                  {syncSource === 'cloud' ? (
-                    <span className="inline-flex items-center gap-1 text-emerald-600 font-semibold">
-                      <Cloud size={12} /> Tersinkron Cloud {submittedByName ? `• ${submittedByName}` : ''}
-                    </span>
-                  ) : syncSource === 'offline_queue' ? (
-                    <span className="inline-flex items-center gap-1 text-amber-600 font-semibold">
-                      <WifiOff size={12} /> Antrean Offline (Dexie)
-                    </span>
-                  ) : syncSource === 'local' ? (
-                    <span className="inline-flex items-center gap-1 text-indigo-600 font-semibold">
-                      <CheckCircle2 size={12} /> Draf Lokal Otomatis
-                    </span>
-                  ) : (
-                    <span>Belum tersimpan ke Cloud</span>
-                  )}
-                </div>
-              </div>
+              <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight text-auto-contrast leading-tight">
+                Laporan Harian Lapangan
+              </h1>
+              <p className="text-[11px] sm:text-xs text-auto-muted mt-0.5 flex items-center gap-1.5">
+                {syncSource === 'cloud' ? (
+                  <>
+                    <Cloud size={12} className="text-emerald-400 shrink-0" />
+                    <span className="truncate">Tersinkron Cloud{submittedByName ? ` • ${submittedByName}` : ''}</span>
+                  </>
+                ) : syncSource === 'offline_queue' ? (
+                  <>
+                    <WifiOff size={12} className="text-amber-300 shrink-0" />
+                    <span>Menunggu sinkronisasi offline (Dexie)</span>
+                  </>
+                ) : syncSource === 'local' ? (
+                  <>
+                    <CheckCircle2 size={12} className="text-amber-300 shrink-0" />
+                    <span>Draf otomatis tersimpan di perangkat</span>
+                  </>
+                ) : (
+                  <span>Input cepat di HP • Siap cetak A4 di kantor</span>
+                )}
+              </p>
             </div>
 
-            {/* Toggle Mode: Input Cepat HP vs Pratinjau Kertas A4 */}
-            <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+            {/* Segmented Mode Switcher (Compact di Desktop, Full Width di Mobile) */}
+            <div className="hidden sm:inline-flex rounded-xl bg-black/30 p-1 border border-white/15 shrink-0">
               <button
                 type="button"
                 onClick={() => setViewMode('mobile')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 transition-all ${
                   viewMode === 'mobile'
-                    ? 'bg-white text-indigo-700 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-white/75 hover:text-white'
                 }`}
               >
                 <Smartphone size={14} /> Input Cepat
@@ -900,8 +889,8 @@ export default function DailyReportPage() {
                 onClick={() => setViewMode('print')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 transition-all ${
                   viewMode === 'print'
-                    ? 'bg-white text-indigo-700 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-white/75 hover:text-white'
                 }`}
               >
                 <FileText size={14} /> Pratinjau A4
@@ -909,29 +898,55 @@ export default function DailyReportPage() {
             </div>
           </div>
 
-          {/* Baris 2: Navigasi Tanggal + Aksi Cepat 1-Ketuk */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+          {/* Mobile Segmented Switcher (50/50 penuh, rapi di 360px) */}
+          <div className="grid grid-cols-2 sm:hidden rounded-xl bg-black/30 p-1 border border-white/15">
+            <button
+              type="button"
+              onClick={() => setViewMode('mobile')}
+              className={`py-2 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all ${
+                viewMode === 'mobile'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-white/75'
+              }`}
+            >
+              <Smartphone size={14} /> Input Cepat
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('print')}
+              className={`py-2 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all ${
+                viewMode === 'print'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-white/75'
+              }`}
+            >
+              <FileText size={14} /> Pratinjau A4
+            </button>
+          </div>
+
+          {/* Date Control Bar (Anti-Overflow 360px) + Desktop Quick Actions */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pt-0.5">
+            <div className="flex items-center gap-1.5 w-full md:w-auto">
               <button
                 type="button"
                 onClick={() => shiftReportDate(-1)}
-                className="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 shrink-0"
-                title="Hari Sebelumnya"
+                className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center justify-center shrink-0 active:scale-95 transition-all"
                 aria-label="Hari Sebelumnya"
               >
                 <ChevronLeft size={16} />
               </button>
-              <input
-                type="date"
-                value={reportDate}
-                onChange={(e) => setReportDate(e.target.value)}
-                className="flex-1 sm:flex-none px-3 py-2 border border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-slate-800 bg-white"
-              />
+              <div className="relative flex-1 md:w-44">
+                <input
+                  type="date"
+                  value={reportDate}
+                  onChange={(e) => setReportDate(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-xl bg-white/95 text-slate-900 text-xs font-extrabold border border-white/25 outline-none text-center"
+                />
+              </div>
               <button
                 type="button"
                 onClick={() => shiftReportDate(1)}
-                className="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 shrink-0"
-                title="Hari Berikutnya"
+                className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center justify-center shrink-0 active:scale-95 transition-all"
                 aria-label="Hari Berikutnya"
               >
                 <ChevronRight size={16} />
@@ -939,37 +954,40 @@ export default function DailyReportPage() {
               <button
                 type="button"
                 onClick={() => setReportDate(getLocalDateStr())}
-                className="px-2.5 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-extrabold hover:bg-indigo-100 shrink-0"
+                className="h-9 px-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 text-[11px] font-extrabold shrink-0 whitespace-nowrap active:scale-95 transition-all"
               >
                 Hari Ini
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+            {/* Aksi Cepat (Seragam 2 kolom di HP, 1 baris elegan di Desktop) */}
+            <div className="grid grid-cols-2 md:flex items-center gap-2">
               <button
                 type="button"
                 onClick={handlePullFieldData}
                 disabled={pullingFieldData}
-                className="flex-1 sm:flex-none justify-center px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
+                className="h-9 px-3 rounded-xl bg-white/12 hover:bg-white/20 text-white border border-white/20 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50 active:scale-[0.98] transition-all"
               >
-                {pullingFieldData ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                {pullingFieldData ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} className="text-amber-300" />}
                 Tarik Data
               </button>
               <button
                 type="button"
                 onClick={handleCopyFromYesterday}
                 disabled={copyingYesterday}
-                className="flex-1 sm:flex-none justify-center px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
+                className="h-9 px-3 rounded-xl bg-white/12 hover:bg-white/20 text-white border border-white/20 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50 active:scale-[0.98] transition-all"
               >
-                {copyingYesterday ? <Loader2 size={14} className="animate-spin" /> : <Copy size={14} />}
+                {copyingYesterday ? <Loader2 size={14} className="animate-spin" /> : <Copy size={14} className="text-amber-300" />}
                 Salin Kemarin
               </button>
+
+              {/* Desktop Primary Actions (Mobile menggunakan Executive Action Bar khusus di bawah) */}
               {canEdit && (
                 <button
                   type="button"
                   onClick={() => handleSaveReport(reportStatus === 'Approved' ? 'Approved' : 'Submitted')}
                   disabled={savingReport}
-                  className="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                  className="hidden md:inline-flex h-9 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold items-center gap-1.5 shadow-sm disabled:opacity-50"
                 >
                   {savingReport ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                   Simpan
@@ -980,7 +998,7 @@ export default function DailyReportPage() {
                   type="button"
                   onClick={() => handleSaveReport('Approved')}
                   disabled={savingReport}
-                  className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  className="hidden md:inline-flex h-9 px-3 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 border border-amber-300/40 text-xs font-extrabold items-center gap-1.5 disabled:opacity-50"
                 >
                   <ShieldCheck size={14} /> Setujui
                 </button>
@@ -991,18 +1009,18 @@ export default function DailyReportPage() {
                   setViewMode('print');
                   setTimeout(() => window.print(), 250);
                 }}
-                className="btn-executive-gradient px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5"
+                className="hidden md:inline-flex h-9 px-3.5 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-xs font-extrabold items-center gap-1.5 shadow-sm"
               >
                 <Printer size={14} /> Cetak A4
               </button>
             </div>
           </div>
 
-          {/* Baris 3: Riwayat Laporan Tersimpan (untuk Site Engineer cek/edit cepat) */}
+          {/* Riwayat Cloud (Horizontal Pills elegan bila tersedia) */}
           {recentReports.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0">
-                Riwayat Cloud:
+            <div className="flex items-center gap-1.5 overflow-x-auto pt-1 border-t border-white/10 custom-scrollbar">
+              <span className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-white/50 shrink-0">
+                Riwayat:
               </span>
               {recentReports.map((rep) => {
                 const isSelected = rep.report_date === reportDate;
@@ -1011,13 +1029,13 @@ export default function DailyReportPage() {
                     key={rep.report_date}
                     type="button"
                     onClick={() => setReportDate(rep.report_date)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border shrink-0 transition-all ${
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border shrink-0 transition-all ${
                       isSelected
-                        ? 'bg-indigo-600 text-white border-indigo-600'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        ? 'bg-white text-slate-900 border-white shadow-sm'
+                        : 'bg-white/10 text-white/80 border-white/15 hover:bg-white/20'
                     }`}
                   >
-                    {rep.report_date} • {rep.status === 'Approved' ? '✓' : rep.status === 'Submitted' ? '↗' : '•'}
+                    {rep.report_date} {rep.status === 'Approved' ? '✓' : rep.status === 'Submitted' ? '↗' : '•'}
                   </button>
                 );
               })}
@@ -1027,44 +1045,59 @@ export default function DailyReportPage() {
       </div>
 
       {/* ===================================================================
-          MODE 1: FORM MOBILE-FIRST QUICK INPUT (UNTUK PELAKSANA DI HP)
+          2. MODE INPUT CEPAT MOBILE-FIRST (QUIET LUXURY CARDS)
          =================================================================== */}
       {viewMode === 'mobile' && (
-        <div className="max-w-3xl mx-auto px-3 sm:px-5 pt-4 space-y-4 print:hidden">
-          {/* KPI Ringkas Hari Ini + Filter Seksi Cepat */}
+        <div className="space-y-3.5 print:hidden">
+          {/* Private-Wealth Mini KPI Strip (Baseline Presisi, Anti-Wrapping) */}
           <div className="grid grid-cols-3 gap-2">
-            <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm text-center">
-              <p className="text-[10px] font-bold text-slate-400 uppercase">Tenaga Kerja</p>
-              <p className="text-lg font-black text-indigo-700">{totalWorkersCount} <span className="text-xs font-bold text-slate-500">Org</span></p>
+            <div className="bg-white rounded-2xl py-3 px-2 border border-slate-200/90 shadow-sm flex flex-col items-center justify-center">
+              <span className="text-[9px] font-extrabold uppercase tracking-[0.12em] text-slate-400">
+                Tenaga
+              </span>
+              <span className="text-xl font-black tabular-nums text-slate-900 mt-0.5 leading-none">
+                {totalWorkersCount}
+              </span>
+              <span className="text-[10px] font-bold text-indigo-600 mt-1">Orang</span>
             </div>
-            <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm text-center">
-              <p className="text-[10px] font-bold text-slate-400 uppercase">Unit Alat</p>
-              <p className="text-lg font-black text-amber-600">{totalEquipUnitsCount} <span className="text-xs font-bold text-slate-500">Unit</span></p>
+            <div className="bg-white rounded-2xl py-3 px-2 border border-slate-200/90 shadow-sm flex flex-col items-center justify-center">
+              <span className="text-[9px] font-extrabold uppercase tracking-[0.12em] text-slate-400">
+                Peralatan
+              </span>
+              <span className="text-xl font-black tabular-nums text-slate-900 mt-0.5 leading-none">
+                {totalEquipUnitsCount}
+              </span>
+              <span className="text-[10px] font-bold text-amber-600 mt-1">Unit</span>
             </div>
-            <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm text-center">
-              <p className="text-[10px] font-bold text-slate-400 uppercase">Item Progres</p>
-              <p className="text-lg font-black text-emerald-600">{activeProgressCount} <span className="text-xs font-bold text-slate-500">WBS</span></p>
+            <div className="bg-white rounded-2xl py-3 px-2 border border-slate-200/90 shadow-sm flex flex-col items-center justify-center">
+              <span className="text-[9px] font-extrabold uppercase tracking-[0.12em] text-slate-400">
+                Progres
+              </span>
+              <span className="text-xl font-black tabular-nums text-slate-900 mt-0.5 leading-none">
+                {activeProgressCount}
+              </span>
+              <span className="text-[10px] font-bold text-emerald-600 mt-1">Item WBS</span>
             </div>
           </div>
 
-          {/* Filter Tab Cepat (Jempol) */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 custom-scrollbar">
+          {/* Slim Section Filter Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar -mx-0.5 px-0.5">
             {[
               { id: 'all', label: 'Semua' },
               { id: 'weather', label: 'Cuaca' },
-              { id: 'workers', label: 'A. Tenaga' },
-              { id: 'equipments', label: 'B. Alat' },
-              { id: 'materials', label: 'C. Material' },
-              { id: 'progress', label: 'D. Progres' },
-              { id: 'photos', label: `E. Foto (${photos.length})` },
+              { id: 'workers', label: 'Tenaga' },
+              { id: 'equipments', label: 'Alat' },
+              { id: 'materials', label: 'Material' },
+              { id: 'progress', label: 'Progres' },
+              { id: 'photos', label: `Foto (${photos.length})` },
             ].map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveSection(tab.id)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border shrink-0 transition-all ${
+                className={`px-3.5 py-2 rounded-full text-xs font-extrabold border shrink-0 transition-all ${
                   activeSection === tab.id
-                    ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                    ? 'bg-slate-900 text-amber-300 border-slate-900 shadow-sm'
                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                 }`}
               >
@@ -1073,18 +1106,26 @@ export default function DailyReportPage() {
             ))}
           </div>
 
-          {/* 1. CUACA & KENDALA LAPANGAN (1-KETUK) */}
+          {/* SEKSI 1: CUACA & KONDISI LAPANGAN */}
           {showSection('weather') && (
-            <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3.5">
-              <div className="flex items-center justify-between">
-                <h2 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-                  <CloudSun size={18} className="text-amber-500" /> Cuaca &amp; Kondisi Lapangan
-                </h2>
-                <span className="text-[11px] font-semibold text-slate-400">{formattedDate}</span>
+            <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-3.5">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-amber-50 border border-amber-200/70 text-amber-600 flex items-center justify-center shrink-0">
+                    <CloudSun size={17} />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-extrabold text-sm text-slate-900 leading-tight">Cuaca &amp; Kendala</h2>
+                    <p className="text-[11px] text-slate-400 truncate">{compactDate}</p>
+                  </div>
+                </div>
+                <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-1 rounded-lg shrink-0">
+                  {weather.morning} / {weather.afternoon}
+                </span>
               </div>
 
-              {/* Preset 1-Ketuk */}
-              <div className="flex flex-wrap gap-2">
+              {/* Preset 1-Ketuk Rapi */}
+              <div className="flex flex-wrap gap-1.5">
                 {WEATHER_PRESETS.map((preset) => (
                   <button
                     key={preset.label}
@@ -1096,22 +1137,25 @@ export default function DailyReportPage() {
                         evening: preset.evening,
                       })
                     }
-                    className={`px-3 py-2 rounded-xl text-xs font-extrabold border transition-all active:scale-95 ${preset.tone}`}
+                    className="px-3 py-1.5 rounded-xl text-[11px] font-extrabold bg-amber-50/80 hover:bg-amber-100 text-amber-900 border border-amber-200/80 active:scale-95 transition-all"
                   >
                     {preset.label}
                   </button>
                 ))}
               </div>
 
-              {/* Chip Cuaca Pagi / Siang / Sore */}
-              <div className="space-y-2.5 pt-1">
+              {/* 3 Slot Pagi / Siang / Sore */}
+              <div className="space-y-2.5">
                 {[
-                  { key: 'morning', label: 'Pagi (07:00 – 12:00)' },
-                  { key: 'afternoon', label: 'Siang (12:00 – 15:00)' },
-                  { key: 'evening', label: 'Sore (15:00 – 18:00)' },
+                  { key: 'morning', label: 'Pagi', time: '07–12' },
+                  { key: 'afternoon', label: 'Siang', time: '12–15' },
+                  { key: 'evening', label: 'Sore', time: '15–18' },
                 ].map((slot) => (
-                  <div key={slot.key} className="space-y-1.5">
-                    <label className="text-[11px] font-bold text-slate-500">{slot.label}</label>
+                  <div key={slot.key} className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold text-slate-600">{slot.label}</span>
+                      <span className="text-[10px] font-mono text-slate-400">{slot.time}</span>
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
                       {WEATHER_OPTIONS.map((opt) => {
                         const active = weather[slot.key] === opt;
@@ -1120,9 +1164,9 @@ export default function DailyReportPage() {
                             key={`${slot.key}-${opt}`}
                             type="button"
                             onClick={() => setWeather((prev) => ({ ...prev, [slot.key]: opt }))}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all ${
                               active
-                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                ? 'bg-slate-900 text-amber-300 border-slate-900 shadow-sm'
                                 : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                             }`}
                           >
@@ -1137,54 +1181,62 @@ export default function DailyReportPage() {
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                  Catatan Kendala / Instruksi Pengawas (Opsional)
+                  Catatan Kendala / Instruksi Pengawas
                 </label>
                 <textarea
                   rows={2}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Contoh: Pengecoran dihentikan sementara pukul 15:30 karena hujan lebat; pengiriman besi D16 masuk 2 rit."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50/70 text-sm text-slate-800 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500"
+                  placeholder="Contoh: Pengecoran jeda pukul 15:30 karena hujan; material besi masuk 2 rit."
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs sm:text-sm text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-400"
                 />
               </div>
             </section>
           )}
 
-          {/* 2. A. TENAGA KERJA */}
+          {/* SEKSI 2: A. TENAGA KERJA */}
           {showSection('workers') && (
-            <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-                  <HardHat size={18} className="text-indigo-600" /> A. Tenaga Kerja ({totalWorkersCount} Org)
-                </h2>
+            <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-200/70 text-indigo-600 flex items-center justify-center shrink-0">
+                    <HardHat size={17} />
+                  </div>
+                  <div>
+                    <h2 className="font-extrabold text-sm text-slate-900 leading-tight">A. Tenaga Kerja</h2>
+                    <p className="text-[11px] text-slate-400">Total {totalWorkersCount} orang di lokasi</p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => setWorkers((prev) => [...prev, { id: Date.now(), role: '', qty: 1 }])}
-                  className="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 font-extrabold text-xs inline-flex items-center gap-1 hover:bg-indigo-100"
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-extrabold text-xs inline-flex items-center gap-1 hover:bg-slate-800 active:scale-95 transition-all"
                 >
-                  <Plus size={14} /> Tambah
+                  <Plus size={14} /> Baris
                 </button>
               </div>
 
               <div className="space-y-2.5">
                 {workers.map((row, idx) => (
-                  <div key={row.id} className="p-3 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2.5">
+                  <div key={row.id} className="p-3 rounded-2xl border border-slate-200/90 bg-slate-50/60 space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-extrabold text-slate-400">#{idx + 1}</span>
+                      <span className="text-[11px] font-mono font-extrabold text-slate-400">#{idx + 1}</span>
                       <button
                         type="button"
                         onClick={() => setPickerState({ isOpen: true, kind: 'worker', rowId: row.id })}
-                        className="px-3 py-1.5 rounded-xl bg-white border border-indigo-200 text-indigo-700 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm active:scale-95"
+                        className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-800 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm active:scale-95"
                       >
-                        <Search size={13} /> Pilih Jabatan
+                        <Search size={13} className="text-indigo-600" /> Pilih Jabatan
                       </button>
                       <button
                         type="button"
-                        onClick={() => setWorkers((prev) => (prev.length > 1 ? prev.filter((r) => r.id !== row.id) : prev))}
+                        onClick={() =>
+                          setWorkers((prev) => (prev.length > 1 ? prev.filter((r) => r.id !== row.id) : prev))
+                        }
                         className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg"
-                        title="Hapus Baris"
+                        aria-label="Hapus tenaga"
                       >
-                        <Trash2 size={16} />
+                        <Trash2 size={15} />
                       </button>
                     </div>
                     <div className="flex flex-col sm:flex-row gap-2">
@@ -1197,9 +1249,9 @@ export default function DailyReportPage() {
                           )
                         }
                         placeholder="Jenis tenaga kerja (mis. Tukang Besi)..."
-                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-800"
+                        className="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800"
                       />
-                      <div className="flex items-center justify-between sm:justify-end gap-2 bg-white border border-slate-300 rounded-xl px-2 py-1">
+                      <div className="flex items-center justify-between sm:justify-end gap-2 bg-white border border-slate-200 rounded-xl px-2 py-1">
                         <button
                           type="button"
                           onClick={() =>
@@ -1210,9 +1262,8 @@ export default function DailyReportPage() {
                             )
                           }
                           className="w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center active:scale-95"
-                          aria-label="Kurangi jumlah tenaga"
                         >
-                          <Minus size={16} />
+                          <Minus size={15} />
                         </button>
                         <input
                           type="number"
@@ -1235,10 +1286,9 @@ export default function DailyReportPage() {
                               )
                             )
                           }
-                          className="w-9 h-9 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center active:scale-95"
-                          aria-label="Tambah jumlah tenaga"
+                          className="w-9 h-9 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 flex items-center justify-center active:scale-95"
                         >
-                          <Plus size={16} />
+                          <Plus size={15} />
                         </button>
                       </div>
                     </div>
@@ -1248,13 +1298,19 @@ export default function DailyReportPage() {
             </section>
           )}
 
-          {/* 3. B. PERALATAN */}
+          {/* SEKSI 3: B. PERALATAN */}
           {showSection('equipments') && (
-            <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-                  <Wrench size={18} className="text-amber-600" /> B. Peralatan ({totalEquipUnitsCount} Unit)
-                </h2>
+            <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-amber-50 border border-amber-200/70 text-amber-600 flex items-center justify-center shrink-0">
+                    <Wrench size={17} />
+                  </div>
+                  <div>
+                    <h2 className="font-extrabold text-sm text-slate-900 leading-tight">B. Peralatan</h2>
+                    <p className="text-[11px] text-slate-400">{equipmentCatalog.length} unit terdaftar di proyek</p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() =>
@@ -1263,23 +1319,23 @@ export default function DailyReportPage() {
                       { id: Date.now(), name: '', capacity: '', status: 'Operasi', unit: 1 },
                     ])
                   }
-                  className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 font-extrabold text-xs inline-flex items-center gap-1 hover:bg-amber-100"
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-extrabold text-xs inline-flex items-center gap-1 hover:bg-slate-800 active:scale-95 transition-all"
                 >
-                  <Plus size={14} /> Tambah
+                  <Plus size={14} /> Baris
                 </button>
               </div>
 
               <div className="space-y-2.5">
                 {equipments.map((row, idx) => (
-                  <div key={row.id} className="p-3 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2.5">
+                  <div key={row.id} className="p-3 rounded-2xl border border-slate-200/90 bg-slate-50/60 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-extrabold text-slate-400">#{idx + 1}</span>
+                      <span className="text-[11px] font-mono font-extrabold text-slate-400">#{idx + 1}</span>
                       <button
                         type="button"
                         onClick={() => setPickerState({ isOpen: true, kind: 'equipment', rowId: row.id })}
-                        className="px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-800 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm active:scale-95"
+                        className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-800 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm active:scale-95"
                       >
-                        <Search size={13} /> Pilih Alat Proyek ({equipmentCatalog.length})
+                        <Search size={13} className="text-amber-600" /> Pilih Alat ({equipmentCatalog.length})
                       </button>
                       <button
                         type="button"
@@ -1288,7 +1344,7 @@ export default function DailyReportPage() {
                         }
                         className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg"
                       >
-                        <Trash2 size={16} />
+                        <Trash2 size={15} />
                       </button>
                     </div>
 
@@ -1302,7 +1358,7 @@ export default function DailyReportPage() {
                           )
                         }
                         placeholder="Jenis / kode unit alat..."
-                        className="sm:col-span-2 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-800"
+                        className="sm:col-span-2 px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800"
                       />
                       <input
                         type="text"
@@ -1312,12 +1368,11 @@ export default function DailyReportPage() {
                             prev.map((r) => (r.id === row.id ? { ...r, capacity: e.target.value } : r))
                           )
                         }
-                        placeholder="Kapasitas (mis. 0.8 m3)"
-                        className="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-700"
+                        placeholder="Kapasitas"
+                        className="px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-700"
                       />
                     </div>
 
-                    {/* Chip Status 1-Ketuk + Stepper Unit */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap gap-1.5">
                         {EQUIPMENT_STATUS_OPTIONS.map((st) => {
@@ -1331,13 +1386,13 @@ export default function DailyReportPage() {
                                   prev.map((r) => (r.id === row.id ? { ...r, status: st } : r))
                                 )
                               }
-                              className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold border transition-all ${
+                              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border transition-all ${
                                 active
                                   ? st === 'Breakdown'
                                     ? 'bg-rose-600 text-white border-rose-600'
                                     : st === 'Standby'
                                     ? 'bg-amber-500 text-white border-amber-500'
-                                    : 'bg-emerald-600 text-white border-emerald-600'
+                                    : 'bg-slate-900 text-amber-300 border-slate-900'
                                   : 'bg-white text-slate-600 border-slate-200'
                               }`}
                             >
@@ -1347,7 +1402,7 @@ export default function DailyReportPage() {
                         })}
                       </div>
 
-                      <div className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-xl px-1.5 py-1">
+                      <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-1.5 py-1">
                         <button
                           type="button"
                           onClick={() =>
@@ -1382,7 +1437,7 @@ export default function DailyReportPage() {
                               )
                             )
                           }
-                          className="w-8 h-8 rounded-lg bg-amber-600 text-white flex items-center justify-center"
+                          className="w-8 h-8 rounded-lg bg-slate-900 text-amber-300 flex items-center justify-center"
                         >
                           <Plus size={14} />
                         </button>
@@ -1394,35 +1449,41 @@ export default function DailyReportPage() {
             </section>
           )}
 
-          {/* 4. C. MATERIAL */}
+          {/* SEKSI 4: C. MATERIAL */}
           {showSection('materials') && (
-            <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-                  <Package size={18} className="text-emerald-600" /> C. Material Masuk &amp; Pakai
-                </h2>
+            <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/70 text-emerald-600 flex items-center justify-center shrink-0">
+                    <Package size={17} />
+                  </div>
+                  <div>
+                    <h2 className="font-extrabold text-sm text-slate-900 leading-tight">C. Material</h2>
+                    <p className="text-[11px] text-slate-400">Masuk &amp; terpakai hari ini</p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() =>
                     setMaterials((prev) => [...prev, { id: Date.now(), name: '', unit: '', volIn: 0, volUsed: 0 }])
                   }
-                  className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 font-extrabold text-xs inline-flex items-center gap-1 hover:bg-emerald-100"
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-extrabold text-xs inline-flex items-center gap-1 hover:bg-slate-800 active:scale-95 transition-all"
                 >
-                  <Plus size={14} /> Tambah
+                  <Plus size={14} /> Baris
                 </button>
               </div>
 
               <div className="space-y-2.5">
                 {materials.map((row, idx) => (
-                  <div key={row.id} className="p-3 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2.5">
+                  <div key={row.id} className="p-3 rounded-2xl border border-slate-200/90 bg-slate-50/60 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-extrabold text-slate-400">#{idx + 1}</span>
+                      <span className="text-[11px] font-mono font-extrabold text-slate-400">#{idx + 1}</span>
                       <button
                         type="button"
                         onClick={() => setPickerState({ isOpen: true, kind: 'material', rowId: row.id })}
-                        className="px-3 py-1.5 rounded-xl bg-white border border-emerald-300 text-emerald-700 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm active:scale-95"
+                        className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-800 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm active:scale-95"
                       >
-                        <Search size={13} /> Pilih Material HSD ({materialCatalog.length})
+                        <Search size={13} className="text-emerald-600" /> Pilih Material ({materialCatalog.length})
                       </button>
                       <button
                         type="button"
@@ -1431,7 +1492,7 @@ export default function DailyReportPage() {
                         }
                         className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg"
                       >
-                        <Trash2 size={16} />
+                        <Trash2 size={15} />
                       </button>
                     </div>
 
@@ -1445,7 +1506,7 @@ export default function DailyReportPage() {
                           )
                         }
                         placeholder="Nama material..."
-                        className="col-span-2 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-800"
+                        className="col-span-2 px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800"
                       />
                       <input
                         type="text"
@@ -1456,12 +1517,12 @@ export default function DailyReportPage() {
                           )
                         }
                         placeholder="Satuan"
-                        className="px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-bold text-center text-slate-700"
+                        className="px-2.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-center text-slate-700"
                       />
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
-                      <div className="bg-white border border-slate-300 rounded-xl px-3 py-2">
+                      <div className="bg-white border border-slate-200 rounded-xl px-3 py-2">
                         <label className="block text-[10px] font-bold text-slate-400 uppercase">Vol Masuk</label>
                         <input
                           type="number"
@@ -1477,7 +1538,7 @@ export default function DailyReportPage() {
                           className="w-full font-mono font-extrabold text-base text-emerald-700 outline-none mt-0.5"
                         />
                       </div>
-                      <div className="bg-white border border-slate-300 rounded-xl px-3 py-2">
+                      <div className="bg-white border border-slate-200 rounded-xl px-3 py-2">
                         <label className="block text-[10px] font-bold text-slate-400 uppercase">Vol Pakai</label>
                         <input
                           type="number"
@@ -1500,13 +1561,19 @@ export default function DailyReportPage() {
             </section>
           )}
 
-          {/* 5. D. PROGRESS FISIK HARIAN (PILIH WBS + SISA VOL + STEPPER CEPAT) */}
+          {/* SEKSI 5: D. PROGRESS FISIK HARIAN */}
           {showSection('progress') && (
-            <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-                  <ListChecks size={18} className="text-indigo-600" /> D. Progress Fisik Harian
-                </h2>
+            <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center shrink-0">
+                    <ListChecks size={17} />
+                  </div>
+                  <div>
+                    <h2 className="font-extrabold text-sm text-slate-900 leading-tight">D. Progress Fisik</h2>
+                    <p className="text-[11px] text-slate-400">Pilih item WBS agar satuan &amp; sisa vol otomatis</p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() =>
@@ -1515,23 +1582,23 @@ export default function DailyReportPage() {
                       { id: Date.now(), taskId: null, wbsCode: null, desc: '', unit: 'Ls', volume: '', remainingVol: null },
                     ])
                   }
-                  className="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 font-extrabold text-xs inline-flex items-center gap-1 hover:bg-indigo-100"
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-extrabold text-xs inline-flex items-center gap-1 hover:bg-slate-800 active:scale-95 transition-all"
                 >
-                  <Plus size={14} /> Tambah
+                  <Plus size={14} /> Baris
                 </button>
               </div>
 
               <div className="space-y-2.5">
                 {progressRows.map((row, idx) => (
-                  <div key={row.id} className="p-3 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2.5">
+                  <div key={row.id} className="p-3 rounded-2xl border border-slate-200/90 bg-slate-50/60 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-extrabold text-slate-400">#{idx + 1}</span>
+                      <span className="text-[11px] font-mono font-extrabold text-slate-400">#{idx + 1}</span>
                       <button
                         type="button"
                         onClick={() => setPickerState({ isOpen: true, kind: 'wbs', rowId: row.id })}
-                        className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm active:scale-95"
+                        className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm active:scale-95"
                       >
-                        <Search size={13} /> Pilih Pekerjaan WBS ({wbsCatalog.length})
+                        <Search size={13} /> Pilih WBS ({wbsCatalog.length})
                       </button>
                       <button
                         type="button"
@@ -1540,7 +1607,7 @@ export default function DailyReportPage() {
                         }
                         className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg"
                       >
-                        <Trash2 size={16} />
+                        <Trash2 size={15} />
                       </button>
                     </div>
 
@@ -1552,12 +1619,12 @@ export default function DailyReportPage() {
                           prev.map((r) => (r.id === row.id ? { ...r, desc: e.target.value } : r))
                         )
                       }
-                      placeholder="Ketuk Pilih Pekerjaan WBS atau ketik uraian..."
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-800"
+                      placeholder="Pilih WBS atau ketik uraian pekerjaan..."
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800"
                     />
 
                     <div className="grid grid-cols-3 gap-2">
-                      <div className="bg-white border border-slate-300 rounded-xl px-3 py-2">
+                      <div className="bg-white border border-slate-200 rounded-xl px-2.5 py-2">
                         <label className="block text-[10px] font-bold text-slate-400 uppercase">Satuan</label>
                         <input
                           type="text"
@@ -1570,12 +1637,12 @@ export default function DailyReportPage() {
                           className="w-full font-bold text-sm text-slate-700 outline-none mt-0.5"
                         />
                       </div>
-                      <div className="col-span-2 bg-white border border-indigo-300 rounded-xl px-3 py-2">
-                        <div className="flex items-center justify-between">
-                          <label className="text-[10px] font-bold text-indigo-600 uppercase">Vol Capaian Hari Ini</label>
+                      <div className="col-span-2 bg-white border border-slate-300 rounded-xl px-3 py-2">
+                        <div className="flex items-center justify-between gap-1">
+                          <label className="text-[10px] font-extrabold text-slate-600 uppercase">Vol Capaian</label>
                           {row.remainingVol !== null && row.remainingVol !== undefined && (
-                            <span className="text-[10px] font-bold text-amber-700">
-                              Sisa: {Number(row.remainingVol).toLocaleString('id-ID')}
+                            <span className="text-[10px] font-bold text-amber-700 truncate">
+                              Sisa {Number(row.remainingVol).toLocaleString('id-ID')}
                             </span>
                           )}
                         </div>
@@ -1594,9 +1661,8 @@ export default function DailyReportPage() {
                       </div>
                     </div>
 
-                    {/* Tombol Tambah Cepat Volume (+0.5, +1, +5, +10) */}
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10px] font-bold text-slate-400 mr-1">Tambah Cepat:</span>
+                      <span className="text-[10px] font-bold text-slate-400 mr-0.5">Cepat:</span>
                       {[0.5, 1, 5, 10].map((inc) => (
                         <button
                           key={inc}
@@ -1610,7 +1676,7 @@ export default function DailyReportPage() {
                               })
                             )
                           }
-                          className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 text-xs font-extrabold text-slate-700 active:scale-95"
+                          className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-slate-400 text-xs font-extrabold text-slate-700 active:scale-95"
                         >
                           +{inc}
                         </button>
@@ -1620,33 +1686,38 @@ export default function DailyReportPage() {
                 ))}
               </div>
 
-              {/* Opsi Sinkronisasi 1-Klik ke Progres WBS (Anti Input Ganda) */}
               {canEdit && (
-                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 cursor-pointer">
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-900/[0.03] border border-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={syncProgressToWbs}
                     onChange={(e) => setSyncProgressToWbs(e.target.checked)}
-                    className="mt-1 w-4 h-4 accent-indigo-600 rounded"
+                    className="mt-0.5 w-4 h-4 accent-slate-900 rounded"
                   />
-                  <span className="text-xs text-indigo-950 leading-relaxed">
-                    <strong>Sekaligus perbarui Progres WBS &amp; Kurva-S</strong> saat tombol Simpan ditekan (hanya untuk baris yang dipilih dari katalog WBS; pekerjaan risiko tinggi tetap melewati HSE Gate).
+                  <span className="text-xs text-slate-700 leading-relaxed">
+                    <strong>Sekaligus sinkronkan ke Progres WBS &amp; Kurva-S</strong> saat disimpan (khusus item yang dipilih dari katalog WBS).
                   </span>
                 </label>
               )}
             </section>
           )}
 
-          {/* 6. E. FOTO DOKUMENTASI LAPANGAN (KAMERA HP LANGSUNG + KOMPRESI OTOMATIS) */}
+          {/* SEKSI 6: E. FOTO DOKUMENTASI */}
           {showSection('photos') && (
-            <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-                  <Camera size={18} className="text-indigo-600" /> E. Foto Dokumentasi ({photos.length})
-                </h2>
-                <label className="cursor-pointer px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs inline-flex items-center gap-1.5 shadow-sm">
+            <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                    <Camera size={17} />
+                  </div>
+                  <div>
+                    <h2 className="font-extrabold text-sm text-slate-900 leading-tight">E. Foto Lapangan</h2>
+                    <p className="text-[11px] text-slate-400">Kompresi otomatis &amp; siap offline</p>
+                  </div>
+                </div>
+                <label className="cursor-pointer px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-extrabold text-xs inline-flex items-center gap-1.5 shadow-sm">
                   {uploadingPhoto ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
-                  {uploadingPhoto ? 'Mengompresi...' : 'Ambil / Pilih Foto'}
+                  {uploadingPhoto ? 'Proses...' : 'Kamera'}
                   <input
                     type="file"
                     accept="image/*"
@@ -1659,8 +1730,8 @@ export default function DailyReportPage() {
               </div>
 
               {photos.length === 0 ? (
-                <div className="p-6 rounded-2xl border-2 border-dashed border-slate-200 text-center text-xs text-slate-400">
-                  Belum ada foto dokumentasi hari ini. Ketuk <strong>Ambil / Pilih Foto</strong> — gambar otomatis dikompresi agar hemat kuota &amp; siap cetak A4.
+                <div className="p-5 rounded-2xl border border-dashed border-slate-300 text-center text-xs text-slate-400">
+                  Ketuk <strong>Kamera</strong> untuk melampirkan foto pekerjaan hari ini.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1670,14 +1741,14 @@ export default function DailyReportPage() {
                         <img
                           src={ph.preview_url}
                           alt={ph.caption || 'Foto Lapangan'}
-                          className="w-full h-40 object-cover bg-slate-200"
+                          className="w-full h-36 object-cover bg-slate-200"
                         />
                       ) : (
-                        <div className="w-full h-40 flex items-center justify-center text-xs text-slate-400 bg-slate-100">
-                          Foto tersimpan di Cloud ({ph.storage_path.split('/').pop()})
+                        <div className="w-full h-36 flex items-center justify-center text-xs text-slate-400 bg-slate-100">
+                          Tersimpan di Cloud
                         </div>
                       )}
-                      <div className="p-2.5 flex items-center gap-2">
+                      <div className="p-2 flex items-center gap-2">
                         <input
                           type="text"
                           value={ph.caption || ''}
@@ -1686,16 +1757,15 @@ export default function DailyReportPage() {
                               prev.map((item) => (item.id === ph.id ? { ...item, caption: e.target.value } : item))
                             )
                           }
-                          placeholder="Keterangan lokasi / item pekerjaan..."
-                          className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+                          placeholder="Keterangan foto..."
+                          className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
                         />
                         <button
                           type="button"
                           onClick={() => setPhotos((prev) => prev.filter((item) => item.id !== ph.id))}
                           className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg"
-                          title="Hapus Foto"
                         >
-                          <Trash2 size={15} />
+                          <Trash2 size={14} />
                         </button>
                       </div>
                     </div>
@@ -1705,34 +1775,55 @@ export default function DailyReportPage() {
             </section>
           )}
 
-          {/* Tombol Aksi Bawah (Untuk Jempol di Akhir Form Mobile) */}
-          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
-            {canEdit && (
+          {/* Executive Primary Action Bar (Bersih, 2 tombol seimbang, bebas penuh sesak) */}
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3 space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              {canEdit ? (
+                <button
+                  type="button"
+                  onClick={() => handleSaveReport(reportStatus === 'Approved' ? 'Approved' : 'Submitted')}
+                  disabled={savingReport}
+                  className="col-span-2 sm:col-span-1 h-11 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 active:scale-[0.99] transition-all"
+                >
+                  {savingReport ? <Loader2 size={16} className="animate-spin" /> : <Send size={15} />}
+                  Simpan &amp; Kirim Laporan
+                </button>
+              ) : (
+                <div className="col-span-2 sm:col-span-1 h-11 px-4 rounded-xl bg-slate-100 text-slate-500 font-bold text-xs inline-flex items-center justify-center">
+                  Mode Baca (Read-Only)
+                </div>
+              )}
+
               <button
                 type="button"
-                onClick={() => handleSaveReport('Submitted')}
-                disabled={savingReport}
-                className="flex-1 py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-md disabled:opacity-50"
+                onClick={() => {
+                  setViewMode('print');
+                  setTimeout(() => window.print(), 250);
+                }}
+                className="col-span-2 sm:col-span-1 h-11 px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 active:scale-[0.99] transition-all"
               >
-                {savingReport ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
-                Simpan &amp; Kirim ke Site Engineer
+                <Printer size={15} /> Pratinjau &amp; Cetak A4
+              </button>
+            </div>
+
+            {isApprover && reportStatus !== 'Approved' && (
+              <button
+                type="button"
+                onClick={() => handleSaveReport('Approved')}
+                disabled={savingReport}
+                className="w-full h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                <ShieldCheck size={15} /> Setujui Laporan Harian Ini
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setViewMode('print')}
-              className="py-3.5 px-5 rounded-2xl bg-white border border-slate-300 text-slate-800 font-extrabold text-sm inline-flex items-center justify-center gap-2 hover:bg-slate-50"
-            >
-              <FileText size={18} /> Lihat Pratinjau Cetak A4
-            </button>
           </div>
         </div>
       )}
 
       {/* ===================================================================
-          MODE 2: PRATINJAU KERTAS A4 RESMI (UNTUK SITE ENGINEER CEK & CETAK)
+          3. MODE PRATINJAU KERTAS A4 RESMI (SITE ENGINEER / CETAK PDF)
          =================================================================== */}
-      <div className={viewMode === 'print' ? 'p-4 overflow-x-auto print:p-0 print:overflow-visible' : 'hidden print:block print:p-0'}>
+      <div className={viewMode === 'print' ? 'overflow-x-auto pb-4 print:p-0 print:overflow-visible' : 'hidden print:block print:p-0'}>
         <div
           className="print-container bg-white mx-auto p-8 shadow-xl border border-gray-300 text-[11px] text-black print:shadow-none print:border-none"
           style={{ width: '210mm', minHeight: '297mm' }}
@@ -1837,26 +1928,8 @@ export default function DailyReportPage() {
                 {equipments.map((row, idx) => (
                   <tr key={row.id}>
                     <td className="border border-black p-1 text-center">{idx + 1}</td>
-                    <td className="border border-black p-1">
-                      <input
-                        type="text"
-                        value={row.name}
-                        onChange={(e) =>
-                          setEquipments((prev) => prev.map((r) => (r.id === row.id ? { ...r, name: e.target.value } : r)))
-                        }
-                        className="w-full bg-transparent outline-none"
-                      />
-                    </td>
-                    <td className="border border-black p-1 text-center">
-                      <input
-                        type="text"
-                        value={row.capacity}
-                        onChange={(e) =>
-                          setEquipments((prev) => prev.map((r) => (r.id === row.id ? { ...r, capacity: e.target.value } : r)))
-                        }
-                        className="w-full text-center bg-transparent outline-none"
-                      />
-                    </td>
+                    <td className="border border-black p-1">{row.name || '-'}</td>
+                    <td className="border border-black p-1 text-center">{row.capacity || '-'}</td>
                     <td className="border border-black p-1 text-center">{row.status || 'Operasi'}</td>
                     <td className="border border-black p-1 text-center">{row.unit}</td>
                   </tr>
@@ -1917,7 +1990,7 @@ export default function DailyReportPage() {
             </table>
           </div>
 
-          {/* CATATAN KENDALA / INSTRUKSI */}
+          {/* CATATAN KENDALA */}
           {notes && (
             <div className="mb-4 border border-black p-2">
               <div className="font-bold mb-0.5">E. CATATAN KENDALA / INSTRUKSI LAPANGAN</div>
@@ -1925,7 +1998,7 @@ export default function DailyReportPage() {
             </div>
           )}
 
-          {/* FOTO DOKUMENTASI LAPANGAN */}
+          {/* FOTO DOKUMENTASI */}
           {photos.length > 0 && (
             <div className="mb-5" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
               <h2 className="font-bold mb-1.5">DOKUMENTASI FOTO LAPANGAN</h2>
@@ -1948,7 +2021,7 @@ export default function DailyReportPage() {
             </div>
           )}
 
-          {/* TANDA TANGAN 3 PIHAK (ANTI-PAGE-BREAK) */}
+          {/* TANDA TANGAN 3 PIHAK */}
           <div className="mt-8 grid grid-cols-3 gap-6 text-center" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
             <div>
               <p className="text-slate-600">Diajukan Oleh,</p>
