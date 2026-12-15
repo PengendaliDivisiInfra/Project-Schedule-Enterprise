@@ -7,7 +7,7 @@ let isProcessingQueue = false;
 
 export async function queueOfflineAction(
   table_name: string,
-  action: 'INSERT' | 'UPDATE' | 'DELETE',
+  action: 'INSERT' | 'UPDATE' | 'DELETE' | 'UPSERT',
   payload: any
 ) {
   await db.syncQueue.add({
@@ -116,6 +116,12 @@ export async function processSyncQueue() {
         let error;
         if (item.action === 'INSERT') {
           const { error: err } = await supabase.from(item.table_name).insert(item.payload);
+          error = err;
+        } else if (item.action === 'UPSERT') {
+          const { __onConflict, ...cleanPayload } = item.payload || {};
+          const { error: err } = await supabase
+            .from(item.table_name)
+            .upsert(cleanPayload, { onConflict: __onConflict || 'id' });
           error = err;
         } else if (item.action === 'UPDATE') {
           const { error: err } = await supabase

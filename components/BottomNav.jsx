@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, Activity, Package, ShieldCheck, Coins } from 'lucide-react';
+import { LayoutDashboard, Activity, ClipboardList, Package, ShieldCheck } from 'lucide-react';
 
 export default function BottomNav() {
   const pathname = usePathname();
@@ -11,9 +11,9 @@ export default function BottomNav() {
   const menuItems = [
     { name: 'Dasbor', icon: LayoutDashboard, path: '/dashboard' },
     { name: 'Progres', icon: Activity, path: '/progress' },
+    { name: 'Laporan', icon: ClipboardList, path: '/reports/daily' },
     { name: 'Material', icon: Package, path: '/materials' },
     { name: 'Approval', icon: ShieldCheck, path: '/approvals' },
-    { name: 'Kas', icon: Coins, path: '/finances' },
   ];
 
   return (

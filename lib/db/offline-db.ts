@@ -5,7 +5,7 @@ export type SyncQueueStatus = 'pending' | 'failed';
 export interface SyncQueueItem {
   id: string;
   table_name: string;
-  action: 'INSERT' | 'UPDATE' | 'DELETE';
+  action: 'INSERT' | 'UPDATE' | 'DELETE' | 'UPSERT';
   payload: any;
   created_at: number;
   status?: SyncQueueStatus;

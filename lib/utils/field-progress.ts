@@ -19,6 +19,46 @@ export interface WbsProgressSyncResult {
   nextProgressPct: number;
 }
 
+export interface DailyReportWorkerRow {
+  id: number;
+  role: string;
+  qty: number;
+}
+
+export interface DailyReportEquipmentRow {
+  id: number;
+  name: string;
+  capacity: string;
+  status: string;
+  unit: number;
+}
+
+export interface DailyReportMaterialRow {
+  id: number;
+  name: string;
+  unit: string;
+  volIn: number;
+  volUsed: number;
+}
+
+export interface DailyReportProgressRow {
+  id: number;
+  taskId?: string | null;
+  wbsCode?: string | null;
+  desc: string;
+  unit: string;
+  volume: string;
+  remainingVol?: number | null;
+}
+
+export interface DailyReportPhotoItem {
+  id: string;
+  storage_path: string;
+  caption: string;
+  uploaded_at: string;
+  preview_url?: string;
+}
+
 export interface DailyReportAutoFillInput {
   employees?: any[];
   attendances?: any[];
@@ -26,13 +66,16 @@ export interface DailyReportAutoFillInput {
   timesheets?: any[];
   tasks?: any[];
   progressRecords?: any[];
+  inventoryTransactions?: any[];
   reportDate: string;
 }
 
 export interface DailyReportAutoFillOutput {
-  workers: Array<{ id: number; role: string; qty: number }>;
-  equipments: Array<{ id: number; name: string; capacity: string; status: string; unit: number }>;
-  progressRows: Array<{ id: number; desc: string; unit: string; volume: string }>;
+  workers: DailyReportWorkerRow[];
+  equipments: DailyReportEquipmentRow[];
+  materials: DailyReportMaterialRow[];
+  progressRows: DailyReportProgressRow[];
+  materialCount: number;
   counts: {
     workerTypes: number;
     equipmentUnits: number;
@@ -63,6 +106,31 @@ export function getLocalDateStr(dateInput: Date | string = new Date(), offsetDay
 
 function toSafeNumber(val: unknown): number {
   const n = Number(val);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * Mengurai input angka format Indonesia ("12,5" atau "1.250,75") maupun standar ("12.5")
+ * dengan aman agar pelaksana HP tidak terkendala tanda koma/titik keyboard.
+ */
+export function parseLocalizedNumber(val: unknown): number {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  const raw = String(val ?? '').trim();
+  if (!raw) return 0;
+
+  // Format Indonesia dengan pemisah ribuan titik dan desimal koma: "1.250,50"
+  if (raw.includes('.') && raw.includes(',')) {
+    const normalized = raw.replace(/\./g, '').replace(',', '.');
+    const n = Number(normalized);
+    return Number.isFinite(n) ? n : 0;
+  }
+  // Format desimal koma tunggal: "12,5"
+  if (raw.includes(',')) {
+    const normalized = raw.replace(',', '.');
+    const n = Number(normalized);
+    return Number.isFinite(n) ? n : 0;
+  }
+  const n = Number(raw);
   return Number.isFinite(n) ? n : 0;
 }
 
@@ -249,19 +317,73 @@ export function buildDailyReportAutoFill(
     maximumFractionDigits: 2,
   });
 
-  const progressRows = Array.from(volByTask.entries())
+  const progressRows: DailyReportProgressRow[] = Array.from(volByTask.entries())
     .map(([taskId, vol], idx) => {
       const task = taskMap.get(taskId);
       const codePrefix = task?.wbs_code ? `[${task.wbs_code}] ` : '';
       const taskName = task?.name || 'Pekerjaan Lapangan';
+      const totalVol = Math.max(0, toSafeNumber(task?.volume));
+      const actualVol =
+        task?.actual_vol !== null &&
+        task?.actual_vol !== undefined &&
+        task?.actual_vol !== '' &&
+        Number.isFinite(Number(task.actual_vol))
+          ? Math.max(0, Number(task.actual_vol))
+          : totalVol > 0
+          ? (totalVol * Math.max(0, toSafeNumber(task?.progress_percent))) / 100
+          : 0;
       return {
         id: idx + 1,
+        taskId,
+        wbsCode: task?.wbs_code ? String(task.wbs_code) : null,
         desc: `${codePrefix}${taskName}`,
         unit: String(task?.satuan_hsd || task?.satuan || 'Ls'),
         volume: formatter.format(vol),
+        remainingVol: totalVol > 0 ? Number(Math.max(0, totalVol - actualVol).toFixed(2)) : null,
       };
     })
     .filter((r) => r.volume !== '0');
+
+  // 4. Mutasi Material (IN = Masuk, OUT = Terpakai) dari inventory_transactions tanggal terpilih
+  const invTrxs = Array.isArray(input.inventoryTransactions) ? input.inventoryTransactions : [];
+  const matMap = new Map<string, { name: string; unit: string; volIn: number; volUsed: number }>();
+
+  invTrxs.forEach((trx) => {
+    if (!trx || trx.voided_at) return;
+    const trxDate = String(trx?.transaction_date || trx?.created_at || '').slice(0, 10);
+    if (trxDate !== targetDate) return;
+
+    const invMat = Array.isArray(trx.inventory_materials)
+      ? trx.inventory_materials[0]
+      : trx.inventory_materials;
+    const hsd = Array.isArray(invMat?.master_hsd)
+      ? invMat.master_hsd[0]
+      : invMat?.master_hsd;
+
+    const name = String(hsd?.nama_item || trx.item_name || trx.reference || '').trim();
+    if (!name) return;
+    const unit = String(hsd?.satuan || trx.unit || 'Unit').trim();
+    const qty = Math.max(0, toSafeNumber(trx.quantity));
+    if (qty <= 0) return;
+
+    const key = name.toLowerCase();
+    const prev = matMap.get(key) || { name, unit, volIn: 0, volUsed: 0 };
+    const trxType = String(trx.type || '').toUpperCase();
+    if (trxType === 'IN') {
+      prev.volIn = Number((prev.volIn + qty).toFixed(2));
+    } else if (trxType === 'OUT') {
+      prev.volUsed = Number((prev.volUsed + qty).toFixed(2));
+    }
+    matMap.set(key, prev);
+  });
+
+  const materialRows: DailyReportMaterialRow[] = Array.from(matMap.values()).map((m, idx) => ({
+    id: idx + 1,
+    name: m.name,
+    unit: m.unit,
+    volIn: m.volIn,
+    volUsed: m.volUsed,
+  }));
 
   return {
     workers: workerRows.length > 0 ? workerRows : [{ id: 1, role: '', qty: 1 }],
@@ -269,14 +391,159 @@ export function buildDailyReportAutoFill(
       equipmentRows.length > 0
         ? equipmentRows
         : [{ id: 1, name: '', capacity: '', status: 'Operasi', unit: 1 }],
+    materials:
+      materialRows.length > 0
+        ? materialRows
+        : [{ id: 1, name: '', unit: '', volIn: 0, volUsed: 0 }],
     progressRows:
       progressRows.length > 0
         ? progressRows
         : [{ id: 1, desc: '', unit: '', volume: '' }],
+    materialCount: materialRows.length,
     counts: {
       workerTypes: workerRows.length,
       equipmentUnits: equipmentRows.length,
       progressItems: progressRows.length,
     },
+  };
+}
+
+/**
+ * Menyalin susunan Tenaga Kerja & Peralatan dari laporan hari sebelumnya (1-klik)
+ * untuk mempercepat pengisian rutin pelaksana di HP.
+ */
+export function buildCopyFromYesterdayState(prevReport: {
+  workers?: any[];
+  equipments?: any[];
+} | null | undefined): {
+  workers: DailyReportWorkerRow[];
+  equipments: DailyReportEquipmentRow[];
+  copiedWorkers: number;
+  copiedEquipments: number;
+} {
+  const srcWorkers = Array.isArray(prevReport?.workers) ? prevReport.workers : [];
+  const srcEquipments = Array.isArray(prevReport?.equipments) ? prevReport.equipments : [];
+
+  const workers: DailyReportWorkerRow[] = srcWorkers
+    .filter((w) => String(w?.role || '').trim().length > 0)
+    .map((w, idx) => ({
+      id: idx + 1,
+      role: String(w.role).trim(),
+      qty: Math.max(0, Math.round(toSafeNumber(w.qty))),
+    }));
+
+  const equipments: DailyReportEquipmentRow[] = srcEquipments
+    .filter((e) => String(e?.name || '').trim().length > 0)
+    .map((e, idx) => ({
+      id: idx + 1,
+      name: String(e.name).trim(),
+      capacity: String(e.capacity || '-').trim(),
+      status: String(e.status || 'Operasi').trim(),
+      unit: Math.max(0, Math.round(toSafeNumber(e.unit || 1))),
+    }));
+
+  return {
+    workers: workers.length > 0 ? workers : [{ id: 1, role: '', qty: 1 }],
+    equipments:
+      equipments.length > 0
+        ? equipments
+        : [{ id: 1, name: '', capacity: '', status: 'Operasi', unit: 1 }],
+    copiedWorkers: workers.length,
+    copiedEquipments: equipments.length,
+  };
+}
+
+/**
+ * Menormalkan payload Laporan Harian sebelum disimpan ke tabel public.daily_reports (Supabase)
+ * atau antrean offline Dexie v3.
+ */
+export function normalizeDailyReportPayload(params: {
+  projectId: string;
+  reportDate: string;
+  weather: { morning?: string; afternoon?: string; evening?: string };
+  workers: any[];
+  equipments: any[];
+  materials: any[];
+  progressRows: any[];
+  photos?: any[];
+  notes?: string;
+  status?: 'Draft' | 'Submitted' | 'Approved' | string;
+  submittedBy?: string | null;
+  submittedByName?: string | null;
+  approvedBy?: string | null;
+  approvedByName?: string | null;
+  approvedAt?: string | null;
+}) {
+  const safeStatus = ['Draft', 'Submitted', 'Approved'].includes(String(params.status))
+    ? (String(params.status) as 'Draft' | 'Submitted' | 'Approved')
+    : 'Draft';
+
+  const cleanWorkers = (Array.isArray(params.workers) ? params.workers : [])
+    .filter((w) => String(w?.role || '').trim() !== '')
+    .map((w, idx) => ({
+      id: idx + 1,
+      role: String(w.role).trim(),
+      qty: Math.max(0, Math.round(toSafeNumber(w.qty))),
+    }));
+
+  const cleanEquipments = (Array.isArray(params.equipments) ? params.equipments : [])
+    .filter((e) => String(e?.name || '').trim() !== '')
+    .map((e, idx) => ({
+      id: idx + 1,
+      name: String(e.name).trim(),
+      capacity: String(e.capacity || '-').trim(),
+      status: String(e.status || 'Operasi').trim(),
+      unit: Math.max(0, Math.round(toSafeNumber(e.unit))),
+    }));
+
+  const cleanMaterials = (Array.isArray(params.materials) ? params.materials : [])
+    .filter((m) => String(m?.name || '').trim() !== '')
+    .map((m, idx) => ({
+      id: idx + 1,
+      name: String(m.name).trim(),
+      unit: String(m.unit || 'Unit').trim(),
+      volIn: Math.max(0, parseLocalizedNumber(m.volIn)),
+      volUsed: Math.max(0, parseLocalizedNumber(m.volUsed)),
+    }));
+
+  const cleanProgress = (Array.isArray(params.progressRows) ? params.progressRows : [])
+    .filter((p) => String(p?.desc || '').trim() !== '')
+    .map((p, idx) => ({
+      id: idx + 1,
+      taskId: p.taskId ? String(p.taskId) : null,
+      wbsCode: p.wbsCode ? String(p.wbsCode) : null,
+      desc: String(p.desc).trim(),
+      unit: String(p.unit || 'Ls').trim(),
+      volume: String(p.volume ?? '').trim(),
+    }));
+
+  const cleanPhotos = (Array.isArray(params.photos) ? params.photos : [])
+    .filter((ph) => String(ph?.storage_path || '').trim() !== '')
+    .map((ph, idx) => ({
+      id: String(ph.id || `photo-${idx + 1}`),
+      storage_path: String(ph.storage_path).trim(),
+      caption: String(ph.caption || '').trim(),
+      uploaded_at: String(ph.uploaded_at || new Date().toISOString()),
+    }));
+
+  return {
+    project_id: String(params.projectId),
+    report_date: String(params.reportDate).slice(0, 10),
+    weather_morning: String(params.weather?.morning || 'Cerah').trim(),
+    weather_afternoon: String(params.weather?.afternoon || 'Cerah').trim(),
+    weather_evening: String(params.weather?.evening || 'Cerah Berawan').trim(),
+    workers: cleanWorkers,
+    equipments: cleanEquipments,
+    materials: cleanMaterials,
+    progress_rows: cleanProgress,
+    photos: cleanPhotos,
+    notes: String(params.notes || '').trim(),
+    status: safeStatus,
+    ...(params.submittedBy ? { submitted_by: params.submittedBy } : {}),
+    ...(params.submittedByName ? { submitted_by_name: params.submittedByName } : {}),
+    ...(params.approvedBy ? { approved_by: params.approvedBy } : {}),
+    ...(params.approvedByName ? { approved_by_name: params.approvedByName } : {}),
+    ...(params.approvedAt ? { approved_at: params.approvedAt } : {}),
+    updated_at: new Date().toISOString(),
   };
 }
