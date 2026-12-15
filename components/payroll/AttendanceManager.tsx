@@ -18,8 +18,10 @@ export function AttendanceManager({ projectId }: { projectId: string }) {
   const { can } = useRole(projectId);
   const canEdit = can('MANAGE_COA');
 
-  // State Mode & Waktu
-  const [viewMode, setViewMode] = useState<'matrix' | 'daily'>('matrix');
+  // State Mode & Waktu (HP otomatis ke mode Harian agar nyaman dioperasikan 1 tangan)
+  const [viewMode, setViewMode] = useState<'matrix' | 'daily'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'daily' : 'matrix'
+  );
   const [monthStr, setMonthStr] = useState(() => getLocalDateStr().slice(0, 7)); // YYYY-MM
   const [dateStr, setDateStr] = useState(() => getLocalDateStr()); // YYYY-MM-DD
   
@@ -304,43 +306,70 @@ export function AttendanceManager({ projectId }: { projectId: string }) {
       )}
 
       {/* ========================================= */}
-      {/* HEADER & TOOLBAR */}
+      {/* EXECUTIVE HERO HEADER & TOOLBAR (MOBILE-FIRST) */}
       {/* ========================================= */}
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 md:p-6 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
-        <div>
-          <h3 className="text-xl font-extrabold text-slate-800 flex items-center gap-2">
-            <CalendarDays className="text-indigo-600" size={24} />
-            Absensi Karyawan
+      <div className="executive-hero p-4 sm:p-5 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-3.5">
+        <div className="relative z-10 min-w-0">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-[0.16em] badge-auto-contrast mb-1">
+            <CalendarDays size={10} /> Anti-Ghost Workforce Control
+          </span>
+          <h3 className="text-lg sm:text-xl font-extrabold text-auto-contrast leading-tight">
+            Absensi Lapangan &amp; Karyawan
           </h3>
-          <p className="text-sm text-slate-500 mt-1">Pantau kehadiran harian & rekapitulasi bulanan.</p>
+          <p className="text-[11px] sm:text-xs text-auto-muted mt-0.5">
+            Pantau kehadiran harian (1-ketuk di HP) &amp; matriks bulanan PP 35/2021.
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 w-full xl:w-auto">
+        <div className="relative z-10 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 w-full xl:w-auto">
           {/* View Switcher */}
-          <div className="flex bg-slate-100 p-1 rounded-xl">
-            <button type="button" onClick={() => handleSwitchViewMode('matrix')} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${viewMode === 'matrix' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}>
-              <LayoutGrid size={16} /> Matriks
+          <div className="grid grid-cols-2 sm:flex bg-black/30 p-1 rounded-xl border border-white/15">
+            <button
+              type="button"
+              onClick={() => handleSwitchViewMode('daily')}
+              className={`flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold transition-all ${
+                viewMode === 'daily' ? 'bg-white shadow-sm text-slate-900' : 'text-white/75 hover:text-white'
+              }`}
+            >
+              <List size={14} /> Harian
             </button>
-            <button type="button" onClick={() => handleSwitchViewMode('daily')} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${viewMode === 'daily' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}>
-              <List size={16} /> Harian
+            <button
+              type="button"
+              onClick={() => handleSwitchViewMode('matrix')}
+              className={`flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold transition-all ${
+                viewMode === 'matrix' ? 'bg-white shadow-sm text-slate-900' : 'text-white/75 hover:text-white'
+              }`}
+            >
+              <LayoutGrid size={14} /> Matriks
             </button>
           </div>
 
           {/* Date Picker */}
           {viewMode === 'matrix' ? (
-            <input type="month" value={monthStr} onChange={e => setMonthStr(e.target.value)} className="border border-slate-300 rounded-xl px-4 py-2 font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 bg-white" />
+            <input
+              type="month"
+              value={monthStr}
+              onChange={(e) => setMonthStr(e.target.value)}
+              className="h-10 border border-white/25 rounded-xl px-3 font-extrabold text-xs sm:text-sm text-slate-900 outline-none bg-white/95"
+            />
           ) : (
-             <input type="date" value={dateStr} max={new Date().toISOString().split('T')[0]} onChange={e => setDateStr(e.target.value)} className="border border-slate-300 rounded-xl px-4 py-2 font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 bg-white" />
+            <input
+              type="date"
+              value={dateStr}
+              max={getLocalDateStr()}
+              onChange={(e) => setDateStr(e.target.value)}
+              className="h-10 border border-white/25 rounded-xl px-3 font-extrabold text-xs sm:text-sm text-slate-900 outline-none bg-white/95"
+            />
           )}
 
-          {/* Legend (Hanya di Matrix Mode) */}
+          {/* Legend (Hanya di Matrix Mode Desktop) */}
           {viewMode === 'matrix' && (
-            <div className="hidden md:flex gap-2 text-[10px] font-bold bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200">
-              <span className="text-emerald-600">H: Hadir</span>
-              <span className="text-amber-600">S: Sakit</span>
-              <span className="text-blue-600">I: Izin</span>
-              <span className="text-purple-600">C: Cuti</span>
-              <span className="text-rose-600">A: Alpa</span>
+            <div className="hidden md:flex gap-2 text-[10px] font-bold bg-white/10 text-white px-3 py-2 rounded-xl border border-white/15">
+              <span className="text-emerald-300">H: Hadir</span>
+              <span className="text-amber-300">S: Sakit</span>
+              <span className="text-sky-300">I: Izin</span>
+              <span className="text-purple-300">C: Cuti</span>
+              <span className="text-rose-300">A: Alpa</span>
             </div>
           )}
         </div>
@@ -513,8 +542,131 @@ export function AttendanceManager({ projectId }: { projectId: string }) {
             </div>
           </div>
 
-          {/* TABEL HARIAN */}
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+          {/* KARTU ABSENSI MOBILE-FIRST (1-KETUK STATUS + STEPPER LEMBUR UNTUK HP) */}
+          <div className="md:hidden space-y-2.5">
+            {loading ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-8">
+                <LoadingSpinner text="Memuat data absensi..." />
+              </div>
+            ) : filteredData.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-400">
+                <UserCheck className="w-10 h-10 mx-auto mb-2 opacity-25" />
+                <p className="font-bold text-sm text-slate-600">Tidak ada data karyawan.</p>
+              </div>
+            ) : (
+              filteredData.map((row) => {
+                const duration = calculateDuration(row.clock_in, row.clock_out);
+                const lateness = calculateLateness(row.clock_in);
+                return (
+                  <div
+                    key={row.id}
+                    className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className={`font-extrabold text-sm leading-tight ${row.employment_status !== 'Active' ? 'text-slate-400' : 'text-slate-900'}`}>
+                          {row.name}
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                          <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+                            {row.nik || '-'}
+                          </span>
+                          <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
+                            {row.role_title}
+                          </span>
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${row.employee_type === 'Office' ? 'bg-blue-50 text-blue-600' : 'bg-amber-50 text-amber-700'}`}>
+                            {row.work_location || (row.employee_type === 'Office' ? 'Kantor' : 'Proyek')}
+                          </span>
+                        </div>
+                      </div>
+                      {duration && (
+                        <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg shrink-0">
+                          {duration}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* 5 Chip Status 1-Ketuk */}
+                    <div className="grid grid-cols-5 gap-1">
+                      {[
+                        { val: 'Present', label: 'Hadir', activeCls: 'bg-emerald-600 text-white border-emerald-600' },
+                        { val: 'Sick', label: 'Sakit', activeCls: 'bg-amber-500 text-white border-amber-500' },
+                        { val: 'Leave', label: 'Izin', activeCls: 'bg-blue-600 text-white border-blue-600' },
+                        { val: 'Cut', label: 'Cuti', activeCls: 'bg-purple-600 text-white border-purple-600' },
+                        { val: 'Absent', label: 'Alpa', activeCls: 'bg-rose-600 text-white border-rose-600' },
+                      ].map((st) => {
+                        const isSelected = row.status === st.val;
+                        return (
+                          <button
+                            key={`${row.id}-${st.val}`}
+                            type="button"
+                            disabled={!canEdit}
+                            onClick={() => handleDailyChange(row.id, 'status', st.val)}
+                            className={`py-2 rounded-xl text-[11px] font-extrabold border transition-all active:scale-95 disabled:opacity-60 ${
+                              isSelected ? st.activeCls : 'bg-slate-50 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            {st.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Jam Masuk, Jam Pulang & Lembur (Tampil rapi saat Hadir) */}
+                    {row.status === 'Present' && (
+                      <div className="grid grid-cols-3 gap-2 pt-1">
+                        <div className="bg-slate-50 rounded-xl p-2 border border-slate-200">
+                          <span className="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">Masuk</span>
+                          <input
+                            type="time"
+                            value={row.clock_in || ''}
+                            onChange={(e) => handleDailyChange(row.id, 'clock_in', e.target.value)}
+                            disabled={!canEdit}
+                            className={`w-full font-mono text-xs font-extrabold bg-transparent outline-none ${lateness ? 'text-rose-600' : 'text-slate-800'}`}
+                          />
+                        </div>
+                        <div className="bg-slate-50 rounded-xl p-2 border border-slate-200">
+                          <span className="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">Pulang</span>
+                          <input
+                            type="time"
+                            value={row.clock_out || ''}
+                            onChange={(e) => handleDailyChange(row.id, 'clock_out', e.target.value)}
+                            disabled={!canEdit}
+                            className="w-full font-mono text-xs font-extrabold text-slate-800 bg-transparent outline-none"
+                          />
+                        </div>
+                        <div className="bg-slate-50 rounded-xl p-2 border border-slate-200">
+                          <span className="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">Lembur (Jam)</span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="0.5"
+                            value={row.overtime_hours ?? 0}
+                            onChange={(e) => handleDailyChange(row.id, 'overtime_hours', e.target.value)}
+                            disabled={!canEdit}
+                            className="w-full font-mono text-xs font-extrabold text-indigo-700 bg-transparent outline-none"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <input
+                      type="text"
+                      placeholder="Catatan singkat (opsional)..."
+                      value={row.notes || ''}
+                      onChange={(e) => handleDailyChange(row.id, 'notes', e.target.value)}
+                      disabled={!canEdit}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-xs text-slate-700 focus:bg-white outline-none"
+                    />
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* TABEL HARIAN DESKTOP */}
+          <div className="hidden md:flex bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex-col">
             <div className="overflow-x-auto custom-scrollbar">
               <table className="w-full text-left whitespace-nowrap">
                 <thead className="bg-slate-800 text-slate-300 text-[11px] uppercase tracking-wider border-b border-slate-700">
