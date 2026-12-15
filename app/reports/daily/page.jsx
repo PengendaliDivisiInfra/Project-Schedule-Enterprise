@@ -172,7 +172,7 @@ export default function DailyReportPage() {
           supabase.from('employees').select('*').eq('project_id', activeProjectId),
           supabase
             .from('daily_reports')
-            .select('report_date, status, submitted_by_name, updated_at')
+            .select('*')
             .eq('project_id', activeProjectId)
             .order('report_date', { ascending: false })
             .limit(12),
@@ -198,7 +198,16 @@ export default function DailyReportPage() {
         setWorkerRoleCatalog(Array.from(roleSet));
 
         if (!historyRes.error && Array.isArray(historyRes.data)) {
-          setRecentReports(historyRes.data);
+          setRecentReports(
+            historyRes.data
+              .filter((r) => r?.report_date)
+              .map((r) => ({
+                report_date: r.report_date,
+                status: r.status || 'Draft',
+                submitted_by_name: r.submitted_by_name || '',
+                updated_at: r.updated_at || r.created_at || null,
+              }))
+          );
         }
       } catch (err) {
         console.error('Gagal memuat katalog laporan harian:', err);
@@ -559,7 +568,7 @@ export default function DailyReportPage() {
       if (typeof window === 'undefined' || navigator.onLine) {
         const { data } = await supabase
           .from('daily_reports')
-          .select('workers, equipments')
+          .select('*')
           .eq('project_id', activeProjectId)
           .eq('report_date', prevDate)
           .maybeSingle();
@@ -702,8 +711,10 @@ export default function DailyReportPage() {
         .upsert(payload, { onConflict: 'project_id,report_date' });
 
       if (upsertErr) {
-        if (upsertErr.code === '42P01') {
-          throw new Error('Tabel daily_reports belum dibuat di Supabase. Jalankan Migrasi SQL #16.');
+        if (upsertErr.code === '42P01' || upsertErr.code === '42703' || upsertErr.code === '42P10') {
+          throw new Error(
+            'Skema tabel daily_reports belum diperbarui di Supabase. Jalankan ulang Migrasi SQL #16 (20261215_16_daily_reports_table.sql) di SQL Editor.'
+          );
         }
         throw upsertErr;
       }
@@ -775,11 +786,22 @@ export default function DailyReportPage() {
 
       const { data: refreshedHistory } = await supabase
         .from('daily_reports')
-        .select('report_date, status, submitted_by_name, updated_at')
+        .select('*')
         .eq('project_id', activeProjectId)
         .order('report_date', { ascending: false })
         .limit(12);
-      if (Array.isArray(refreshedHistory)) setRecentReports(refreshedHistory);
+      if (Array.isArray(refreshedHistory)) {
+        setRecentReports(
+          refreshedHistory
+            .filter((r) => r?.report_date)
+            .map((r) => ({
+              report_date: r.report_date,
+              status: r.status || 'Draft',
+              submitted_by_name: r.submitted_by_name || '',
+              updated_at: r.updated_at || r.created_at || null,
+            }))
+        );
+      }
 
       const extraNote =
         syncedCount > 0

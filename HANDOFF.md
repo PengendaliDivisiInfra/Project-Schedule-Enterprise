@@ -5,9 +5,9 @@
 | :--- | :--- |
 | **Kode Dokumen** | `ICPRO-HO-V40-2026` |
 | **Versi Rilis** | **V40 Enterprise Hardened (Full Audit & Precision Production Gold)** |
-| **Baseline Commit** | `b9f2bd8` (Branch `main` — PR #39–#41 + Full Audit V40 + Schedule Baseline & Migrasi #15 ter-deploy) |
-| **Tanggal Efektif** | 14 Desember 2026 |
-| **Status Lingkungan** | **LIVE & STABIL** — Vercel Production, Supabase PostgreSQL (15 Migrasi), Railway PDF Service |
+| **Baseline Commit** | `c5de854`+ (Branch `main` — PR #39–#41 + Full Audit V40 + Schedule Baseline #15 + Mobile Executive UX & Daily Reports #16) |
+| **Tanggal Efektif** | 15 Desember 2026 |
+| **Status Lingkungan** | **LIVE & STABIL** — Vercel Production, Supabase PostgreSQL (16 Migrasi), Railway PDF Service |
 | **Kepatuhan Standar** | Permen PUPR 1/2022 • SE DJBK 68/2024 • PSAK 115 & 207 • PP 9/2022 • PP 35/2021 • OWASP • ISO/IEC 18004 • WCAG 2.1 AAA |
 | **Dokumen Pendamping** | [`README.md`](./README.md) • [`DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) • [`Context Brief.md`](./Context%20Brief.md) |
 
@@ -15,20 +15,20 @@
 
 ## 1. Ringkasan Eksekutif Serah Terima
 
-Seluruh lingkup pengembangan **InfraControl PRO** — mencakup **10 Pilar Kontrol Konstruksi Enterprise** (Gelombang A–F), transformasi **High-Fidelity Luxury UI/UX & Full Dynamic Corporate Branding** (PR #26–#41), serta **Audit Menyeluruh & Pengerasan End-to-End V40** (Stabilitas CRUD, Presisi Volume `actual_vol`, Standar EVM Profesional WBS/Gantt & **Kunci/Lepas Baseline Jadwal**, Sinkronisasi AHSP PUPR & Kalender Hari Kerja, Keamanan P0 OWASP, Rekonsiliasi Akuntansi PSAK 115, Lembur Libur PP 35/2021, dan Hardening Service Layer) — telah menyelesaikan seluruh pengujian otomatis, migrasi database #14 & #15, dan verifikasi produksi.
+Seluruh lingkup pengembangan **InfraControl PRO** — mencakup **10 Pilar Kontrol Konstruksi Enterprise** (Gelombang A–F), transformasi **High-Fidelity Luxury UI/UX & Full Dynamic Corporate Branding** (PR #26–#41), **Audit Menyeluruh & Pengerasan End-to-End V40**, pengujian otomatis 9 alur lapangan, serta peluncuran **Mobile Executive UX & Laporan Harian Mobile-First (`daily_reports`)** — telah menyelesaikan seluruh pengujian otomatis (**16/16 Jest Suites — 69/69 Tests PASS**), migrasi database #14–#16, dan verifikasi produksi.
 
 ### Kartu Skor Kesiapan Produksi (*Production Readiness Scorecard*)
 
 | Dimensi Evaluasi | Hasil Terverifikasi | Status |
 | :--- | :--- | :---: |
-| **Cakupan Fungsional & Modul** | 48 halaman UI, 27 domain services, 18 calculation/control engines (0 *dead code*), 9 komponen UI standar, 9 API routes | **100% READY** |
-| **Migrasi Database Supabase** | **15 migrasi SQL idempoten (`01`–`15`)** aktif di PostgreSQL Production (termasuk `actual_vol`, RLS `audit_logs`, & `baselines`) | **100% APPLIED** |
-| **Pengujian Otomatis (Jest)** | **13/13 Test Suites — 55/55 Unit Tests PASS** (`npm test -- --ci`) | **PASS** |
+| **Cakupan Fungsional & Modul** | 48 halaman UI, 27 domain services, 19 calculation/field engines (0 *dead code*), 10 komponen UI/Picker standar, 9 API routes | **100% READY** |
+| **Migrasi Database Supabase** | **16 migrasi SQL idempoten (`01`–`16`)** aktif di PostgreSQL Production (`actual_vol`, RLS `audit_logs`, `baselines`, & `daily_reports`) | **100% APPLIED** |
+| **Pengujian Otomatis (Jest)** | **16/16 Test Suites — 69/69 Unit & E2E Tests PASS** (`npm test -- --ci`) | **PASS** |
 | **Type Safety & Production Build** | `npx tsc --noEmit` (0 error) & `next build` (37/37 static + seluruh rute dinamis) | **PASS** |
 | **Keamanan & Isolasi Multi-PM** | Table-wide RLS, Hybrid RBAC, 9/9 API auth, 2FA TOTP, Signed URL 10m, CSP, Anti-Open Redirect, Anti-XSS SPK, Anti-Audit Spoofing & Anti-DNS-Rebinding PDF SSRF | **VERIFIED** |
-| **Akuntansi & Presisi Engineering** | Presisi `actual_vol` (`NUMERIC(14,4)`), standar EVM WBS/Gantt (rollup Summary, Overdue + recovery rate, Kunci/Lepas Baseline), sinkronisasi AHSP PUPR & kalender hari kerja lintas 5 modul, P&L/Neraca (`poAlat`, Kasbon, Piutang/PPh), lembur hari libur Pasal 31 PP 35/2021 | **VERIFIED** |
-| **Higiene Kode & Aksesibilitas** | 0 UTF-8 BOM, 0 dialog native browser, 0 pelanggaran Rules of Hooks, solid sticky header Dark Mode, WCAG 2.1 AAA | **VERIFIED** |
-| **Autentisitas Dokumen Cetak** | Kop surat & TTD dinamis 64px + **QR Authenticity Stamp** offline pada 7 dokumen utama | **VERIFIED** |
+| **Akuntansi, EVM & Field Sync** | Presisi `actual_vol`, EVM WBS/Gantt/Master/Kurva-S selaras `baselines` & `calendars`, multi-entri `daily_progress`, tanggal lokal WITA/WIB, P&L/Neraca PSAK 115, lembur libur Pasal 31 PP 35/2021 | **VERIFIED** |
+| **Mobile Executive UX & Higiene** | *Slide-Over Mobile Drawer*, Header kompak `360px`, Laporan Harian Mobile-First + *Catalog Picker* + Offline Upsert Dexie v3, 0 UTF-8 BOM, 0 error Console `400`, WCAG 2.1 AAA | **VERIFIED** |
+| **Autentisitas Dokumen Cetak** | Kop surat & TTD dinamis 64px + **QR Authenticity Stamp** offline pada **8 dokumen utama** (termasuk Laporan Harian A4) | **VERIFIED** |
 
 ---
 
@@ -52,7 +52,7 @@ Seluruh lingkup pengembangan **InfraControl PRO** — mencakup **10 Pilar Kontro
   * Halaman `/login` berlatar penuh dengan kartu autentikasi di ruang gelap sisi kiri (`44%`) dan area kanan (`56%`) terbuka penuh untuk emblem korporasi.
   * Kepatuhan Legal & Kekayaan Intelektual (**PR #40–#41**): Penambahan lisensi proprietari [`LICENSE`](./LICENSE) & atribusi open-source [`NOTICE`](./NOTICE) atas nama **PT. Bangun Konstruksi Persada — Divisi Infrastruktur**.
 
-### C. Audit Menyeluruh, Pengerasan End-to-End & Migrasi SQL #14–#15 (11–14 Desember 2026 — Commit `c882c4d` s/d `b9f2bd8`)
+### C. Audit Menyeluruh, Pengerasan End-to-End, Mobile UX & Migrasi SQL #14–#16 (11–15 Desember 2026 — Commit `c882c4d` s/d `c5de854`+)
 
 | Commit | Fokus Audit & Perbaikan Terverifikasi |
 | :---: | :--- |
@@ -66,10 +66,14 @@ Seluruh lingkup pengembangan **InfraControl PRO** — mencakup **10 Pilar Kontro
 | `dfd16c7` | **Paket 3 (Sub-Modul Subkontraktor, Termin, Keuangan & Service Layer):** Perbaikan pelanggaran *Rules of Hooks* kritis di `components/subcon/SPKModal.tsx`, pengerasan 21 sub-komponen & modal internal (BPUTK, BAOP, BAPP, Kasbon, Kwitansi, Payment Center, Termin, Cash Flow), penggantian 21 read `.single()` berisiko `PGRST116` ke `.maybeSingle()` pada 6 service inti, dan penghapusan *dead code* `lib/cpm-calculator.js`. |
 | `5f36874` | **Standar EVM Profesional WBS & Gantt (`lib/evm.js`, `/tasks`, `/gantt`, `AdvancedGantt`):** Penambahan rollup bobot tertimbang biaya/durasi (`Target %`, `Aktual %`, `Varian`, dan indikator `X telat`) pada baris induk (*Summary WBS*), indikator **`Overdue +X hr`** + laju kejar *recovery rate* (`Sisa Vol ÷ Sisa Hari Kerja Proyek`) pada kolom `T/Hari`, batas inklusif hari terakhir (`Hari Ini > Selesai`), serta garis penanda Baseline aktif pada Gantt Timeline. |
 | `b9f2bd8` | **Kunci & Lepas Baseline Jadwal + Migrasi SQL #15:** Perbaikan endpoint `/api/baselines/save` agar menyalin kolom aktual `wbs_tasks` (`wbs_code`, `start_date`, `end_date`, `duration`, `volume`, `cost`), penambahan endpoint `/api/baselines/release` & tombol konfirmasi **`Lepas Baseline`** di `/tasks` (dengan audit log `BASELINE_LOCK` / `BASELINE_RELEASE`), serta **Migrasi SQL #15** (`20261214_15_schedule_baselines_table.sql`, *applied* di Supabase). |
+| `ea2f41b` | **Sinkronisasi Modul Lapangan (`lib/utils/field-progress.ts`, `/progress`, `/reports/daily`, `/reports/master`):** Penjumlahan multi-entri progres harian & sinkronisasi otomatis ke `wbs_tasks.actual_vol`, standarisasi tanggal lokal WITA/WIB (`getLocalDateStr`), tombol *auto-pull* Laporan Harian, penyelarasan Laporan Induk terhadap `baselines` aktif, serta penambahan suite Jest `field-modules-audit.test.js`. |
+| `e781db0` | **Pengujian Otomatis 9 Alur Lapangan E2E & Penyelarasan Analitik (`99c5a36`, `e781db0`):** Penyelarasan `/api/analytics/scurve` terhadap `calendars`, `actual_vol`, dan `baselines`; penyertaan tugas `OVERDUE` pada `/api/analytics/lookahead`; standarisasi tanggal lokal pada `AttendanceManager`, `HsePermitGateManager`, `MultiWarehouseManager`, dan `/reports/weekly`; serta suite Jest `__tests__/e2e-all-field-workflows.test.js`. |
+| `13596da` | **Laporan Harian Mobile-First, Catalog Picker & Migrasi SQL #16 (`daily_reports`):** Penambahan *Bottom-Sheet Catalog Picker* (`DailyReportCatalogPicker.tsx`), *auto-pull* 4 modul (termasuk mutasi `inventory_transactions`), *Salin Kemarin*, foto kamera terkompresi, *offline upsert* Dexie v3 (`lib/db/offline-db.ts` & `sync-service.ts`), pintasan `Laporan` di `BottomNav.jsx`, **Migrasi SQL #16** (`20261215_16_daily_reports_table.sql`), dan suite Jest `daily-report-mobile.test.js`. |
+| `c5de854`+ | **Mobile Executive UX Shell (`360px`+) & Zero-400 Hardening:** Konversi Sidebar menjadi *Slide-Over Executive Drawer* pada layar HP (`ClientLayout.jsx` + `Sidebar.jsx`), perampingan Header mobile (`Header.jsx`), *Quiet Luxury Metallic* redesign `/reports/daily`, upgrade kolom idempoten `ALTER TABLE public.daily_reports ADD COLUMN IF NOT EXISTS` + `NOTIFY pgrst, 'reload schema'`, serta pembersihan seluruh error `400 Bad Request` di Console. |
 
 ---
 
-## 3. Daftar 13 Automated Jest Test Suites (55/55 PASS)
+## 3. Daftar 16 Automated Jest Test Suites (69/69 PASS)
 
 | # | Test Suite (`__tests__/`) | Fokus Pengujian |
 | :---: | :--- | :--- |
@@ -86,6 +90,9 @@ Seluruh lingkup pengembangan **InfraControl PRO** — mencakup **10 Pilar Kontro
 | 11 | `terbilang.test.js` | Konversi nominal Rupiah ke teks formal Bahasa Indonesia |
 | 12 | `print-branding.test.js` | Kop surat otomatis, TTD 64px, sidik jari FNV-1a & QR Authenticity SVG |
 | 13 | `theme-contrast.test.js` | 3 tema *Luxury Metallic*, WCAG Auto Font Contrast & *Boardroom Dark Mode* |
+| 14 | `field-modules-audit.test.js` | Tanggal lokal WITA/WIB, agregasi progres multi-entri, sync `actual_vol` WBS, auto-pull Laporan Harian & konsistensi Laporan Induk |
+| 15 | `e2e-all-field-workflows.test.js` | Simulasi E2E otomatis 9 alur lapangan (CPM/Baseline, HSE Gate, Anti-Ghost Worker, PP 35/2021, 3-Way Match, Stock Opname, Sewa Alat, QR & Histogram) |
+| 16 | `daily-report-mobile.test.js` | Penguraian angka lokal Indonesia, auto-pull 4 modul termasuk mutasi material, *Salin Kemarin*, & normalisasi payload JSONB `daily_reports` |
 
 ---
 
@@ -105,8 +112,11 @@ Seluruh lingkup pengembangan **InfraControl PRO** — mencakup **10 Pilar Kontro
    * Perubahan hari kerja mingguan maupun hari libur nasional (`calendar_exceptions`) otomatis menyelaraskan perhitungan **Sisa Hari Kerja** di WBS, Gantt, Sumber Daya, Material, dan Laporan Induk, sekaligus membedakan tarif lembur hari kerja vs hari libur resmi (Pasal 31 PP 35/2021) pada Payroll.
 6. **Keamanan Layanan PDF Railway (`pdf-service/`):**
    * Pastikan environment variable `PDF_SERVICE_SECRET` diset identik pada Vercel dan Railway; aktifkan `REQUIRE_PDF_SECRET=true` di Railway untuk menegakkan mode *fail-closed*.
-7. **Prosedur Rilis & Pemeliharaan Kode:**
-   * Setiap perubahan kode wajib lulus `.\PreFlight-Check.ps1` (4/4 tahap hijau: 0 BOM, 0 TypeScript error, 55/55 Jest PASS, Production Build sukses) sebelum di-*commit* ke branch `main`.
+7. **Alur Kolaborasi Laporan Harian Mobile-First (HP Pelaksana → Laptop Site Engineer):**
+   * Pelaksana di lapangan membuka pintasan **`Laporan`** pada *BottomNav* HP (otomatis **Mode Input Cepat**), menekan **`Tarik Data`** (4 modul) atau **`Salin Kemarin`**, memilih cuaca/WBS/Alat/Material lewat *Catalog Picker*, melampirkan foto kamera, lalu menekan **`Simpan & Kirim Laporan`** (tersinkron ke `public.daily_reports` atau antrean offline Dexie v3).
+   * Site Engineer / PM membuka `/reports/daily` di laptop (otomatis **Pratinjau A4**), memilih tanggal dari bilah **Riwayat Cloud**, melakukan peninjauan/persetujuan, lalu mencetak PDF A4 ber-kop dinamis & stempel QR.
+8. **Prosedur Rilis & Pemeliharaan Kode:**
+   * Setiap perubahan kode wajib lulus `.\PreFlight-Check.ps1` (4/4 tahap hijau: 0 BOM, 0 TypeScript error, **69/69 Jest PASS**, Production Build sukses) sebelum di-*commit* ke branch `main`.
 
 ---
 
@@ -114,6 +124,6 @@ Seluruh lingkup pengembangan **InfraControl PRO** — mencakup **10 Pilar Kontro
 
 | Peran | Nama / Jabatan | Status Verifikasi | Tanggal |
 | :--- | :--- | :---: | :---: |
-| **System Architect / Tech Lead** | Pengendali Divisi Infrastruktur | Approved — Verified on `b9f2bd8` (V40) | 14 Des 2026 |
+| **System Architect / Tech Lead** | Pengendali Divisi Infrastruktur | Approved — Verified on `c5de854`+ (V40) | 15 Des 2026 |
 | **Head of Infrastructure / Project Sponsor** | Kepala Divisi Infrastruktur | Ready for Production Operations | ____ / ____ / 2026 |
 | **Finance & Governance Control** | Finance Manager / Auditor | Verified (PSAK 115/207 & Audit Log) | ____ / ____ / 2026 |
