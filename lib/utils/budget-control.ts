@@ -282,3 +282,120 @@ export function evaluateTieredApprovalStep(params: {
     isFinal: true,
   };
 }
+export interface MobileApprovalSummary {
+  totalPendingCount: number;
+  eligibleForMeCount: number;
+  overbudgetCount: number;
+  totalPendingAmount: number;
+  eligibleAmount: number;
+}
+
+export function summarizePendingApprovalsForMobile(
+  flows: any[],
+  options: {
+    canApprove: boolean;
+    globalRole?: string | null;
+    projectRole?: string | null;
+  }
+): {
+  items: Array<
+    any & {
+      _chain: string[];
+      _totalSteps: number;
+      _currStep: number;
+      _requiredRole: string;
+      _eligibleForStep: boolean;
+      _isOverbudget: boolean;
+    }
+  >;
+  summary: MobileApprovalSummary;
+} {
+  const safeFlows = Array.isArray(flows) ? flows : [];
+  let eligibleForMeCount = 0;
+  let overbudgetCount = 0;
+  let totalPendingAmount = 0;
+  let eligibleAmount = 0;
+
+  const items = safeFlows.map((f) => {
+    const chain =
+      Array.isArray(f?.approval_chain) && f.approval_chain.length > 0
+        ? f.approval_chain
+        : ['Project Manager'];
+    const totalSteps = Number(f?.required_approval_steps) || chain.length;
+    const currStep = Math.min(Math.max(1, Number(f?.current_approval_step) || 1), totalSteps);
+    const requiredRole = chain[currStep - 1] || 'Project Manager';
+    const eligibleForStep =
+      Boolean(options.canApprove) &&
+      canRoleApproveStep(requiredRole, {
+        globalRole: options.globalRole,
+        projectRole: options.projectRole,
+      });
+    const isOverbudget = String(f?.approval_status || '') === 'Pending Overbudget';
+    const amt = Math.max(0, toSafeNum(f?.amount));
+
+    totalPendingAmount += amt;
+    if (eligibleForStep) {
+      eligibleForMeCount += 1;
+      eligibleAmount += amt;
+    }
+    if (isOverbudget) {
+      overbudgetCount += 1;
+    }
+
+    return {
+      ...f,
+      _chain: chain,
+      _totalSteps: totalSteps,
+      _currStep: currStep,
+      _requiredRole: requiredRole,
+      _eligibleForStep: eligibleForStep,
+      _isOverbudget: isOverbudget,
+    };
+  });
+
+  return {
+    items,
+    summary: {
+      totalPendingCount: items.length,
+      eligibleForMeCount,
+      overbudgetCount,
+      totalPendingAmount,
+      eligibleAmount,
+    },
+  };
+}
+
+export interface MobileMaterialPlanSummary {
+  totalItems: number;
+  urgentLeadTimeCount: number;
+  needProcurementCount: number;
+  sufficientStockCount: number;
+  totalEstimatedCost: number;
+}
+
+export function summarizeMaterialPlanForMobile(materials: any[]): MobileMaterialPlanSummary {
+  const safe = Array.isArray(materials) ? materials : [];
+  let urgentLeadTimeCount = 0;
+  let needProcurementCount = 0;
+  let sufficientStockCount = 0;
+  let totalEstimatedCost = 0;
+
+  for (const m of safe) {
+    const netProc = Math.max(0, toSafeNum(m?.sisa_pengadaan));
+    const estCost = Math.max(0, toSafeNum(m?.sisa_estimasi_biaya));
+    const isUrgent = Boolean(m?.is_lead_time_warning);
+
+    totalEstimatedCost += estCost;
+    if (isUrgent) urgentLeadTimeCount += 1;
+    if (netProc > 0) needProcurementCount += 1;
+    else sufficientStockCount += 1;
+  }
+
+  return {
+    totalItems: safe.length,
+    urgentLeadTimeCount,
+    needProcurementCount,
+    sufficientStockCount,
+    totalEstimatedCost,
+  };
+}
