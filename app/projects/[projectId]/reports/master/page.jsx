@@ -8,7 +8,7 @@ import { updateProjectScheduleSecure, countWorkingDays } from '@/lib/scheduler';
 import { calculateProfessionalEVM, computeProjectPortfolioSummary } from '@/lib/evm';
 import { resolveProjectBranding, buildQrAuthenticityStampHtml } from '@/lib/utils/print-branding';
 import { exportDocumentPdf } from '@/lib/utils/pdf-export';
-import { classifyResourceCategory, computeResourceDailyDemand, aggregateSiteMobilizationSummary } from '@/lib/utils/resource-engine';
+import { classifyResourceCategory, computeResourceDailyDemand, auditCrossResourceAnomalies, aggregateSiteMobilizationSummary } from '@/lib/utils/resource-engine';
 import { 
   Printer, ArrowLeft, Loader2, Settings, X, PieChart, Users, Package, Calendar 
 } from 'lucide-react';
@@ -390,6 +390,7 @@ export default function MasterReportPage() {
           sisaVolume: Number(task.sisa_vol) || 0,
           sisaKebutuhan: sisaTotalKebutuhan,
           sisaHariAktif: Number(task.sisa_hari) || 0,
+          taskDurationDays: Number(task.duration) || null,
           projectRemainingDays: Number(task.project_remaining_days) || 1,
           evmTargetDailyVol: Number(task.butuh_t_hr) || null,
           hoursPerDay: 8,
@@ -411,7 +412,10 @@ export default function MasterReportPage() {
           basis_hari_label: demand.basisHariLabel,
           basis_hari_short: demand.basisHariShort,
           is_recovery_mode: demand.isRecoveryMode,
+          is_tight_schedule: demand.isTightSchedule,
+          tight_schedule_reason: demand.tightScheduleReason,
           is_ahsp_anomaly: demand.isAhspAnomaly,
+          anomaly_type: demand.anomalyType,
           anomaly_reason: demand.anomalyReason,
           rekomendasi: demand.rekomendasi,
           rekomendasi_tone: demand.rekomendasiTone,
@@ -603,6 +607,7 @@ export default function MasterReportPage() {
                   sisaVolume: sisaVol,
                   sisaKebutuhan,
                   sisaHariAktif: sisaHari,
+                  taskDurationDays: Number(task.duration) || null,
                   projectRemainingDays: projectRemDays,
                   evmTargetDailyVol: Number(task.butuh_t_hr) || null,
                   hoursPerDay: 8,
@@ -628,7 +633,10 @@ export default function MasterReportPage() {
                   basis_hari_label: demand.basisHariLabel,
                   basis_hari_short: demand.basisHariShort,
                   is_recovery_mode: demand.isRecoveryMode,
+                  is_tight_schedule: demand.isTightSchedule,
+                  tight_schedule_reason: demand.tightScheduleReason,
                   is_ahsp_anomaly: demand.isAhspAnomaly,
+                  anomaly_type: demand.anomalyType,
                   anomaly_reason: demand.anomalyReason,
                   rekomendasi: demand.rekomendasi,
                   rekomendasi_tone: demand.rekomendasiTone,
@@ -664,8 +672,10 @@ export default function MasterReportPage() {
         processedTasks
       );
 
-      const mergedResources = [...ahspResources, ...fallbackRes].sort((a, b) =>
-        String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
+      const mergedResources = auditCrossResourceAnomalies(
+        [...ahspResources, ...fallbackRes].sort((a, b) =>
+          String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
+        )
       );
       const mergedMaterials = [...ahspMaterials, ...fallbackMat].sort((a, b) =>
         String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
@@ -1114,7 +1124,7 @@ export default function MasterReportPage() {
                           <span className="font-extrabold text-emerald-800">{r.mobilized_count || 0} {r.kebutuhan_unit_label || ''}</span>
                           <span className="text-[9px] text-slate-400 ml-1">({formatNum(r.theoretical_daily ?? r.jumlah_tim)})</span>
                         </td>
-                        <td className="p-1.5 border border-slate-300 text-center font-bold" title={r.anomaly_reason || ''}>
+                        <td className="p-1.5 border border-slate-300 text-center font-bold" title={r.anomaly_reason || r.tight_schedule_reason || ''}>
                           <span className={`px-1.5 py-0.5 rounded text-[9px] uppercase border ${
                             r.rekomendasi_tone === 'danger'
                               ? 'bg-rose-100 text-rose-800 border-rose-300'
@@ -1467,8 +1477,11 @@ export default function MasterReportPage() {
 
           <div className="epc-footnote">
             <strong>Keterangan Teknis Perhitungan (Standar AHSP PUPR &amp; EVM):</strong> Satuan berbasis <strong>Jam / HM</strong> untuk Tenaga Kerja maupun Alat Berat dikonversi menggunakan <strong>8 jam kerja efektif/hari</strong> (1 OH = 1 Orang/hari). Tanda bintang (<strong>*</strong>) pada Basis Hari menunjukkan item melewati jadwal aktif sehingga dihitung menggunakan <strong>Horizon Recovery Proyek ({projectRecoveryHorizonDays} hari kerja)</strong> selaras dengan kolom T/HR di EVM Matrix. Angka cetak tebal pada KEB/HR adalah <strong>mobilisasi riil minimum</strong> (minimal 1 Org / 1 Unit selama sisa kebutuhan &gt; 0) dan angka dalam kurung adalah beban teoritis eksak.
+            {siteMobilization.tightScheduleRowCount > 0 && (
+              <span> <strong>Peringatan Jadwal:</strong> Terdapat <strong>{siteMobilization.tightScheduleRowCount} baris</strong> bertanda <strong>JADWAL MEPET (RESCHEDULE)</strong> (koefisien AHSP wajar, namun sisa durasi &le; 5 hari kerja).</span>
+            )}
             {siteMobilization.anomalyRowCount > 0 && (
-              <span> <strong>Perhatian Audit AHSP:</strong> Terdeteksi <strong>{siteMobilization.anomalyRowCount} baris</strong> bertanda <strong>CEK KOEF AHSP</strong> yang memerlukan verifikasi satuan/koefisien pada Master AHSP proyek.</span>
+              <span> <strong>Perhatian Audit AHSP:</strong> Terdeteksi <strong>{siteMobilization.anomalyRowCount} baris</strong> bertanda <strong>CEK KOEF / SATUAN AHSP</strong> (termasuk rasio Alat &gt; Tenaga atau satuan alat &lsquo;Unit&rsquo; berkoefisien Jam) yang perlu dikoreksi di Master HSD/AHSP.</span>
             )}
           </div>
 

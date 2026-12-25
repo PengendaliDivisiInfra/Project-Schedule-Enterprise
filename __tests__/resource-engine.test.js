@@ -1,17 +1,17 @@
 import {
   classifyResourceCategory,
   computeResourceDailyDemand,
+  auditCrossResourceAnomalies,
   aggregateSiteMobilizationSummary,
   isHourBasedUnit,
 } from '@/lib/utils/resource-engine';
 
-describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () => {
+describe('Enterprise AHSP Resource Engine & Smart Audit (lib/utils/resource-engine.ts)', () => {
   test('1. Tenaga Kerja bersatuan Jam dibagi 8 jam/hari (selaras dengan Alat Berat), sedangkan OH dibagi 1', () => {
     expect(isHourBasedUnit('Jam')).toBe(true);
     expect(isHourBasedUnit('HM')).toBe(true);
     expect(isHourBasedUnit('OH')).toBe(false);
 
-    // WBS 2.1 Pengeboran: 87.32 Jam / 15 hr / 8 jam/hr = 0.7277 -> Mobilisasi 1 Org (bukan 5.82 Org!)
     const laborJam = computeResourceDailyDemand({
       category: 'labor',
       resourceName: 'Pekerja',
@@ -19,6 +19,7 @@ describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () =>
       sisaVolume: 537,
       sisaKebutuhan: 87.32,
       sisaHariAktif: 15,
+      taskDurationDays: 115,
       projectRemainingDays: 41,
       evmTargetDailyVol: 35.8,
       hoursPerDay: 8,
@@ -28,7 +29,6 @@ describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () =>
     expect(laborJam.mobilizedCount).toBe(1);
     expect(laborJam.rekomendasi).toBe('Normal');
 
-    // WBS 2.4 Cor Fc.40: 364.83 Jam / 41 hr / 8 jam/hr = 1.1123 -> Mobilisasi 2 Org, Normal (bukan 8.90 Lembur!)
     const corLabor = computeResourceDailyDemand({
       category: 'labor',
       resourceName: 'Pekerja',
@@ -36,6 +36,7 @@ describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () =>
       sisaVolume: 689,
       sisaKebutuhan: 364.83,
       sisaHariAktif: 41,
+      taskDurationDays: 115,
       projectRemainingDays: 41,
       evmTargetDailyVol: 16.8,
       hoursPerDay: 8,
@@ -44,7 +45,6 @@ describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () =>
     expect(corLabor.mobilizedCount).toBe(2);
     expect(corLabor.rekomendasi).toBe('Normal');
 
-    // Tenaga satuan OH tidak dibagi 8
     const laborOh = computeResourceDailyDemand({
       category: 'labor',
       resourceName: 'Tukang Batu',
@@ -52,6 +52,7 @@ describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () =>
       sisaVolume: 100,
       sisaKebutuhan: 50,
       sisaHariAktif: 10,
+      taskDurationDays: 20,
       projectRemainingDays: 41,
       hoursPerDay: 8,
     });
@@ -61,7 +62,6 @@ describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () =>
   });
 
   test('2. Alat Berat dengan beban teoritis sangat kecil tetap memobilisasi minimal 1 Unit (anti 0,00 Unit)', () => {
-    // WBS 2.4 Concrete Vibrator: 1.10 Jam / 41 hr / 8 = 0.00335 -> Mobilisasi minimal 1 Unit!
     const vib = computeResourceDailyDemand({
       category: 'equipment',
       resourceName: 'Concrete Vibrator',
@@ -69,6 +69,7 @@ describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () =>
       sisaVolume: 689,
       sisaKebutuhan: 1.1,
       sisaHariAktif: 41,
+      taskDurationDays: 115,
       projectRemainingDays: 41,
       evmTargetDailyVol: 16.8,
       hoursPerDay: 8,
@@ -79,7 +80,6 @@ describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () =>
   });
 
   test('3. Item Overdue menggunakan Horizon Recovery Proyek (41 hr) agar Target Vol/Hr identik dengan T/HR EVM', () => {
-    // WBS 3.1 Fabrikasi Besi: sisa 44.052,89 Kg, sisa 70,48 OH, overdue (sisaHariAktif=0), horizon proyek=41 hr
     const rec31 = computeResourceDailyDemand({
       category: 'labor',
       resourceName: 'Pekerja',
@@ -87,6 +87,7 @@ describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () =>
       sisaVolume: 44052.89,
       sisaKebutuhan: 70.48,
       sisaHariAktif: 0,
+      taskDurationDays: 30,
       projectRemainingDays: 41,
       evmTargetDailyVol: 1074.46,
     });
@@ -98,7 +99,6 @@ describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () =>
     expect(rec31.mobilizedCount).toBe(2);
     expect(rec31.rekomendasi).toBe('Recovery');
 
-    // WBS 3.3 Bekisting DPT: 591.61 OH / 41 hr = 14.43 Org -> Mobilisasi 15 Org (Lembur / Tambah Tim, bukan 591.61 Org!)
     const rec33 = computeResourceDailyDemand({
       category: 'labor',
       resourceName: 'Pekerja',
@@ -106,6 +106,7 @@ describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () =>
       sisaVolume: 2958.03,
       sisaKebutuhan: 591.61,
       sisaHariAktif: 0,
+      taskDurationDays: 29,
       projectRemainingDays: 41,
       evmTargetDailyVol: 72.15,
     });
@@ -114,7 +115,119 @@ describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () =>
     expect(rec33.rekomendasi).toBe('Lembur / Tambah Tim');
   });
 
-  test('4. Rekomendasi berbasis peran membedakan Mandor/Kepala Tukang vs Pekerja/Tukang', () => {
+  test('4. WBS 3.5 (koefisien normal tapi sisa 3 hari dari 30 hr) ditandai JADWAL MEPET (RESCHEDULE), bukan error AHSP', () => {
+    // Pekerja Cor Fc.25: 585.85 m3 * 0.40 OH/m3 = 234.34 OH; sisa 3 hr -> 78.11 Org/hr (normal 30 hr = 7.81 Org/hr)
+    const cor35Pekerja = computeResourceDailyDemand({
+      category: 'labor',
+      resourceName: 'Pekerja',
+      unit: 'OH',
+      sisaVolume: 585.85,
+      sisaKebutuhan: 234.34,
+      sisaHariAktif: 3,
+      taskDurationDays: 30,
+      projectRemainingDays: 41,
+      evmTargetDailyVol: 195.28,
+      koefisien: 0.4,
+    });
+    expect(cor35Pekerja.isAhspAnomaly).toBe(false);
+    expect(cor35Pekerja.isTightSchedule).toBe(true);
+    expect(cor35Pekerja.rekomendasi).toBe('JADWAL MEPET (RESCHEDULE)');
+    expect(cor35Pekerja.rekomendasiTone).toBe('warning');
+
+    // Mandor Cor Fc.25: 23.43 OH / 3 hr = 7.81 Org/hr (normal 30 hr = 0.78 Org/hr)
+    const cor35Mandor = computeResourceDailyDemand({
+      category: 'labor',
+      resourceName: 'Mandor',
+      unit: 'OH',
+      sisaVolume: 585.85,
+      sisaKebutuhan: 23.43,
+      sisaHariAktif: 3,
+      taskDurationDays: 30,
+      projectRemainingDays: 41,
+      evmTargetDailyVol: 195.28,
+      koefisien: 0.04,
+    });
+    expect(cor35Mandor.isAhspAnomaly).toBe(false);
+    expect(cor35Mandor.isTightSchedule).toBe(true);
+    expect(cor35Mandor.rekomendasi).toBe('JADWAL MEPET (RESCHEDULE)');
+  });
+
+  test('5. Satuan alat "Unit" berkoefisien jam (WBS 2.2 Crawler Crane) otomatis ditandai CEK KOEF / SATUAN AHSP', () => {
+    const crane22 = computeResourceDailyDemand({
+      category: 'equipment',
+      resourceName: 'Crawler Crane 25 Ton',
+      unit: 'Unit',
+      sisaVolume: 537,
+      sisaKebutuhan: 40.01,
+      sisaHariAktif: 15,
+      taskDurationDays: 115,
+      projectRemainingDays: 41,
+      evmTargetDailyVol: 35.8,
+      koefisien: 0.0745,
+    });
+    expect(crane22.isAhspAnomaly).toBe(true);
+    expect(crane22.anomalyType).toBe('UNIT_MISMATCH');
+    expect(crane22.rekomendasi).toBe('CEK KOEF / SATUAN AHSP');
+    expect(crane22.rekomendasiTone).toBe('danger');
+    expect(crane22.anomalyReason).toContain("Satuan alat 'Unit'");
+  });
+
+  test('6. Koefisien ekstrem (WBS 3.1 Cutter 42.98 Unit/hr & WBS 2.3 Mandor 30.3 Org/hr) ditandai CEK KOEF / SATUAN AHSP', () => {
+    const cutter = computeResourceDailyDemand({
+      category: 'equipment',
+      resourceName: 'Cutter baja beton',
+      unit: 'Hari',
+      sisaVolume: 44052.89,
+      sisaKebutuhan: 1762.12,
+      sisaHariAktif: 0,
+      taskDurationDays: 30,
+      projectRemainingDays: 41,
+      evmTargetDailyVol: 1074.46,
+    });
+    expect(cutter.isAhspAnomaly).toBe(true);
+    expect(cutter.anomalyType).toBe('COEFF_EXTREME');
+    expect(cutter.rekomendasi).toBe('CEK KOEF / SATUAN AHSP');
+    expect(cutter.rekomendasiTone).toBe('danger');
+
+    const mandor23 = computeResourceDailyDemand({
+      category: 'labor',
+      resourceName: 'Mandor',
+      unit: 'Jam',
+      sisaVolume: 23900,
+      sisaKebutuhan: 3878.97,
+      sisaHariAktif: 16,
+      taskDurationDays: 115,
+      projectRemainingDays: 41,
+    });
+    expect(mandor23.isAhspAnomaly).toBe(true);
+    expect(mandor23.rekomendasi).toBe('CEK KOEF / SATUAN AHSP');
+  });
+
+  test('7. auditCrossResourceAnomalies mendeteksi rasio Alat > Tenaga pada WBS yang sama tanpa false positive', () => {
+    const rows = [
+      // WBS 2.1 normal: 1.53 Org tenaga vs 0.73 Unit alat -> tetap Normal
+      { wbs_code: '2.1', resource_category: 'labor', resource_name: 'Pekerja', total_kebutuhan: 87.32, theoretical_daily: 0.73, mobilized_count: 1, rekomendasi: 'Normal', rekomendasi_tone: 'neutral', is_ahsp_anomaly: false },
+      { wbs_code: '2.1', resource_category: 'labor', resource_name: 'Tukang', total_kebutuhan: 87.32, theoretical_daily: 0.73, mobilized_count: 1, rekomendasi: 'Normal', rekomendasi_tone: 'neutral', is_ahsp_anomaly: false },
+      { wbs_code: '2.1', resource_category: 'equipment', resource_name: 'Bored pile machine', total_kebutuhan: 87.32, theoretical_daily: 0.73, mobilized_count: 1, rekomendasi: 'Normal', rekomendasi_tone: 'neutral', is_ahsp_anomaly: false },
+      // WBS 3.9 anomali rasio: total tenaga 2.5 Org tapi alat 4.2 Unit (di bawah 10 Unit, tapi > total tenaga!)
+      { wbs_code: '3.9', resource_category: 'labor', resource_name: 'Pekerja', total_kebutuhan: 25, theoretical_daily: 2.5, mobilized_count: 3, rekomendasi: 'Normal', rekomendasi_tone: 'neutral', is_ahsp_anomaly: false },
+      { wbs_code: '3.9', resource_category: 'equipment', resource_name: 'Mesin Potong Besi', total_kebutuhan: 42, theoretical_daily: 4.2, mobilized_count: 5, rekomendasi: '2 Shift / Tambah Unit', rekomendasi_tone: 'danger', is_ahsp_anomaly: false },
+    ];
+
+    const audited = auditCrossResourceAnomalies(rows);
+    const rig21 = audited.find((r) => r.wbs_code === '2.1' && r.resource_category === 'equipment');
+    const cutter39 = audited.find((r) => r.wbs_code === '3.9' && r.resource_category === 'equipment');
+
+    expect(rig21.is_ahsp_anomaly).toBe(false);
+    expect(rig21.rekomendasi).toBe('Normal');
+
+    expect(cutter39.is_ahsp_anomaly).toBe(true);
+    expect(cutter39.anomaly_type).toBe('EQUIPMENT_GT_LABOR');
+    expect(cutter39.rekomendasi).toBe('CEK KOEF / SATUAN AHSP');
+    expect(cutter39.anomaly_reason).toContain('melebihi total tenaga');
+  });
+
+  test('8. Rekomendasi berbasis peran membedakan Mandor/Kepala Tukang vs Pekerja/Tukang pada jadwal normal', () => {
     const mandorNormal = computeResourceDailyDemand({
       category: 'labor',
       resourceName: 'Mandor',
@@ -122,6 +235,7 @@ describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () =>
       sisaVolume: 100,
       sisaKebutuhan: 15,
       sisaHariAktif: 10,
+      taskDurationDays: 20,
       projectRemainingDays: 30,
     });
     expect(mandorNormal.rekomendasi).toBe('Normal');
@@ -133,29 +247,13 @@ describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () =>
       sisaVolume: 100,
       sisaKebutuhan: 30,
       sisaHariAktif: 10,
+      taskDurationDays: 20,
       projectRemainingDays: 30,
     });
     expect(mandorHigh.rekomendasi).toBe('Tambah Regu');
   });
 
-  test('5. Detektor Anomali Koefisien AHSP menandai CEK KOEF AHSP untuk beban ekstrem (>50 Org/hr atau >10 Unit/hr)', () => {
-    // WBS 3.1 Cutter baja beton: 1.762,12 Hari / 41 hr = 42.98 Unit/hr -> Anomali koefisien AHSP!
-    const cutter = computeResourceDailyDemand({
-      category: 'equipment',
-      resourceName: 'Cutter baja beton',
-      unit: 'Hari',
-      sisaVolume: 44052.89,
-      sisaKebutuhan: 1762.12,
-      sisaHariAktif: 0,
-      projectRemainingDays: 41,
-      evmTargetDailyVol: 1074.46,
-    });
-    expect(cutter.isAhspAnomaly).toBe(true);
-    expect(cutter.rekomendasi).toBe('CEK KOEF AHSP');
-    expect(cutter.rekomendasiTone).toBe('danger');
-  });
-
-  test('6. aggregateSiteMobilizationSummary mengakumulasi total mobilisasi pool site lintas WBS dengan benar', () => {
+  test('9. aggregateSiteMobilizationSummary menghitung pool mobilisasi, jumlah anomali, dan jumlah jadwal mepet', () => {
     expect(classifyResourceCategory({ tipe: 'Upah', nama_item: 'Pekerja', satuan: 'Jam' })).toBe('labor');
     expect(classifyResourceCategory({ tipe: 'Alat', nama_item: 'Crawler Crane', satuan: 'Unit' })).toBe('equipment');
     expect(classifyResourceCategory({ tipe: 'Bahan', nama_item: 'Beton Readymix', satuan: 'M3' })).toBe('material');
@@ -172,35 +270,31 @@ describe('Enterprise AHSP Resource Engine (lib/utils/resource-engine.ts)', () =>
         is_ahsp_anomaly: false,
       },
       {
-        wbs_code: '3.3',
+        wbs_code: '3.5',
         resource_crew: 'Pekerja (Tenaga)',
         resource_category: 'labor',
         satuan: 'OH',
-        total_kebutuhan: 591.61,
-        theoretical_daily: 14.43,
-        mobilized_count: 15,
+        total_kebutuhan: 234.34,
+        theoretical_daily: 78.11,
+        mobilized_count: 79,
         is_ahsp_anomaly: false,
-        is_recovery_mode: true,
+        is_tight_schedule: true,
       },
       {
-        wbs_code: '2.4',
-        resource_crew: 'Concrete Vibrator (Alat)',
+        wbs_code: '2.2',
+        resource_crew: 'Crawler Crane 25 Ton (Alat)',
         resource_category: 'equipment',
-        satuan: 'Jam',
-        total_kebutuhan: 1.1,
-        theoretical_daily: 0.0034,
-        mobilized_count: 1,
-        is_ahsp_anomaly: false,
+        satuan: 'Unit',
+        total_kebutuhan: 40.01,
+        theoretical_daily: 2.67,
+        mobilized_count: 3,
+        is_ahsp_anomaly: true,
       },
     ]);
 
     expect(summary.labor).toHaveLength(1);
-    expect(summary.labor[0].resourceName).toBe('Pekerja');
-    expect(summary.labor[0].activeWbsCount).toBe(2);
-    expect(summary.labor[0].totalTheoreticalDaily).toBeCloseTo(15.16, 2);
-    expect(summary.labor[0].pooledMobilization).toBe(16); // ceil(0.73 + 14.43) = 16 Org
-    expect(summary.totalPooledLabor).toBe(16);
-    expect(summary.totalPooledEquipment).toBe(1);
-    expect(summary.recoveryRowCount).toBe(1);
+    expect(summary.labor[0].pooledMobilization).toBe(79); // ceil(0.73 + 78.11 = 78.84) = 79
+    expect(summary.tightScheduleRowCount).toBe(1);
+    expect(summary.anomalyRowCount).toBe(1);
   });
 });

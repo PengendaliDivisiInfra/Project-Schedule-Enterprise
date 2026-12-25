@@ -2,7 +2,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
 import { calculateProfessionalEVM, computeInclusiveRemainingDays, resolveEffectiveTaskProgress } from '../../lib/evm';
-import { classifyResourceCategory, computeResourceDailyDemand, aggregateSiteMobilizationSummary, isHourBasedUnit } from '@/lib/utils/resource-engine';
+import { classifyResourceCategory, computeResourceDailyDemand, auditCrossResourceAnomalies, aggregateSiteMobilizationSummary, isHourBasedUnit } from '@/lib/utils/resource-engine';
 import { useProject } from '../../context/ProjectContext';
 import { Users, Search, Edit, Calculator, CheckCircle, XCircle, X, AlertTriangle, Info, HelpCircle, BarChart3, Filter, ShieldCheck, Settings2, Wand2, CalendarClock, ArrowRight, Loader2, HardHat, Truck, Package, BookOpen } from 'lucide-react';
 import { ResourceCostHeader, ResourceCostCells, useCostSummary } from '@/components/resource-plan/ResourceCostColumns';
@@ -316,6 +316,7 @@ export default function ResourcesPage() {
               sisaVolume,
               sisaKebutuhan: sisaTotalKebutuhan,
               sisaHariAktif: sisaHari,
+              taskDurationDays: Number(task.duration) || null,
               projectRemainingDays: task.project_remaining_days || 1,
               evmTargetDailyVol: task.butuh_t_hr || null,
               hoursPerDay: 8,
@@ -334,6 +335,8 @@ export default function ResourcesPage() {
               capacity_divisor: demand.divisor,
               effective_days: demand.effectiveDays,
               is_recovery_mode: demand.isRecoveryMode,
+              is_tight_schedule: demand.isTightSchedule,
+              tight_schedule_reason: demand.tightScheduleReason,
               basis_hari_label: demand.basisHariLabel,
               basis_hari_short: demand.basisHariShort,
               theoretical_daily: demand.theoreticalDaily,
@@ -341,6 +344,7 @@ export default function ResourcesPage() {
               daily_display_unit: demand.displayUnit,
               rounded_headcount: demand.mobilizedCount,
               is_ahsp_anomaly: demand.isAhspAnomaly,
+              anomaly_type: demand.anomalyType,
               anomaly_reason: demand.anomalyReason,
               rekomendasi_tone: demand.rekomendasiTone,
               formula_note: demand.formulaNote,
@@ -390,7 +394,7 @@ export default function ResourcesPage() {
           return String(a?.resource_name || '').localeCompare(String(b?.resource_name || ''));
         });
 
-        setPlanData(processedPlan);
+        setPlanData(auditCrossResourceAnomalies(processedPlan));
       }
     } catch (error) {
       console.error(error);
@@ -762,9 +766,14 @@ export default function ResourcesPage() {
                     <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 border border-blue-200">
                       Alat Pooled: {siteMobilization.totalPooledEquipment} Unit
                     </span>
+                    {siteMobilization.tightScheduleRowCount > 0 && (
+                      <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-300 inline-flex items-center gap-1">
+                        <CalendarClock className="w-3.5 h-3.5" /> {siteMobilization.tightScheduleRowCount} Baris Jadwal Mepet
+                      </span>
+                    )}
                     {siteMobilization.anomalyRowCount > 0 && (
                       <span className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-300 inline-flex items-center gap-1">
-                        <AlertTriangle className="w-3.5 h-3.5" /> {siteMobilization.anomalyRowCount} Baris Cek Koef AHSP
+                        <AlertTriangle className="w-3.5 h-3.5" /> {siteMobilization.anomalyRowCount} Baris Cek Koef/Satuan AHSP
                       </span>
                     )}
                   </div>
@@ -927,7 +936,7 @@ export default function ResourcesPage() {
                             </button>
                           </div>
                         </td>
-                        <td className="p-4 text-center" title={r.anomaly_reason || ''}>
+                        <td className="p-4 text-center" title={r.anomaly_reason || r.tight_schedule_reason || ''}>
                           {r.rekomendasi === 'Logistik' ? (
                             <span className="px-2 py-1 bg-amber-50 text-amber-700 rounded-lg border border-amber-200 text-[10px] font-bold uppercase">
                               Logistik
