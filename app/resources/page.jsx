@@ -2,6 +2,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
 import { calculateProfessionalEVM, computeInclusiveRemainingDays, resolveEffectiveTaskProgress } from '../../lib/evm';
+import { toDateStr } from '../../lib/scheduler';
 import { classifyResourceCategory, computeResourceDailyDemand, auditCrossResourceAnomalies, aggregateSiteMobilizationSummary, isHourBasedUnit } from '@/lib/utils/resource-engine';
 import { useProject } from '../../context/ProjectContext';
 import { Users, Search, Edit, Calculator, CheckCircle, XCircle, X, AlertTriangle, Info, HelpCircle, BarChart3, Filter, ShieldCheck, Settings2, Wand2, CalendarClock, ArrowRight, Loader2, HardHat, Truck, Package, BookOpen } from 'lucide-react';
@@ -81,6 +82,9 @@ export default function ResourcesPage() {
   const [detailModalRow, setDetailModalRow] = useState(null);
   const [isAhspGuideOpen, setIsAhspGuideOpen] = useState(false);
   const [calendarMeta, setCalendarMeta] = useState({ workDaysCount: 5, holidaysCount: 0 });
+  const [workingDaysState, setWorkingDaysState] = useState([1, 2, 3, 4, 5]);
+  const [exceptionsState, setExceptionsState] = useState([]);
+  const [projectEndDateState, setProjectEndDateState] = useState(null);
   
   const [manualLimit, setManualLimit] = useState(''); 
   const [isEditingLimit, setIsEditingLimit] = useState(false);
@@ -107,6 +111,37 @@ export default function ResourcesPage() {
     if (activeTab === 'master') fetchResources();
     else fetchPlanData();
   }, [activeTab, activeProjectId]);
+
+  // Sinkronisasi Realtime lintas modul (WBS, AHSP, HSD, Baseline, Kalender, Resource Master)
+  useEffect(() => {
+    if (!activeProjectId) return;
+    if (typeof window !== 'undefined' && !navigator.onLine) return;
+
+    let timer = null;
+    const scheduleRefresh = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (activeTab === 'master') fetchResources();
+        else fetchPlanData();
+      }, 400);
+    };
+
+    const channel = supabase
+      .channel(`resources_realtime_${activeProjectId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'wbs_tasks' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'ahsp_details' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'master_hsd' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'baselines' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendars' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_exceptions' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_resources' }, scheduleRefresh)
+      .subscribe();
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      supabase.removeChannel(channel);
+    };
+  }, [activeProjectId, activeTab]);
 
   const fetchResources = async () => {
     setLoading(true);
@@ -162,6 +197,9 @@ export default function ResourcesPage() {
         if (Array.isArray(excData)) cex = excData;
       }
       setCalendarMeta({ workDaysCount: cwd.length, holidaysCount: cex.length });
+      setWorkingDaysState(cwd);
+      setExceptionsState(cex);
+      setProjectEndDateState(projRes.data?.end_date || null);
 
       const loadedBaseline = !baselineRes.error && baselineRes.data ? baselineRes.data : null;
       const evmTasks = calculateProfessionalEVM(rawTasksData, {
@@ -415,8 +453,12 @@ export default function ResourcesPage() {
       }
       return acc;
     }, []);
-    return generateResourceHistogram(uniqueTasks);
-  }, [planData]);
+    return generateResourceHistogram(uniqueTasks, {
+      workingDays: workingDaysState,
+      exceptions: exceptionsState,
+      projectEndDate: projectEndDateState,
+    });
+  }, [planData, workingDaysState, exceptionsState, projectEndDateState]);
 
   const histogramThreshold = useMemo(() => {
     if (manualLimit && !isNaN(Number(manualLimit))) return Number(manualLimit);
@@ -442,11 +484,10 @@ export default function ResourcesPage() {
 
     const activeTasks = planData.filter(p => {
       if (!p.start_date || !p.end_date || p.resource_category === 'material' || p.jumlah_tim <= 0) return false;
-      const sDate = new Date(p.start_date);
-      const eDate = new Date(p.end_date);
-      if (isNaN(sDate.getTime()) || isNaN(eDate.getTime())) return false;
-      const pStart = sDate.toISOString().split('T')[0];
-      const pEnd = eDate.toISOString().split('T')[0];
+      const pStart = toDateStr(p.start_date);
+      const pEnd = toDateStr(p.end_date);
+      if (!pStart || !pEnd) return false;
+      if (p.is_recovery_mode) return Boolean(peakDateStr);
       return peakDateStr >= pStart && peakDateStr <= pEnd;
     });
 
@@ -456,7 +497,14 @@ export default function ResourcesPage() {
 
   const handleGenerateLeveling = () => {
     if (!peakDate) return;
-    const suggestion = generateLevelingSuggestion(peakDate, deficitTasks, histogramThreshold);
+    const suggestion = generateLevelingSuggestion(
+      peakDate,
+      deficitTasks,
+      histogramThreshold,
+      5,
+      workingDaysState,
+      exceptionsState
+    );
     if (suggestion) { setLevelingSuggestion(suggestion); setIsLevelingModalOpen(true); } 
     else { showToast('Tidak dapat menemukan solusi pergeseran otomatis.', 'error'); }
   };

@@ -51,6 +51,7 @@ export async function POST(request) {
     });
 
     const templates = templatesRes.data || [];
+    const grandTotalByTemplate = new Map();
     let updatedCount = 0;
 
     for (const tpl of templates) {
@@ -70,12 +71,81 @@ export async function POST(request) {
         .eq('id', tpl.id);
 
       if (updErr) throw updErr;
+      grandTotalByTemplate.set(tpl.id, grandTotal);
       updatedCount++;
+    }
+
+    // 2. Propagasi Otomatis ke wbs_tasks.cost & task_material_requirements pada proyek aktif
+    let syncedWbsCount = 0;
+    let syncedMaterialReqCount = 0;
+
+    if (project_id) {
+      const { data: projectTasks } = await supabase
+        .from('wbs_tasks')
+        .select('id, ahsp_template_id, volume, cost, summary')
+        .eq('project_id', project_id)
+        .eq('summary', 'No');
+
+      const leafProjectTasks = Array.isArray(projectTasks) ? projectTasks : [];
+      const detailsByTpl = new Map();
+      (detailsRes.data || []).forEach((d) => {
+        if (!d.ahsp_template_id) return;
+        if (!detailsByTpl.has(d.ahsp_template_id)) detailsByTpl.set(d.ahsp_template_id, []);
+        detailsByTpl.get(d.ahsp_template_id).push(d);
+      });
+
+      for (const task of leafProjectTasks) {
+        if (!task.ahsp_template_id || !grandTotalByTemplate.has(task.ahsp_template_id)) continue;
+        const unitPrice = grandTotalByTemplate.get(task.ahsp_template_id) || 0;
+        const vol = Number(task.volume) || 0;
+        if (vol > 0 && unitPrice > 0) {
+          const nextCost = Number((vol * unitPrice).toFixed(2));
+          if (Math.abs(nextCost - (Number(task.cost) || 0)) > 0.01) {
+            const { error: wbsUpdErr } = await supabase
+              .from('wbs_tasks')
+              .update({ cost: nextCost })
+              .eq('id', task.id);
+            if (!wbsUpdErr) syncedWbsCount++;
+          }
+        }
+      }
+
+      // Sinkronkan volume_requirement pada baris task_material_requirements yang sudah ada
+      const taskIds = leafProjectTasks.map((t) => t.id).filter(Boolean);
+      if (taskIds.length > 0) {
+        try {
+          const { data: existingMatReqs } = await supabase
+            .from('task_material_requirements')
+            .select('id, task_id, hsd_id, volume_requirement')
+            .in('task_id', taskIds);
+
+          const taskById = new Map(leafProjectTasks.map((t) => [t.id, t]));
+          for (const mr of Array.isArray(existingMatReqs) ? existingMatReqs : []) {
+            const task = taskById.get(mr.task_id);
+            if (!task?.ahsp_template_id) continue;
+            const tplDetails = detailsByTpl.get(task.ahsp_template_id) || [];
+            const matchedDetail = tplDetails.find((d) => d.hsd_id === mr.hsd_id);
+            if (!matchedDetail) continue;
+            const nextVolReq = Number(((Number(task.volume) || 0) * (Number(matchedDetail.koefisien) || 0)).toFixed(4));
+            if (Math.abs(nextVolReq - (Number(mr.volume_requirement) || 0)) > 0.0001) {
+              const { error: mrErr } = await supabase
+                .from('task_material_requirements')
+                .update({ volume_requirement: nextVolReq })
+                .eq('id', mr.id);
+              if (!mrErr) syncedMaterialReqCount++;
+            }
+          }
+        } catch {
+          // Non-blocking bila tabel task_material_requirements tidak digunakan
+        }
+      }
     }
 
     return NextResponse.json({
       ok: true,
       recalculated_templates: updatedCount,
+      synced_wbs_tasks: syncedWbsCount,
+      synced_material_reqs: syncedMaterialReqCount,
       total: updatedCount,
     });
   } catch (err) {

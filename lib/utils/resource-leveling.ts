@@ -1,5 +1,6 @@
 // lib/utils/resource-leveling.ts
 import { ResourceRequirement } from "@/types/resource-plan";
+import { addWorkingDays, toDateStr } from "@/lib/scheduler";
 
 export interface LevelingSuggestion {
   task_id: string;
@@ -14,52 +15,45 @@ export interface LevelingSuggestion {
 }
 
 /**
- * Mencari rekomendasi pergeseran jadwal untuk menurunkan beban kerja
+ * Mencari rekomendasi pergeseran jadwal berbasis hari kerja proyek untuk menurunkan
+ * puncak beban kerja (bebas pergeseran tanggal UTC).
  */
 export function generateLevelingSuggestion(
   peakDate: string,
-  activeTasks: (ResourceRequirement & { start_date: string, end_date: string, jumlah_tim: number })[],
+  activeTasks: Array<ResourceRequirement & { start_date: string; end_date: string; jumlah_tim: number }>,
   currentLimit: number,
-  maxShiftDays: number = 5
+  maxShiftDays: number = 5,
+  workingDays: number[] = [1, 2, 3, 4, 5],
+  exceptions: any[] = []
 ): LevelingSuggestion | null {
   if (!activeTasks || activeTasks.length === 0) return null;
 
-  // 1. Urutkan tugas: Prioritaskan tugas yang baru saja dimulai (paling aman digeser)
-  // dan bukan pekerjaan utama (misal: jangan geser pekerjaan persiapan/mobilisasi)
   const candidates = [...activeTasks]
-    // FIX TYPESCRIPT: Gunakan (t.task_name || '') agar aman dari nilai undefined
-    .filter(t => (t.task_name || '').toLowerCase() !== 'mobilisasi' && t.jumlah_tim > 0)
-    .sort((a, b) => new Date(b.start_date).getTime() - new Date(a.start_date).getTime());
+    .filter((t) => (t.task_name || '').toLowerCase() !== 'mobilisasi' && (Number(t.jumlah_tim) || 0) > 0)
+    .sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')));
 
   if (candidates.length === 0) return null;
 
   const targetTask = candidates[0];
-  
-  // 2. Kalkulasi pergeseran yang dibutuhkan
-  const taskStart = new Date(targetTask.start_date);
-  const taskEnd = new Date(targetTask.end_date);
+  const curStartStr = toDateStr(targetTask.start_date);
+  const curEndStr = toDateStr(targetTask.end_date);
+  if (!curStartStr || !curEndStr) return null;
 
   for (let shift = 1; shift <= maxShiftDays; shift++) {
-    const newStart = new Date(taskStart);
-    newStart.setDate(newStart.getDate() + shift);
-    
-    const newEnd = new Date(taskEnd);
-    newEnd.setDate(newEnd.getDate() + shift);
+    const newStartStr = addWorkingDays(curStartStr, shift, workingDays, exceptions);
+    const newEndStr = addWorkingDays(curEndStr, shift, workingDays, exceptions);
 
-    const newStartStr = newStart.toISOString().split('T')[0];
-    const newEndStr = newEnd.toISOString().split('T')[0];
-
-    if (newStartStr > peakDate) {
+    if (newStartStr && newEndStr && newStartStr > peakDate) {
       return {
-        task_id: targetTask.id || targetTask.task_id || '',
+        task_id: targetTask.task_id || targetTask.id || '',
         task_name: targetTask.task_name || 'Pekerjaan Tanpa Nama',
         wbs_code: targetTask.wbs_code || '-',
-        current_start: targetTask.start_date,
-        current_end: targetTask.end_date,
+        current_start: curStartStr,
+        current_end: curEndStr,
         new_start: newStartStr,
         new_end: newEndStr,
         shift_days: shift,
-        reason: `Digeser ${shift} hari ke depan untuk menghindari puncak beban (${peakDate}).`
+        reason: `Digeser ${shift} hari kerja ke depan untuk menghindari puncak beban (${peakDate}) di atas batas ${Number(currentLimit || 0).toFixed(1)}.`,
       };
     }
   }

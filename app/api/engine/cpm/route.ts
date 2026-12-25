@@ -1,30 +1,35 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { addWorkingDays, isWorkingDay } from '@/lib/cpmEngine';
+import { updateProjectScheduleSecure, toDateStr } from '@/lib/scheduler';
+import { calculateProfessionalEVM, computeProjectPortfolioSummary } from '@/lib/evm';
 import { requireProjectAccess } from '@/lib/utils/api-auth';
+import { getLocalDateStr } from '@/lib/utils/field-progress';
 
 export const dynamic = 'force-dynamic';
 
-function subtractWorkingDays(
-  endDateStr: string,
-  durationInDays: number,
-  workingDays: number[],
-  exceptions: Set<string>
+function mergePredecessorStrings(
+  existingPred: string | null | undefined,
+  extraTokens: string[]
 ): string {
-  const result = new Date(endDateStr);
-  let remaining = Math.max(1, Math.round(durationInDays)) - 1;
-  while (remaining > 0) {
-    result.setDate(result.getDate() - 1);
-    if (isWorkingDay(result, workingDays, exceptions)) {
-      remaining--;
+  const parts = String(existingPred || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const existingSet = new Set(parts.map((p) => p.toUpperCase()));
+  extraTokens.forEach((tok) => {
+    const clean = tok.trim();
+    if (clean && !existingSet.has(clean.toUpperCase())) {
+      parts.push(clean);
+      existingSet.add(clean.toUpperCase());
     }
-  }
-  return result.toISOString().split('T')[0];
+  });
+  return parts.join(', ');
 }
 
-function shiftCalendarDays(dateMs: number, lagDays: number): number {
-  const d = new Date(dateMs);
-  d.setDate(d.getDate() + (Number(lagDays) || 0));
-  return d.getTime();
+function toLocalNoonMs(dateStr: string | null | undefined): number {
+  const iso = toDateStr(dateStr);
+  if (!iso) return 0;
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d, 12, 0, 0, 0).getTime();
 }
 
 export async function POST(req: NextRequest) {
@@ -37,14 +42,22 @@ export async function POST(req: NextRequest) {
 
     const { supabase } = auth;
 
-    // 1. Fetch Tasks, Dependencies, Calendar, dan Actual Cost
-    const [tasksRes, depsRes, calRes, acRes] = await Promise.all([
-      supabase.from('wbs_tasks').select('*').eq('project_id', project_id),
+    // 1. Fetch Tasks, Dependencies, Calendar, Baseline, Project End Date, dan Actual Cost
+    const [projRes, tasksRes, depsRes, calRes, baselineRes, acRes] = await Promise.all([
+      supabase.from('projects').select('end_date').eq('id', project_id).maybeSingle(),
+      supabase.from('wbs_tasks').select('*').eq('project_id', project_id).order('wbs_code'),
       supabase.from('task_dependencies').select('*').eq('project_id', project_id),
       supabase
         .from('calendars')
         .select('id, work_days')
         .eq('project_id', project_id)
+        .maybeSingle(),
+      supabase
+        .from('baselines')
+        .select('id, name, data, created_at')
+        .eq('project_id', project_id)
+        .order('created_at', { ascending: false })
+        .limit(1)
         .maybeSingle(),
       supabase
         .from('actual_costs')
@@ -55,19 +68,19 @@ export async function POST(req: NextRequest) {
     ]);
 
     if (tasksRes.error) throw tasksRes.error;
-    const rawTasks = tasksRes.data || [];
-    const deps = depsRes.data || [];
+    const rawTasks = Array.isArray(tasksRes.data) ? tasksRes.data : [];
+    const deps = Array.isArray(depsRes.data) ? depsRes.data : [];
     const calData = calRes.data;
 
     let workingDays = [1, 2, 3, 4, 5];
-    const exceptionsSet = new Set<string>();
+    let exceptionsList: Array<{ exception_date: string }> = [];
 
     if (calData) {
       if (calData.work_days) {
         const parsed = String(calData.work_days)
           .split(',')
           .map(Number)
-          .filter((n: number) => !isNaN(n));
+          .filter((n: number) => !Number.isNaN(n));
         if (parsed.length > 0) workingDays = parsed;
       }
       const { data: excData } = await supabase
@@ -75,10 +88,10 @@ export async function POST(req: NextRequest) {
         .select('exception_date')
         .eq('calendar_id', calData.id);
 
-      if (excData) {
-        excData.forEach((e: any) => {
-          if (e?.exception_date) exceptionsSet.add(String(e.exception_date));
-        });
+      if (Array.isArray(excData)) {
+        exceptionsList = excData
+          .filter((e: any) => Boolean(e?.exception_date))
+          .map((e: any) => ({ exception_date: String(e.exception_date).slice(0, 10) }));
       }
     }
 
@@ -87,174 +100,88 @@ export async function POST(req: NextRequest) {
         ok: true,
         tasks: [],
         critical_path: [],
-        evm: { bac: 0, pv: 0, ev: 0, ac: 0, spi: 1, cpi: 1, status_spi: 'ON_TRACK', status_cpi: 'ON_BUDGET' },
+        evm: {
+          bac: 0,
+          pv: 0,
+          ev: 0,
+          ac: 0,
+          spi: 1,
+          cpi: 1,
+          status_spi: 'ON_TRACK',
+          status_cpi: 'ON_BUDGET',
+        },
         resource_explosion: [],
       });
     }
 
-    // 2. Build Graph & Topological Sort (dengan proteksi siklus)
-    const taskMap = new Map<string, any>(
-      rawTasks.map((t: any) => [
-        t.id,
-        {
-          ...t,
-          predecessors: [] as Array<{ id: string; type: string; lag: number }>,
-          es: 0,
-          ef: 0,
-          ls: 0,
-          lf: 0,
-          slack: 0,
-        },
-      ])
-    );
+    // 2. Gabungkan relasi dari tabel task_dependencies ke wbs_tasks.predecessors
+    const wbsById = new Map<string, string>();
+    rawTasks.forEach((t: any) => {
+      if (t?.id && t?.wbs_code) wbsById.set(String(t.id), String(t.wbs_code));
+    });
 
+    const extraPredsByTargetId = new Map<string, string[]>();
     deps.forEach((d: any) => {
-      taskMap.get(d.target_task_id)?.predecessors.push({
-        id: d.source_task_id,
-        type: String(d.dependency_type || 'FS').toUpperCase(),
-        lag: Number(d.lag_days) || 0,
-      });
+      const srcWbs = wbsById.get(String(d?.source_task_id || ''));
+      const tgtId = String(d?.target_task_id || '');
+      if (!srcWbs || !tgtId) return;
+      const type = String(d?.dependency_type || 'FS').toUpperCase();
+      const lag = Number(d?.lag_days) || 0;
+      const lagStr = lag > 0 ? `+${lag}` : lag < 0 ? `${lag}` : '';
+      const token = `${srcWbs}${type}${lagStr}`;
+      if (!extraPredsByTargetId.has(tgtId)) extraPredsByTargetId.set(tgtId, []);
+      extraPredsByTargetId.get(tgtId)!.push(token);
     });
 
-    const order: string[] = [];
-    const visited = new Set<string>();
-    const visiting = new Set<string>();
-
-    const visit = (id: string) => {
-      if (visited.has(id) || visiting.has(id)) return;
-      visiting.add(id);
-      taskMap.get(id)?.predecessors.forEach((p: any) => visit(p.id));
-      visiting.delete(id);
-      visited.add(id);
-      order.push(id);
-    };
-    taskMap.forEach((_, id) => visit(id));
-
-    const defaultStartIso = new Date().toISOString().split('T')[0];
-
-    // 3. Forward Pass (FS, SS, FF, SF + Working Days)
-    order.forEach((id) => {
-      const task = taskMap.get(id)!;
-      const dur = Math.max(1, Number(task.duration) || 1);
-      const baseStart = task.start_date
-        ? new Date(task.start_date).getTime()
-        : new Date(defaultStartIso).getTime();
-
-      let maxEsMs = baseStart;
-
-      task.predecessors.forEach((p: any) => {
-        const pred = taskMap.get(p.id);
-        if (!pred) return;
-
-        let candEs = 0;
-        if (p.type === 'FS') {
-          candEs = shiftCalendarDays(pred.ef, (p.lag || 0) + 1);
-        } else if (p.type === 'SS') {
-          candEs = shiftCalendarDays(pred.es, p.lag || 0);
-        } else if (p.type === 'FF') {
-          const targetEfIso = new Date(shiftCalendarDays(pred.ef, p.lag || 0))
-            .toISOString()
-            .split('T')[0];
-          candEs = new Date(
-            subtractWorkingDays(targetEfIso, dur, workingDays, exceptionsSet)
-          ).getTime();
-        } else if (p.type === 'SF') {
-          const targetEfIso = new Date(shiftCalendarDays(pred.es, p.lag || 0))
-            .toISOString()
-            .split('T')[0];
-          candEs = new Date(
-            subtractWorkingDays(targetEfIso, dur, workingDays, exceptionsSet)
-          ).getTime();
-        }
-
-        if (candEs > maxEsMs) maxEsMs = candEs;
-      });
-
-      const esDateStr = new Date(maxEsMs).toISOString().split('T')[0];
-      const efDateStr = addWorkingDays(esDateStr, dur, workingDays, exceptionsSet);
-
-      task.es = new Date(esDateStr).getTime();
-      task.ef = new Date(efDateStr).getTime();
+    const todayIso = getLocalDateStr();
+    const preparedTasks = rawTasks.map((t: any) => {
+      const extraTokens = extraPredsByTargetId.get(String(t.id)) || [];
+      return {
+        ...t,
+        start_date: toDateStr(t.start_date) || todayIso,
+        predecessors: mergePredecessorStrings(t.predecessors, extraTokens),
+      };
     });
+
+    // 3. Jalankan Single Source of Truth CPM Engine (Topological Sort + Working-Day Slack + Constraints + Milestone 0d)
+    const cpmRes = updateProjectScheduleSecure(preparedTasks, workingDays, exceptionsList);
+    const scheduledTasks = cpmRes.success && Array.isArray(cpmRes.tasks) ? cpmRes.tasks : preparedTasks;
+
+    // 4. Jalankan Single Source of Truth EVM Engine (Baseline-Aware + Inclusive Finish + 4-Decimal actual_vol)
+    const activeBaseline = !baselineRes.error && baselineRes.data ? baselineRes.data : null;
+    const evmTasks = calculateProfessionalEVM(scheduledTasks, {
+      workingDays,
+      exceptions: exceptionsList,
+      baseline: activeBaseline,
+      projectEndDate: projRes.data?.end_date || null,
+      referenceDate: todayIso,
+    });
+
+    const enrichedTasks = evmTasks.map((t: any) => ({
+      ...t,
+      es: toLocalNoonMs(t.early_start || t.start_date),
+      ef: toLocalNoonMs(t.early_finish || t.end_date),
+      ls: toLocalNoonMs(t.late_start || t.start_date),
+      lf: toLocalNoonMs(t.late_finish || t.end_date),
+      slack: Number(t.total_float ?? t.slack ?? 0),
+    }));
 
     const projectFinish = Math.max(
-      ...Array.from(taskMap.values()).map((t) => t.ef),
+      ...enrichedTasks
+        .filter((t: any) => String(t?.summary || 'No') === 'No')
+        .map((t: any) => t.ef || 0),
       1
     );
 
-    // 4. Backward Pass berbasis Working Days
-    [...order].reverse().forEach((id) => {
-      const task = taskMap.get(id)!;
-      const dur = Math.max(1, Number(task.duration) || 1);
-      const successors = Array.from(taskMap.values()).filter((t) =>
-        t.predecessors.some((p: any) => p.id === id)
-      );
+    const criticalPath = enrichedTasks
+      .filter((t: any) => String(t?.summary || 'No') === 'No' && Boolean(t.is_critical))
+      .map((t: any) => t.id);
 
-      if (successors.length === 0) {
-        task.lf = projectFinish;
-      } else {
-        let minLf = Infinity;
-        successors.forEach((succ) => {
-          const link = succ.predecessors.find((p: any) => p.id === id)!;
-          let candLf = succ.ls;
-          if (link.type === 'FS') {
-            candLf = shiftCalendarDays(succ.ls, -((link.lag || 0) + 1));
-          } else if (link.type === 'SS') {
-            const targetLsIso = new Date(shiftCalendarDays(succ.ls, -(link.lag || 0)))
-              .toISOString()
-              .split('T')[0];
-            candLf = new Date(
-              addWorkingDays(targetLsIso, dur, workingDays, exceptionsSet)
-            ).getTime();
-          } else if (link.type === 'FF') {
-            candLf = shiftCalendarDays(succ.lf, -(link.lag || 0));
-          } else if (link.type === 'SF') {
-            candLf = shiftCalendarDays(succ.lf, -(link.lag || 0));
-          }
-          minLf = Math.min(minLf, candLf);
-        });
-        task.lf = Number.isFinite(minLf) ? minLf : projectFinish;
-      }
-
-      const lfDateStr = new Date(task.lf).toISOString().split('T')[0];
-      const lsDateStr = subtractWorkingDays(lfDateStr, dur, workingDays, exceptionsSet);
-      task.ls = new Date(lsDateStr).getTime();
-      task.slack = Math.round((task.ls - task.es) / 86400000);
-    });
-
-    const criticalPath = Array.from(taskMap.values())
-      .filter((t) => t.slack <= 0)
-      .map((t) => t.id);
-
-    // 5. Project-level EVM Summary (menggunakan AC aktual dari actual_costs)
-    const todayMs = new Date().setHours(23, 59, 59, 999);
-    let bac = 0;
-    let pv = 0;
-    let ev = 0;
-
-    rawTasks
-      .filter((t: any) => t.summary !== 'Yes')
-      .forEach((t: any) => {
-        const cost = Number(t.cost) || 0;
-        const prog = Number(t.progress_percent) || 0;
-        bac += cost;
-        ev += cost * (prog / 100);
-
-        const sMs = t.start_date ? new Date(t.start_date).getTime() : 0;
-        const eMs = (t.end_date || t.finish_date)
-          ? new Date(t.end_date || t.finish_date).getTime()
-          : 0;
-
-        if (sMs && eMs) {
-          if (todayMs >= eMs) {
-            pv += cost;
-          } else if (todayMs > sMs) {
-            const ratio = Math.min(1, Math.max(0, (todayMs - sMs) / Math.max(86400000, eMs - sMs)));
-            pv += cost * ratio;
-          }
-        }
-      });
-
+    // 5. Project-level EVM Summary (Leaf-Only anti double-counting + AC aktual)
+    const portfolio = computeProjectPortfolioSummary(enrichedTasks);
+    const bac = portfolio.totalBAC;
+    const pv = portfolio.plannedProgressCost;
+    const ev = portfolio.actualProgressCost;
     const ac = (acRes.data || []).reduce(
       (sum: number, r: any) => sum + (Number(r.cost_amount) || 0),
       0
@@ -265,8 +192,10 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      engine: 'unified-topological-cpm-v2',
+      baselineName: activeBaseline?.name || null,
       project_finish: projectFinish,
-      tasks: Array.from(taskMap.values()),
+      tasks: enrichedTasks,
       critical_path: criticalPath,
       evm: {
         bac: Math.round(bac),

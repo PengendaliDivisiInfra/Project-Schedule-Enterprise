@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { updateProjectScheduleSecure, countWorkingDays } from '@/lib/scheduler';
-import { calculateProfessionalEVM, computeProjectPortfolioSummary } from '@/lib/evm';
+import { calculateProfessionalEVM, computeProjectPortfolioSummary, allocateMaterialStockAcrossRequirements } from '@/lib/evm';
 import { resolveProjectBranding, buildQrAuthenticityStampHtml } from '@/lib/utils/print-branding';
 import { exportDocumentPdf } from '@/lib/utils/pdf-export';
 import { classifyResourceCategory, computeResourceDailyDemand, auditCrossResourceAnomalies, aggregateSiteMobilizationSummary } from '@/lib/utils/resource-engine';
@@ -470,7 +470,7 @@ export default function MasterReportPage() {
     if (!isBackground) setLoading(true);
 
     try {
-      const [projRes, calRes, baselineRes, taskRes, resRes, matRes] = await Promise.all([
+      const [projRes, calRes, baselineRes, taskRes, resRes, matRes, invRes] = await Promise.all([
         supabase.from('projects').select('*').eq('id', activeProjectId).maybeSingle(),
         supabase.from('calendars').select('id, work_days').eq('project_id', activeProjectId).maybeSingle(),
         supabase
@@ -482,7 +482,8 @@ export default function MasterReportPage() {
           .maybeSingle(),
         supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId).order('wbs_code'),
         supabase.from('v_resource_plan').select('*').eq('project_id', activeProjectId).order('wbs_code'),
-        supabase.from('v_material_plan').select('*').eq('project_id', activeProjectId).order('wbs_code')
+        supabase.from('v_material_plan').select('*').eq('project_id', activeProjectId).order('wbs_code'),
+        supabase.from('inventory_materials').select('*').eq('project_id', activeProjectId),
       ]);
 
       let cwd = [1, 2, 3, 4, 5];
@@ -650,12 +651,16 @@ export default function MasterReportPage() {
                   task_name: task.name,
                   material_name: hsd.nama_item,
                   satuan: hsd.satuan || '-',
+                  sisa_hari: sisaHari,
                   sisa_kebutuhan_ideal: sisaKebutuhan,
                   sisa_waste: 0,
+                  sisa_total_dibeli: sisaKebutuhan,
                   total_dibeli: sisaKebutuhan,
                   estimasi_biaya: sisaKebutuhan * unitPrice,
                   lead_time_days: leadTimeDays,
                   is_lead_time_warning: sisaKebutuhan > 0 && sisaHari <= leadTimeDays,
+                  wbs_tasks: { wbs_code: task.wbs_code, name: task.name },
+                  master_hsd: { id: hsd.id, nama_item: hsd.nama_item, satuan: hsd.satuan, harga_dasar: unitPrice },
                 });
               }
             });
@@ -677,12 +682,29 @@ export default function MasterReportPage() {
           String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
         )
       );
-      const mergedMaterials = [...ahspMaterials, ...fallbackMat].sort((a, b) =>
-        String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
-      );
+      const rawMergedMaterials = [...ahspMaterials, ...fallbackMat]
+        .map((m) => ({
+          ...m,
+          sisa_total_dibeli: Number(m.sisa_total_dibeli ?? m.total_dibeli) || 0,
+          wbs_tasks: m.wbs_tasks || { wbs_code: m.wbs_code, name: m.task_name },
+        }))
+        .sort((a, b) =>
+          String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
+        );
+
+      const safeInventory = Array.isArray(invRes?.data) ? invRes.data : [];
+      const stockAllocatedMaterials = allocateMaterialStockAcrossRequirements(
+        rawMergedMaterials,
+        safeInventory
+      ).map((m) => ({
+        ...m,
+        stok_tersedia: Number(m.stok_tersedia) || 0,
+        total_dibeli: Number(m.sisa_pengadaan ?? m.sisa_total_dibeli ?? m.total_dibeli) || 0,
+        estimasi_biaya: Number(m.sisa_estimasi_biaya ?? m.estimasi_biaya) || 0,
+      }));
 
       setResources(mergedResources);
-      setMaterials(mergedMaterials);
+      setMaterials(stockAllocatedMaterials);
 
     } catch (err) {
       console.error("Fetch Data Error:", err);
@@ -697,18 +719,32 @@ export default function MasterReportPage() {
   };
 
   useEffect(() => {
-    fetchData(); 
+    fetchData();
     if (!activeProjectId) return;
+    if (typeof window !== 'undefined' && !navigator.onLine) return;
+
+    let timer = null;
+    const scheduleSilentRefresh = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => fetchData(true), 400);
+    };
 
     const channel = supabase
       .channel(`reports_realtime_${activeProjectId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'wbs_tasks' }, () => fetchData(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'cash_flows' }, () => fetchData(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendars' }, () => fetchData(true))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_exceptions' }, () => fetchData(true))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'wbs_tasks' }, scheduleSilentRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'cash_flows' }, scheduleSilentRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendars' }, scheduleSilentRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_exceptions' }, scheduleSilentRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'baselines' }, scheduleSilentRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'ahsp_details' }, scheduleSilentRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'master_hsd' }, scheduleSilentRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'inventory_materials' }, scheduleSilentRefresh)
       .subscribe();
-      
-    return () => { supabase.removeChannel(channel); };
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      supabase.removeChannel(channel);
+    };
   }, [activeProjectId]);
 
   const branding = resolveProjectBranding(projectInfo);
@@ -1039,7 +1075,7 @@ export default function MasterReportPage() {
           )}
           
           {activeTab === 'evm' && (
-            <div className="overflow-x-auto mb-8">
+            <div className="overflow-auto max-h-[68vh] mb-8 border border-slate-300 rounded-lg">
               <table className="w-full text-left border-collapse text-[10px] border border-slate-300">
                 <thead className="sticky top-0 z-10 bg-slate-800 shadow-md">
                   <tr className="bg-slate-800 text-white uppercase tracking-wider">
@@ -1091,7 +1127,39 @@ export default function MasterReportPage() {
 
           {activeTab === 'resource' && (
             <div className="space-y-4 mb-8">
-              <div className="overflow-x-auto">
+              {(siteMobilization.anomalyRowCount > 0 || siteMobilization.tightScheduleRowCount > 0) && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  {siteMobilization.anomalyRowCount > 0 && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900">
+                      <div className="font-extrabold uppercase tracking-wide text-[10px] text-rose-700 mb-1">
+                        Audit Master HSD / AHSP ({siteMobilization.anomalyRowCount} Baris)
+                      </div>
+                      <p className="leading-relaxed">
+                        WBS terdeteksi anomali koefisien/satuan:{' '}
+                        <strong className="font-mono">
+                          {Array.from(new Set(resources.filter((r) => r.is_ahsp_anomaly).map((r) => r.wbs_code))).join(', ')}
+                        </strong>
+                        . Periksa satuan alat (<code>Unit</code> &rarr; <code>Jam</code>) di <strong>/hsd</strong> &amp; koefisien basis per satuan WBS di <strong>/ahsp</strong>.
+                      </p>
+                    </div>
+                  )}
+                  {siteMobilization.tightScheduleRowCount > 0 && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
+                      <div className="font-extrabold uppercase tracking-wide text-[10px] text-amber-800 mb-1">
+                        Peringatan Jadwal Mepet ({siteMobilization.tightScheduleRowCount} Baris)
+                      </div>
+                      <p className="leading-relaxed">
+                        WBS dengan koefisien AHSP wajar tetapi sisa durasi &le; 5 hari kerja:{' '}
+                        <strong className="font-mono">
+                          {Array.from(new Set(resources.filter((r) => r.is_tight_schedule).map((r) => r.wbs_code))).join(', ')}
+                        </strong>
+                        . Pertimbangkan <em>reschedule</em> atau penambahan shift pada menu <strong>/tasks</strong>.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="overflow-auto max-h-[68vh] border border-slate-300 rounded-lg">
                 <table className="w-full text-left border-collapse text-[10px] border border-slate-300">
                   <thead className="sticky top-0 z-10 bg-slate-800 shadow-md">
                     <tr className="bg-slate-800 text-white uppercase tracking-wider">
@@ -1136,6 +1204,22 @@ export default function MasterReportPage() {
                           }`}>
                             {r.rekomendasi}
                           </span>
+                          {r.is_ahsp_anomaly && (
+                            <div className="text-[8.5px] font-medium text-rose-700 mt-0.5 leading-tight max-w-[155px] mx-auto">
+                              {r.anomaly_type === 'UNIT_MISMATCH'
+                                ? 'Ubah satuan Unit -> Jam di /hsd'
+                                : r.anomaly_type === 'EQUIPMENT_GT_LABOR'
+                                ? 'Rasio Alat > Tenaga (cek AHSP)'
+                                : r.anomaly_type === 'PACKAGE_ANOMALY'
+                                ? 'Cek basis satuan paket WBS'
+                                : 'Koefisien melebihi batas wajar'}
+                            </div>
+                          )}
+                          {!r.is_ahsp_anomaly && r.is_tight_schedule && (
+                            <div className="text-[8.5px] font-medium text-amber-800 mt-0.5 leading-tight max-w-[155px] mx-auto">
+                              Koef. normal • sisa {r.effective_days} hr
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -1199,31 +1283,37 @@ export default function MasterReportPage() {
           )}
 
           {activeTab === 'material' && (
-            <div className="overflow-x-auto mb-8">
-              <table className="w-full text-left border-collapse text-[10px] border border-slate-300">
+            <div className="overflow-auto max-h-[68vh] mb-8 border border-slate-300 rounded-lg">
+              <table className="w-full text-left border-collapse text-[10px]">
                 <thead className="sticky top-0 z-10 bg-slate-800 shadow-md">
                   <tr className="bg-slate-800 text-white uppercase tracking-wider">
-                    <th className="p-1 border border-slate-700 text-center">WBS</th>
-                    <th className="p-1 border border-slate-700">URAIAN</th>
-                    <th className="p-1 border border-slate-700">Material</th>
-                    <th className="p-1 border border-slate-700 text-center">Satuan</th>
-                    <th className="p-1 border border-slate-700 text-right">Sisa Total Dibeli</th>
-                    <th className="p-1 border border-slate-700 text-right">Estimasi Sisa Biaya</th>
-                    <th className="p-1 border border-slate-700 text-center text-red-400">Status Lead Time</th>
+                    <th className="p-1.5 border border-slate-700 text-center">WBS</th>
+                    <th className="p-1.5 border border-slate-700">Uraian Pekerjaan</th>
+                    <th className="p-1.5 border border-slate-700">Material</th>
+                    <th className="p-1.5 border border-slate-700 text-center">Sat</th>
+                    <th className="p-1.5 border border-slate-700 text-right">Sisa Kebutuhan</th>
+                    <th className="p-1.5 border border-slate-700 text-right text-emerald-300">Stok Gudang</th>
+                    <th className="p-1.5 border border-slate-700 text-right text-amber-300">Net Pengadaan</th>
+                    <th className="p-1.5 border border-slate-700 text-right">Estimasi Biaya</th>
+                    <th className="p-1.5 border border-slate-700 text-center text-red-300">Status Lead Time</th>
                   </tr>
                 </thead>
                 <tbody>
                   {materials.map((m, i) => (
                     <tr key={i} className={`hover:bg-slate-50 ${m.is_lead_time_warning ? 'bg-red-50/30' : ''}`}>
-                      <td className="p-1 border border-slate-300 font-mono text-center">{m.wbs_code}</td>
-                      <td className="p-1 border border-slate-300 truncate max-w-[150px]">{m.task_name}</td>
-                      <td className="p-1 border border-slate-300 truncate max-w-[200px]">{m.material_name}</td>
-                      <td className="p-1 border border-slate-300 text-center">{m.satuan || '-'}</td>
-                      <td className="p-1 border border-slate-300 text-right font-bold text-blue-700">{formatNum(m.total_dibeli)}</td>
-                      <td className="p-1 border border-slate-300 text-right font-bold whitespace-nowrap">{formatRp(m.estimasi_biaya)}</td>
-                      <td className="p-1 border border-slate-300 text-center">
+                      <td className="p-1.5 border border-slate-300 font-mono text-center">{m.wbs_code}</td>
+                      <td className="p-1.5 border border-slate-300 truncate max-w-[150px]">{m.task_name}</td>
+                      <td className="p-1.5 border border-slate-300 truncate max-w-[200px]">{m.material_name}</td>
+                      <td className="p-1.5 border border-slate-300 text-center">{m.satuan || '-'}</td>
+                      <td className="p-1.5 border border-slate-300 text-right font-mono">{formatNum(m.sisa_total_dibeli ?? m.sisa_kebutuhan_ideal)}</td>
+                      <td className="p-1.5 border border-slate-300 text-right font-mono font-bold text-emerald-700">{formatNum(m.stok_tersedia || 0)}</td>
+                      <td className="p-1.5 border border-slate-300 text-right font-mono font-bold text-rose-700">{formatNum(m.total_dibeli)}</td>
+                      <td className="p-1.5 border border-slate-300 text-right font-bold whitespace-nowrap">{formatRp(m.estimasi_biaya)}</td>
+                      <td className="p-1.5 border border-slate-300 text-center">
                         {m.is_lead_time_warning ? (
                           <span className="bg-red-100 text-red-700 border border-red-200 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide">Lead Time H-{m.lead_time_days}</span>
+                        ) : Number(m.total_dibeli) <= 0 ? (
+                          <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded text-[10px] font-bold">Stok Cukup</span>
                         ) : (
                           <span className="text-slate-400 text-[10px]">Aman</span>
                         )}
@@ -1557,22 +1647,24 @@ export default function MasterReportPage() {
           </div>
           <table style={{ width: '100%' }}>
             <colgroup>
+              <col style={{ width: '5%' }} />
+              <col style={{ width: '20%' }} />
+              <col style={{ width: '22%' }} />
               <col style={{ width: '6%' }} />
-              <col style={{ width: '21%' }} />
-              <col style={{ width: '24%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '11%' }} />
               <col style={{ width: '12%' }} />
-              <col style={{ width: '7%' }} />
-              <col style={{ width: '15%' }} />
-              <col style={{ width: '15%' }} />
+              <col style={{ width: '13%' }} />
             </colgroup>
             <thead>
               <tr>
                 <th className="text-center">WBS</th>
                 <th className="text-center">URAIAN PEKERJAAN</th>
                 <th className="text-center">MATERIAL</th>
-                <th className="text-center">SISA KEBUTUHAN</th>
                 <th className="text-center">SAT</th>
-                <th className="text-center">SISA TOTAL DIBELI</th>
+                <th className="text-center">SISA KEBUTUHAN</th>
+                <th className="text-center">STOK GUDANG</th>
+                <th className="text-center">NET PENGADAAN</th>
                 <th className="text-center">STATUS LEAD TIME</th>
               </tr>
             </thead>
@@ -1582,12 +1674,15 @@ export default function MasterReportPage() {
                   <td className="text-center">{m.wbs_code}</td>
                   <td className="text-left">{m.task_name}</td>
                   <td className="text-left">{m.material_name}</td>
-                  <td className="text-right">{formatNum(m.sisa_kebutuhan_ideal)}</td>
                   <td className="text-center">{m.satuan || '-'}</td>
+                  <td className="text-right">{formatNum(m.sisa_total_dibeli ?? m.sisa_kebutuhan_ideal)}</td>
+                  <td className="text-right" style={{ color: '#065f46' }}>{formatNum(m.stok_tersedia || 0)}</td>
                   <td className="text-right font-bold" style={{ color: '#0f172a' }}>{formatNum(m.total_dibeli)}</td>
                   <td className="text-center">
                     {m.is_lead_time_warning ? (
                       <span className="badge-urgent">LEAD TIME H-{m.lead_time_days}</span>
+                    ) : Number(m.total_dibeli) <= 0 ? (
+                      <span className="badge-recovery">STOK CUKUP</span>
                     ) : (
                       <span className="badge-normal">AMAN</span>
                     )}

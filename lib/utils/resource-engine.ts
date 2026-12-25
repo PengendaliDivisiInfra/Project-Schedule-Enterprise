@@ -6,7 +6,8 @@ export type ResourceAnomalyType =
   | 'NONE'
   | 'UNIT_MISMATCH'
   | 'COEFF_EXTREME'
-  | 'EQUIPMENT_GT_LABOR';
+  | 'EQUIPMENT_GT_LABOR'
+  | 'PACKAGE_ANOMALY';
 
 export interface ClassifyResourceInput {
   resource_type?: string | null;
@@ -459,7 +460,8 @@ export function auditCrossResourceAnomalies<T extends Record<string, any>>(rows:
     });
   });
 
-  return rows.map((r) => {
+  // Tahap 1: Deteksi anomali rasio Alat > Tenaga pada WBS yang sama
+  const pass1 = rows.map((r) => {
     if (r?.resource_category !== 'equipment') return r;
     const wbsKey = String(r?.wbs_code || r?.task_id || '');
     const laborStat = wbsKey ? laborTotalByWbs.get(wbsKey) : null;
@@ -474,7 +476,6 @@ export function auditCrossResourceAnomalies<T extends Record<string, any>>(rows:
       Math.round(toSafeNum(r?.rounded_headcount ?? r?.mobilized_count)) || Math.ceil(eqTheoretical)
     );
 
-    // Anomali rasio: jumlah alat signifikan (> 2 unit) DAN melebihi total tenaga pada WBS yang sama
     if (eqTheoretical > 2 && eqTheoretical > laborStat.theoretical) {
       const ratioNote = `Rasio tidak wajar: ${eqTheoretical.toFixed(2)} Unit (${eqMobilized} Unit riil) alat melebihi total tenaga ${laborStat.theoretical.toFixed(2)} Org pada WBS ${wbsKey} — periksa koefisien/satuan alat pada Master AHSP.`;
       const combinedReason = r.anomaly_reason
@@ -492,6 +493,38 @@ export function auditCrossResourceAnomalies<T extends Record<string, any>>(rows:
       };
     }
 
+    return r;
+  });
+
+  // Tahap 2: Propagasi satu paket WBS — jika >= 2 komponen pada WBS yang sama terdeteksi
+  // anomali AHSP (mis. basis satuan per M1 salah dipakai untuk volume Kg), tandai pula
+  // komponen tenaga berbeban ekstrem (> 24 Org/hr) pada WBS tersebut agar satu paket konsisten.
+  const anomalyCountByWbs = new Map<string, number>();
+  pass1.forEach((r) => {
+    if (!r?.is_ahsp_anomaly) return;
+    const wbsKey = String(r?.wbs_code || r?.task_id || '');
+    if (!wbsKey) return;
+    anomalyCountByWbs.set(wbsKey, (anomalyCountByWbs.get(wbsKey) || 0) + 1);
+  });
+
+  return pass1.map((r) => {
+    if (r?.is_ahsp_anomaly || r?.resource_category !== 'labor') return r;
+    const wbsKey = String(r?.wbs_code || r?.task_id || '');
+    const wbsAnomCount = wbsKey ? anomalyCountByWbs.get(wbsKey) || 0 : 0;
+    const th = Math.max(
+      0,
+      toSafeNum(r?.theoretical_daily ?? r?.daily_display_value ?? r?.kebutuhan_harian ?? r?.jumlah_tim)
+    );
+    if (wbsAnomCount >= 2 && th > 24 && !r?.is_tight_schedule) {
+      return {
+        ...r,
+        is_ahsp_anomaly: true,
+        anomaly_type: 'PACKAGE_ANOMALY',
+        anomaly_reason: `Paket AHSP WBS ${wbsKey} memiliki ${wbsAnomCount} anomali komponen lain (${th.toFixed(1)} Org/hr terindikasi ikut terpengaruh kesalahan basis satuan AHSP).`,
+        rekomendasi: 'CEK KOEF / SATUAN AHSP',
+        rekomendasi_tone: 'danger',
+      };
+    }
     return r;
   });
 }

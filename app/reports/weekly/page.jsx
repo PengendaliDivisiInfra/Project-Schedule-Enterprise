@@ -6,7 +6,7 @@ import { useProject } from '../../../context/ProjectContext';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
 import { PrintAuthenticityStamp } from '@/components/ui/PrintAuthenticityStamp';
 import { calculateProfessionalEVM } from '@/lib/evm';
-import { getLocalDateStr } from '@/lib/utils/field-progress';
+import { getLocalDateStr, reconcileWeeklyTaskProgress } from '@/lib/utils/field-progress';
 import { Printer } from 'lucide-react';
 
 export default function WeeklyReportPage() {
@@ -127,7 +127,30 @@ export default function WeeklyReportPage() {
     }
   };
 
-  useEffect(() => { fetchData(); }, [activeProjectId]);
+  useEffect(() => {
+    fetchData();
+    if (!activeProjectId) return;
+    if (typeof window !== 'undefined' && !navigator.onLine) return;
+
+    let timer = null;
+    const scheduleRefresh = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => fetchData(), 400);
+    };
+
+    const channel = supabase
+      .channel(`weekly_realtime_${activeProjectId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'wbs_tasks' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'daily_progress' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'baselines' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendars' }, scheduleRefresh)
+      .subscribe();
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      supabase.removeChannel(channel);
+    };
+  }, [activeProjectId]);
 
   const weekNumber = useMemo(() => {
     if (!projectInfo.contract_start) return 'Minggu Ke-1';
@@ -154,23 +177,29 @@ export default function WeeklyReportPage() {
     });
     const evmById = new Map(evmEval.map((item) => [item.id, item]));
 
+    const todayStr = getLocalDateStr();
+    let adjustedRowCount = 0;
+
     const rows = tasks.map(t => {
       const isSummary = t.isSummary;
       const taskRecords = records.filter(r => r.task_id === t.id);
 
-      const volSdIni = taskRecords
-        .filter(r => String(r.record_date || '').slice(0, 10) <= dateEnd)
-        .reduce((sum, r) => sum + (Number(r.completed_volume) || 0), 0);
-      const volLalu = taskRecords
-        .filter(r => String(r.record_date || '').slice(0, 10) <= prevDateEnd)
-        .reduce((sum, r) => sum + (Number(r.completed_volume) || 0), 0);
-      const volMingguIni = taskRecords
-        .filter(r => {
-          const d = String(r.record_date || '').slice(0, 10);
-          return d >= dateStart && d <= dateEnd;
-        })
-        .reduce((sum, r) => sum + (Number(r.completed_volume) || 0), 0);
+      const reconciled = isSummary
+        ? { volLalu: 0, volMingguIni: 0, volSdIni: 0, hasDirectWbsAdjustment: false }
+        : reconcileWeeklyTaskProgress({
+            volume: t.volume,
+            actualVol: t.actual_vol,
+            progressPercent: t.progress_percent,
+            records: taskRecords,
+            dateStart,
+            dateEnd,
+            prevDateEnd,
+            todayStr,
+          });
 
+      if (reconciled.hasDirectWbsAdjustment) adjustedRowCount += 1;
+
+      const { volSdIni, volLalu, volMingguIni } = reconciled;
       const hargaSatuan = t.volume > 0 ? (t.cost / t.volume) : 0;
 
       const bobotKontrak = contractValue > 0 && !isSummary ? (t.cost / contractValue) * 100 : 0;
@@ -189,6 +218,7 @@ export default function WeeklyReportPage() {
         volSdIni,
         volLalu,
         volMingguIni,
+        hasDirectWbsAdjustment: reconciled.hasDirectWbsAdjustment,
         hargaSatuan,
         bobotKontrak,
         bobotLalu,
@@ -202,7 +232,7 @@ export default function WeeklyReportPage() {
     const totalPctKumulatif = rows.reduce((sum, r) => sum + (r.isSummary ? 0 : r.bobotSdIni), 0);
     const totalTargetKurvaS = rows.reduce((sum, r) => sum + (r.isSummary ? 0 : r.bobotTargetKurvaS), 0);
     const totalDeviasi = totalPctKumulatif - totalTargetKurvaS;
-    return { rows, contractValue, totalPctKumulatif, totalTargetKurvaS, totalDeviasi };
+    return { rows, contractValue, totalPctKumulatif, totalTargetKurvaS, totalDeviasi, adjustedRowCount };
   }, [tasks, records, dateStart, dateEnd, prevDateStart, prevDateEnd, projectInfo.contract_value, projectInfo.end_date, workingDays, exceptions, activeBaseline]);
 
   const branding = resolveProjectBranding(projectInfo);
@@ -332,6 +362,12 @@ export default function WeeklyReportPage() {
               </tr>
             </tbody>
           </table>
+
+          {reportData.adjustedRowCount > 0 && (
+            <div className="mt-2 px-2 py-1 border border-slate-300 bg-slate-50 text-[8px] text-slate-700">
+              <strong>Catatan Rekonsiliasi Otomatis:</strong> {reportData.adjustedRowCount} item pekerjaan menyertakan saldo realisasi langsung WBS (<code>actual_vol</code>) agar progres kumulatif Laporan Mingguan 100% selaras dengan Dashboard, WBS, dan Laporan Induk.
+            </div>
+          )}
 
           <div className="mt-8 grid grid-cols-3 gap-6 text-center text-[10px]" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
             <div>

@@ -2,6 +2,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
 import { computeInclusiveRemainingDays, resolveEffectiveTaskProgress, allocateMaterialStockAcrossRequirements } from '../../lib/evm';
+import { classifyResourceCategory } from '@/lib/utils/resource-engine';
 import { useProject } from '../../context/ProjectContext';
 import { summarizeMaterialPlanForMobile } from '@/lib/utils/budget-control';
 import {
@@ -51,6 +52,34 @@ export default function MaterialsPage() {
     }
   }, [activeProjectId, activeTab]);
 
+  // Sinkronisasi Realtime lintas modul (WBS, AHSP, HSD, Stok Gudang, Kalender)
+  useEffect(() => {
+    if (!activeProjectId || activeTab !== 'plan') return;
+    if (typeof window !== 'undefined' && !navigator.onLine) return;
+
+    let timer = null;
+    const scheduleRefresh = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => fetchMaterials(), 400);
+    };
+
+    const channel = supabase
+      .channel(`materials_realtime_${activeProjectId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'wbs_tasks' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'ahsp_details' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'master_hsd' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'inventory_materials' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'task_material_requirements' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendars' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_exceptions' }, scheduleRefresh)
+      .subscribe();
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      supabase.removeChannel(channel);
+    };
+  }, [activeProjectId, activeTab]);
+
   const fetchMaterials = async () => {
     if (!activeProjectId) {
       setMaterials([]);
@@ -85,90 +114,179 @@ export default function MaterialsPage() {
         if (Array.isArray(excData)) cex = excData;
       }
 
-      const safeTasks = Array.isArray(tasks) ? tasks : [];
+      const safeTasks = (Array.isArray(tasks) ? tasks : []).filter(
+        (t) => String(t?.summary || 'No') === 'No'
+      );
       const taskIds = safeTasks.map((t) => t.id).filter(Boolean);
+      const templateIds = Array.from(new Set(safeTasks.map((t) => t.ahsp_template_id).filter(Boolean)));
 
-      let data = [];
-      if (taskIds.length > 0) {
-        const reqRes = await supabase
-          .from('task_material_requirements')
-          .select(`
-            id, task_id, volume_requirement, waste_factor, actual_requirement,
-            wbs_tasks!inner ( id, project_id, name, wbs_code, duration ),
-            master_hsd ( id, nama_item, satuan, harga_dasar )
-          `)
-          .eq('wbs_tasks.project_id', activeProjectId)
-          .order('created_at', { ascending: false });
+      const [invRes, reqResPrimary] = await Promise.all([
+        supabase.from('inventory_materials').select('*').eq('project_id', activeProjectId),
+        taskIds.length > 0
+          ? supabase
+              .from('task_material_requirements')
+              .select(`
+                id, task_id, hsd_id, volume_requirement, waste_factor, actual_requirement,
+                wbs_tasks ( id, project_id, name, wbs_code, duration ),
+                master_hsd ( id, nama_item, satuan, harga_dasar )
+              `)
+              .in('task_id', taskIds)
+              .order('created_at', { ascending: false })
+          : Promise.resolve({ data: [], error: null }),
+      ]);
 
-        if (!reqRes.error && reqRes.data) {
-          data = reqRes.data;
-        } else {
-          const fallbackRes = await supabase
-            .from('task_material_requirements')
-            .select(`
-              id, task_id, volume_requirement, waste_factor, actual_requirement,
-              wbs_tasks ( id, project_id, name, wbs_code, duration ),
-              master_hsd ( id, nama_item, satuan, harga_dasar )
-            `)
-            .in('task_id', taskIds)
-            .order('created_at', { ascending: false });
-          data = fallbackRes.data || [];
-        }
-      }
+      const safeInventory = Array.isArray(invRes.data) ? invRes.data : [];
+      const legacyReqRows = !reqResPrimary.error && Array.isArray(reqResPrimary.data) ? reqResPrimary.data : [];
 
-      const { data: inventoryData } = await supabase
-        .from('inventory_materials')
-        .select('*')
-        .eq('project_id', activeProjectId);
-      const safeInventory = Array.isArray(inventoryData) ? inventoryData : [];
-      const safeData = Array.isArray(data) ? data : [];
+      // Peta waste_factor tersimpan agar tetap dihormati saat menarik langsung dari ahsp_details
+      const wasteMap = new Map();
+      legacyReqRows.forEach((r) => {
+        const tid = r.task_id || r.wbs_tasks?.id;
+        const hid = r.hsd_id || r.master_hsd?.id;
+        if (tid && hid) wasteMap.set(`${tid}::${hid}`, Number(r.waste_factor) || 0);
+      });
 
-      if (safeTasks.length === 0 || safeData.length === 0) {
-        setMaterials([]);
-      } else {
-        const rawProcessedMat = safeData
-          .filter((mat) => {
-            const relTaskId = mat.task_id || mat.wbs_tasks?.id;
-            if (relTaskId) return safeTasks.some((t) => t.id === relTaskId);
-            return safeTasks.some((t) => t.wbs_code === mat.wbs_tasks?.wbs_code);
-          })
-          .map((mat) => {
-            const relTaskId = mat.task_id || mat.wbs_tasks?.id;
-            const task =
-              safeTasks.find((t) => relTaskId && t.id === relTaskId) ||
-              safeTasks.find((t) => t.wbs_code === mat.wbs_tasks?.wbs_code);
+      // 1. SINGLE SOURCE OF TRUTH: Tarik komponen material langsung dari ahsp_details + master_hsd (identik dengan Master Report)
+      const ahspDirectRows = [];
+      const coveredTaskIds = new Set();
 
-            if (task && Number(task.volume) > 0) {
-              const { volume: volTotal, sisaVol: sisaVolume } = resolveEffectiveTaskProgress(task);
-              const { sisaHari } = computeInclusiveRemainingDays(task, cwd, cex);
+      if (templateIds.length > 0) {
+        const { data: detailRows, error: detailErr } = await supabase
+          .from('ahsp_details')
+          .select('id, ahsp_template_id, hsd_id, koefisien')
+          .in('ahsp_template_id', templateIds);
 
-              const proporsiSisa = volTotal > 0 ? sisaVolume / volTotal : 0;
-              const sisaKebutuhanIdeal = (Number(mat.volume_requirement) || 0) * proporsiSisa;
-              const sisaWaste = sisaKebutuhanIdeal * (mat.waste_factor || 0);
+        if (!detailErr && Array.isArray(detailRows) && detailRows.length > 0) {
+          const hsdIds = Array.from(new Set(detailRows.map((d) => d.hsd_id).filter(Boolean)));
+          const hsdMap = new Map();
+          if (hsdIds.length > 0) {
+            const { data: hsdRows } = await supabase
+              .from('master_hsd')
+              .select('id, tipe, nama_item, satuan, harga_dasar')
+              .in('id', hsdIds);
+            (Array.isArray(hsdRows) ? hsdRows : []).forEach((h) => hsdMap.set(h.id, h));
+          }
+
+          const detailsByTemplate = new Map();
+          detailRows.forEach((d) => {
+            if (!detailsByTemplate.has(d.ahsp_template_id)) detailsByTemplate.set(d.ahsp_template_id, []);
+            detailsByTemplate.get(d.ahsp_template_id).push(d);
+          });
+
+          safeTasks.forEach((task) => {
+            if (!task.ahsp_template_id || !(Number(task.volume) > 0)) return;
+            const tDetails = detailsByTemplate.get(task.ahsp_template_id) || [];
+            if (tDetails.length === 0) return;
+
+            const { volume: volTotal, sisaVol: sisaVolume } = resolveEffectiveTaskProgress(task);
+            const { sisaHari } = computeInclusiveRemainingDays(task, cwd, cex);
+            let matchedMaterial = false;
+
+            tDetails.forEach((d) => {
+              const hsd = hsdMap.get(d.hsd_id);
+              const koef = Number(d.koefisien) || 0;
+              if (!hsd || koef <= 0) return;
+              const cat = classifyResourceCategory({
+                tipe: hsd.tipe,
+                nama_item: hsd.nama_item,
+                satuan: hsd.satuan,
+              });
+              if (cat !== 'material') return;
+
+              matchedMaterial = true;
+              const wasteFactor = wasteMap.get(`${task.id}::${hsd.id}`) || 0;
+              const sisaKebutuhanIdeal = sisaVolume * koef;
+              const sisaWaste = sisaKebutuhanIdeal * wasteFactor;
               const sisaTotalDibeli = sisaKebutuhanIdeal + sisaWaste;
 
-              return {
-                ...mat,
+              ahspDirectRows.push({
+                id: `${task.id}-${d.id}`,
+                task_id: task.id,
+                volume_requirement: volTotal * koef,
+                waste_factor: wasteFactor,
+                wbs_tasks: {
+                  id: task.id,
+                  project_id: activeProjectId,
+                  name: task.name,
+                  wbs_code: task.wbs_code,
+                  duration: task.duration,
+                },
+                master_hsd: {
+                  id: hsd.id,
+                  nama_item: hsd.nama_item,
+                  satuan: hsd.satuan,
+                  harga_dasar: hsd.harga_dasar,
+                },
                 sisa_volume: sisaVolume,
                 sisa_hari: sisaHari,
                 sisa_kebutuhan_ideal: sisaKebutuhanIdeal,
                 sisa_waste: sisaWaste,
                 sisa_total_dibeli: sisaTotalDibeli,
                 lead_time_days: 14,
-              };
-            }
+              });
+            });
+
+            if (matchedMaterial) coveredTaskIds.add(task.id);
+          });
+        }
+      }
+
+      // 2. Fallback untuk WBS yang belum punya ahsp_details material (tetap memakai task_material_requirements)
+      const fallbackRows = legacyReqRows
+        .filter((mat) => {
+          const relTaskId = mat.task_id || mat.wbs_tasks?.id;
+          if (relTaskId && coveredTaskIds.has(relTaskId)) return false;
+          if (relTaskId) return safeTasks.some((t) => t.id === relTaskId);
+          return safeTasks.some((t) => t.wbs_code === mat.wbs_tasks?.wbs_code);
+        })
+        .map((mat) => {
+          const relTaskId = mat.task_id || mat.wbs_tasks?.id;
+          const task =
+            safeTasks.find((t) => relTaskId && t.id === relTaskId) ||
+            safeTasks.find((t) => t.wbs_code === mat.wbs_tasks?.wbs_code);
+
+          if (task && Number(task.volume) > 0) {
+            const { volume: volTotal, sisaVol: sisaVolume } = resolveEffectiveTaskProgress(task);
+            const { sisaHari } = computeInclusiveRemainingDays(task, cwd, cex);
+
+            const proporsiSisa = volTotal > 0 ? sisaVolume / volTotal : 0;
+            const sisaKebutuhanIdeal = (Number(mat.volume_requirement) || 0) * proporsiSisa;
+            const sisaWaste = sisaKebutuhanIdeal * (mat.waste_factor || 0);
+            const sisaTotalDibeli = sisaKebutuhanIdeal + sisaWaste;
+
             return {
               ...mat,
-              sisa_volume: 0,
-              sisa_hari: 1,
-              sisa_kebutuhan_ideal: 0,
-              sisa_waste: 0,
-              sisa_total_dibeli: 0,
+              sisa_volume: sisaVolume,
+              sisa_hari: sisaHari,
+              sisa_kebutuhan_ideal: sisaKebutuhanIdeal,
+              sisa_waste: sisaWaste,
+              sisa_total_dibeli: sisaTotalDibeli,
               lead_time_days: 14,
             };
-          });
+          }
+          return {
+            ...mat,
+            sisa_volume: 0,
+            sisa_hari: 1,
+            sisa_kebutuhan_ideal: 0,
+            sisa_waste: 0,
+            sisa_total_dibeli: 0,
+            lead_time_days: 14,
+          };
+        });
 
-        const processedMat = allocateMaterialStockAcrossRequirements(rawProcessedMat, safeInventory);
+      const combinedRaw = [...ahspDirectRows, ...fallbackRows].sort((a, b) =>
+        String(a?.wbs_tasks?.wbs_code || '').localeCompare(
+          String(b?.wbs_tasks?.wbs_code || ''),
+          undefined,
+          { numeric: true }
+        )
+      );
+
+      if (safeTasks.length === 0 || combinedRaw.length === 0) {
+        setMaterials([]);
+      } else {
+        const processedMat = allocateMaterialStockAcrossRequirements(combinedRaw, safeInventory);
         setMaterials(processedMat);
       }
     } catch (error) {

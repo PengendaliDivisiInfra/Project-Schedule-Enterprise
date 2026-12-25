@@ -549,3 +549,95 @@ export function normalizeDailyReportPayload(params: {
     updated_at: new Date().toISOString(),
   };
 }
+export interface WeeklyProgressReconciliationInput {
+  volume: number;
+  actualVol?: number | string | null;
+  progressPercent?: number | string | null;
+  records: Array<{ record_date?: string | null; completed_volume?: number | string | null }>;
+  dateStart: string;
+  dateEnd: string;
+  prevDateEnd: string;
+  todayStr?: string;
+}
+
+export interface WeeklyProgressReconciliationResult {
+  volLalu: number;
+  volMingguIni: number;
+  volSdIni: number;
+  loggedSdIni: number;
+  unloggedAdjustment: number;
+  hasDirectWbsAdjustment: boolean;
+}
+
+/**
+ * Merekonsiliasi volume Laporan Mingguan (`daily_progress`) terhadap `wbs_tasks.actual_vol`
+ * agar total kumulatif Laporan Mingguan 100% konsisten dengan WBS, Dashboard, & Laporan Induk
+ * meskipun ada penyesuaian progres langsung di WBS atau saldo awal sebelum log harian diisi.
+ */
+export function reconcileWeeklyTaskProgress(
+  input: WeeklyProgressReconciliationInput
+): WeeklyProgressReconciliationResult {
+  const volume = Math.max(0, toSafeNumber(input.volume));
+  const progPct = Math.min(100, Math.max(0, toSafeNumber(input.progressPercent)));
+  const todayIso = input.todayStr || getLocalDateStr();
+  const safeRecords = Array.isArray(input.records) ? input.records : [];
+
+  const hasExplicitActual =
+    input.actualVol !== null &&
+    input.actualVol !== undefined &&
+    input.actualVol !== '' &&
+    Number.isFinite(Number(input.actualVol));
+  const candidateActual = hasExplicitActual
+    ? Math.min(volume, Math.max(0, Number(input.actualVol)))
+    : null;
+  const isConsistent =
+    candidateActual !== null &&
+    volume > 0 &&
+    Math.abs((candidateActual / volume) * 100 - progPct) <= 0.02;
+
+  const authoritativeActualVol = isConsistent
+    ? (candidateActual as number)
+    : volume * (progPct / 100);
+
+  let loggedSdIni = 0;
+  let loggedLalu = 0;
+  let loggedMingguIni = 0;
+  let loggedUpToToday = 0;
+
+  safeRecords.forEach((r) => {
+    const dt = String(r?.record_date || '').slice(0, 10);
+    const v = Math.max(0, toSafeNumber(r?.completed_volume));
+    if (!dt || v <= 0) return;
+    if (dt <= input.dateEnd) loggedSdIni += v;
+    if (dt <= input.prevDateEnd) loggedLalu += v;
+    if (dt >= input.dateStart && dt <= input.dateEnd) loggedMingguIni += v;
+    if (dt <= todayIso) loggedUpToToday += v;
+  });
+
+  const unloggedAdjustment = Math.max(0, Number((authoritativeActualVol - loggedUpToToday).toFixed(4)));
+  const hasDirectWbsAdjustment = unloggedAdjustment > 0.001;
+
+  // Jika periode mencakup hari ini (dateEnd >= todayIso), samakan kumulatif dengan authoritativeActualVol
+  // sehingga Laporan Mingguan 100% cocok dengan Dashboard, WBS, dan Laporan Induk.
+  let volSdIni = loggedSdIni;
+  let volLalu = loggedLalu;
+  const volMingguIni = loggedMingguIni;
+
+  if (input.dateEnd >= todayIso) {
+    volSdIni = volume > 0 ? Math.min(volume, Math.max(loggedSdIni, authoritativeActualVol)) : Math.max(loggedSdIni, authoritativeActualVol);
+    volLalu = Math.max(0, Math.min(volSdIni, volSdIni - volMingguIni));
+  } else if (hasDirectWbsAdjustment) {
+    // Periode historis: tambahkan saldo awal/penyesuaian langsung bila tersedia
+    volSdIni = volume > 0 ? Math.min(volume, loggedSdIni + unloggedAdjustment) : loggedSdIni + unloggedAdjustment;
+    volLalu = Math.max(0, Math.min(volSdIni, loggedLalu + unloggedAdjustment));
+  }
+
+  return {
+    volLalu: Number(volLalu.toFixed(4)),
+    volMingguIni: Number(volMingguIni.toFixed(4)),
+    volSdIni: Number(volSdIni.toFixed(4)),
+    loggedSdIni: Number(loggedSdIni.toFixed(4)),
+    unloggedAdjustment,
+    hasDirectWbsAdjustment,
+  };
+}
