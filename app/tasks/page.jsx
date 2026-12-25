@@ -472,9 +472,16 @@ export default function TasksPage() {
 
   const openModal = (task = null) => {
     setCurrentTask(task);
-    setFormData(task || {
-      task_mode: 'Auto Scheduled', constraint_type: 'ASAP', task_type: 'Fixed Duration', priority: 'Medium', is_milestone: false, duration: 1, progress_percent: 0, satuan_hsd: '', summary: 'No'
-    });
+    if (task) {
+      setFormData({
+        ...task,
+        progress_percent: Number((Number(task.progress_percent) || 0).toFixed(2)),
+      });
+    } else {
+      setFormData({
+        task_mode: 'Auto Scheduled', constraint_type: 'ASAP', task_type: 'Fixed Duration', priority: 'Medium', is_milestone: false, duration: 1, progress_percent: 0, satuan_hsd: '', summary: 'No'
+      });
+    }
     setPredList(parsePreds(task?.predecessors || ''));
     setNewPred({ wbs: '', type: 'FS', lag: 0 });
     setActiveTab('general');
@@ -887,7 +894,7 @@ export default function TasksPage() {
                               onBlur={(e) => handleVolumeUpdate(t.id, e.target.value)}
                               disabled={!canEdit || editingTaskId === t.id}
                               className={`w-24 px-2 py-1.5 text-center font-mono tabular-nums font-bold border rounded-lg transition-all outline-none ${!canEdit ? 'bg-slate-100 text-slate-500 cursor-not-allowed border-slate-200' : 'bg-white border-slate-300 focus:border-yellow-500 focus:ring-2 focus:ring-yellow-500/20 shadow-sm'}`}
-                              step="0.01"
+                              step="any"
                             />
                             {editingTaskId === t.id && (
                               <div className="absolute inset-y-0 right-0 flex items-center pr-2">
@@ -1046,7 +1053,7 @@ export default function TasksPage() {
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Progres (%)</label>
-                        <input type="number" name="progress_percent" value={formData.progress_percent ?? 0} onChange={handleChange} min="0" max="100" step="0.01" className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 outline-none transition-all tabular-nums font-bold text-slate-800" />
+                        <input type="number" name="progress_percent" value={formData.progress_percent ?? 0} onChange={handleChange} min="0" max="100" step="any" className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 outline-none transition-all tabular-nums font-bold text-slate-800" />
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Satuan</label>

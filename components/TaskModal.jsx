@@ -1,10 +1,9 @@
 'use client';
 import { useState, useEffect } from 'react';
 
-const formatDateForInput = (dateString) => {
-  if (!dateString) return '';
-  try { return new Date(dateString).toISOString().split('T')[0]; } catch (e) { return ''; }
-};
+import { toDateStr } from '../lib/scheduler';
+
+const formatDateForInput = (dateString) => toDateStr(dateString) || '';
 
 export default function TaskModal({ isOpen, onClose, onSave, initialData }) {
   const [formData, setFormData] = useState({
@@ -21,6 +20,7 @@ export default function TaskModal({ isOpen, onClose, onSave, initialData }) {
         end_date: formatDateForInput(initialData.end_date),
         predecessors: initialData.predecessors || '',
         task_mode: initialData.task_mode || 'Auto Scheduled',
+        progress_percent: Number((Number(initialData.progress_percent) || 0).toFixed(2)),
         smart_target: Number(initialData.smart_target) || 0
       });
     } else {
@@ -73,14 +73,14 @@ export default function TaskModal({ isOpen, onClose, onSave, initialData }) {
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">Progres (%)</label>
-              <input type="number" min="0" max="100" value={formData.progress_percent} onChange={e => setFormData({...formData, progress_percent: e.target.value})} disabled={initialData?.summary === 'Yes'} className={`w-full border rounded-lg p-2 text-sm ${initialData?.summary === 'Yes' ? 'bg-gray-100' : ''}`} />
+              <input type="number" min="0" max="100" step="any" value={formData.progress_percent} onChange={e => setFormData({...formData, progress_percent: e.target.value})} disabled={initialData?.summary === 'Yes'} className={`w-full border rounded-lg p-2 text-sm ${initialData?.summary === 'Yes' ? 'bg-gray-100' : ''}`} />
             </div>
           </div>
 
           <div className="grid grid-cols-3 gap-4 bg-indigo-50 p-3 rounded-lg border border-indigo-200">
              <div className="col-span-1">
               <label className="block text-sm font-bold text-indigo-800 mb-1">Target Akhir SMART</label>
-              <input type="number" value={formData.smart_target} onChange={e => setFormData({...formData, smart_target: e.target.value})} disabled={initialData?.summary === 'Yes'} className="w-full border rounded-lg p-2 text-sm font-bold" placeholder="Cth: 1000" />
+              <input type="number" step="any" value={formData.smart_target} onChange={e => setFormData({...formData, smart_target: e.target.value})} disabled={initialData?.summary === 'Yes'} className="w-full border rounded-lg p-2 text-sm font-bold" placeholder="Cth: 1000" />
               <p className="text-[10px] text-indigo-600 mt-1">Total target volume akhir (Achievable & Measurable).</p>
             </div>
             <div className="col-span-2 flex items-end pb-1">
