@@ -1,7 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import { updateProjectScheduleSecure, addWorkingDays, countWorkingDays } from '../../lib/scheduler';
+import { updateProjectScheduleSecure, addWorkingDays, countWorkingDays, toDateStr } from '../../lib/scheduler';
+import { getLocalDateStr } from '@/lib/utils/field-progress';
 import { calculateProfessionalEVM } from '../../lib/evm';
 import { useProject } from '../../context/ProjectContext';
 import { useProjectStore } from '../../store/useProjectStore';
@@ -127,21 +128,87 @@ export default function TasksPage() {
     });
   };
 
-  const syncScheduleToDB = async (tasksToSync) => {
-    if (!Array.isArray(tasksToSync)) return;
+  const syncScheduleToDB = async (tasksToSync, previousList = []) => {
+    if (!Array.isArray(tasksToSync) || tasksToSync.length === 0) return;
+    const prevMap = new Map(
+      (Array.isArray(previousList) ? previousList : []).map((p) => [p.id, p])
+    );
+
     try {
       for (const t of tasksToSync) {
+        if (!t?.id) continue;
+        const prev = prevMap.get(t.id);
+        const nextStart = toDateStr(t.start_date);
+        const nextEnd = toDateStr(t.end_date);
+        const nextDur = t.is_milestone ? 0 : Number(t.duration) || 0;
+
         if (t.summary === 'No') {
-          await supabase.from('wbs_tasks').update({
-            start_date: t.start_date ? new Date(t.start_date).toISOString().split('T')[0] : null,
-            end_date: t.end_date ? new Date(t.end_date).toISOString().split('T')[0] : null,
-            early_start: t.early_start ? new Date(t.early_start).toISOString().split('T')[0] : null,
-            early_finish: t.early_finish ? new Date(t.early_finish).toISOString().split('T')[0] : null,
-            late_start: t.late_start ? new Date(t.late_start).toISOString().split('T')[0] : null,
-            late_finish: t.late_finish ? new Date(t.late_finish).toISOString().split('T')[0] : null,
-            total_float: t.total_float,
-            is_critical: t.is_critical
-          }).eq('id', t.id);
+          const nextES = toDateStr(t.early_start);
+          const nextEF = toDateStr(t.early_finish);
+          const nextLS = toDateStr(t.late_start);
+          const nextLF = toDateStr(t.late_finish);
+          const nextFloat = Number.isFinite(Number(t.total_float))
+            ? Number(t.total_float)
+            : Number.isFinite(Number(t.slack))
+            ? Number(t.slack)
+            : 0;
+          const nextCrit = Boolean(t.is_critical);
+
+          const hasChanged =
+            !prev ||
+            toDateStr(prev.start_date) !== nextStart ||
+            toDateStr(prev.end_date) !== nextEnd ||
+            Number(prev.duration) !== nextDur ||
+            toDateStr(prev.early_start) !== nextES ||
+            toDateStr(prev.early_finish) !== nextEF ||
+            toDateStr(prev.late_start) !== nextLS ||
+            toDateStr(prev.late_finish) !== nextLF ||
+            Number(prev.total_float ?? prev.slack ?? 0) !== nextFloat ||
+            Boolean(prev.is_critical) !== nextCrit;
+
+          if (!hasChanged) continue;
+
+          const { error: updErr } = await supabase
+            .from('wbs_tasks')
+            .update({
+              start_date: nextStart,
+              end_date: nextEnd,
+              duration: nextDur,
+              early_start: nextES,
+              early_finish: nextEF,
+              late_start: nextLS,
+              late_finish: nextLF,
+              total_float: nextFloat,
+              is_critical: nextCrit,
+            })
+            .eq('id', t.id);
+
+          if (updErr && updErr.code === '42703') {
+            await supabase
+              .from('wbs_tasks')
+              .update({
+                start_date: nextStart,
+                end_date: nextEnd,
+                duration: nextDur,
+                is_critical: nextCrit,
+              })
+              .eq('id', t.id);
+          }
+        } else if (nextStart && nextEnd) {
+          const sumChanged =
+            !prev ||
+            toDateStr(prev.start_date) !== nextStart ||
+            toDateStr(prev.end_date) !== nextEnd ||
+            Number(prev.duration) !== nextDur;
+          if (!sumChanged) continue;
+          await supabase
+            .from('wbs_tasks')
+            .update({
+              start_date: nextStart,
+              end_date: nextEnd,
+              duration: nextDur,
+            })
+            .eq('id', t.id);
         }
       }
     } catch (error) {
@@ -224,7 +291,9 @@ export default function TasksPage() {
         let finalTasks = [];
         if (engineResult.success && Array.isArray(engineResult.tasks)) {
           finalTasks = calculateEVM(engineResult.tasks, cwd, cex, loadedBaseline, loadedProjectEnd);
-          await syncScheduleToDB(engineResult.tasks);
+          if (canEdit) {
+            await syncScheduleToDB(engineResult.tasks, data);
+          }
         } else {
           finalTasks = calculateEVM(data, cwd, cex, loadedBaseline, loadedProjectEnd);
         }
@@ -343,6 +412,19 @@ export default function TasksPage() {
         setTasks(previousTasks);
         showToast('Gagal update: ' + error.message, 'error');
       } else {
+        const deltaVol = Number((newVol - currentActualVol).toFixed(4));
+        if (deltaVol > 0) {
+          try {
+            await supabase.from('daily_progress').insert({
+              task_id: taskId,
+              completed_volume: deltaVol,
+              record_date: getLocalDateStr(),
+              created_at: new Date().toISOString(),
+            });
+          } catch {
+            // Non-blocking: jaga kelancaran edit WBS bila RLS/tabel tidak mengizinkan
+          }
+        }
         persistTasksCache(optimisticTasks);
         showToast(`Progres diupdate: ${newPct.toFixed(1)}%`, 'success');
       }
@@ -404,15 +486,20 @@ export default function TasksPage() {
     let newValue = type === 'checkbox' ? checked : value;
     let newData = { ...formData, [name]: newValue };
 
-    if (name === 'start_date' && newValue && formData.duration) {
-      const dur = Number(formData.duration);
-      newData.end_date = addWorkingDays(newValue, dur - 1, workingDays, exceptions);
+    if (name === 'start_date' && newValue) {
+      const dur = newData.is_milestone ? 0 : Number(formData.duration);
+      newData.end_date = dur === 0 ? newValue : addWorkingDays(newValue, Math.max(0, dur - 1), workingDays, exceptions);
     } else if (name === 'end_date' && newValue && formData.start_date) {
-      const newDur = countWorkingDays(formData.start_date, newValue, workingDays, exceptions);
-      newData.duration = newDur;
-    } else if (name === 'duration' && newValue && formData.start_date) {
-      const dur = Number(newValue);
-      newData.end_date = addWorkingDays(formData.start_date, dur - 1, workingDays, exceptions);
+      if (newData.is_milestone) {
+        newData.duration = 0;
+      } else {
+        const newDur = countWorkingDays(formData.start_date, newValue, workingDays, exceptions);
+        newData.duration = newDur;
+      }
+    } else if (name === 'duration' && newValue !== '' && formData.start_date) {
+      const dur = Math.max(0, Number(newValue) || 0);
+      newData.is_milestone = dur === 0;
+      newData.end_date = dur === 0 ? formData.start_date : addWorkingDays(formData.start_date, dur - 1, workingDays, exceptions);
     }
 
     if (name === 'is_milestone' && newValue === true) {
@@ -446,7 +533,12 @@ export default function TasksPage() {
     }
 
     let finalData = { ...formData };
-    if (finalData.start_date && finalData.end_date) {
+    const isMilestoneSave = Boolean(finalData.is_milestone) || Number(finalData.duration) === 0;
+    if (isMilestoneSave) {
+      finalData.duration = 0;
+      finalData.is_milestone = true;
+      if (finalData.start_date) finalData.end_date = finalData.start_date;
+    } else if (finalData.start_date && finalData.end_date) {
       finalData.duration = countWorkingDays(finalData.start_date, finalData.end_date, workingDays, exceptions);
     }
 
@@ -457,12 +549,12 @@ export default function TasksPage() {
     finalData.predecessors = stringifyPreds(finalPredList);
 
     const volNum = Number(finalData.volume) || 0;
-    const modalPct = Number(Number(finalData.progress_percent).toFixed(2)) || 0;
+    const modalPct = Number((Number(finalData.progress_percent) || 0).toFixed(2));
     const prevPctRounded = Number((Number(currentTask?.progress_percent) || 0).toFixed(2));
     const prevVolNum = Number(currentTask?.volume) || 0;
     const isPctOrVolChanged =
       !currentTask?.id ||
-      Math.abs(modalPct - prevPctRounded) > 0.0001 ||
+      Math.abs(modalPct - prevPctRounded) > 0.009 ||
       Math.abs(volNum - prevVolNum) > 0.0001;
     const nextActualVol =
       !isPctOrVolChanged &&
@@ -472,10 +564,17 @@ export default function TasksPage() {
         ? Number(currentTask.actual_vol)
         : Number((volNum * (modalPct / 100)).toFixed(4));
 
+    const parsedDur = Number(finalData.duration);
+    const safeDuration = isMilestoneSave
+      ? 0
+      : Number.isFinite(parsedDur) && parsedDur >= 1
+      ? Math.round(parsedDur)
+      : 1;
+
     const saveData = {
       name: finalData.name,
       volume: volNum,
-      duration: Number(finalData.duration) || 1,
+      duration: safeDuration,
       start_date: finalData.start_date || null,
       end_date: finalData.end_date || null,
       progress_percent: modalPct,
@@ -511,7 +610,7 @@ export default function TasksPage() {
           return;
         }
 
-        await syncScheduleToDB(updatedTasks);
+        await syncScheduleToDB(updatedTasks, previousTasks);
         setTasks(sorted);
         persistTasksCache(sorted);
         setIsModalOpen(false);
@@ -541,7 +640,7 @@ export default function TasksPage() {
           if (cpmResult.success && Array.isArray(cpmResult.tasks)) updatedTasks = cpmResult.tasks;
 
           const sorted = sortByWbs(calculateEVM(updatedTasks, workingDays, exceptions));
-          await syncScheduleToDB(updatedTasks);
+          await syncScheduleToDB(updatedTasks, safeTasks);
           setTasks(sorted);
           persistTasksCache(sorted);
           setIsModalOpen(false);
@@ -809,13 +908,28 @@ export default function TasksPage() {
                           isSummary
                             ? 'Rollup Target (%) berbobot biaya/durasi dari sub-pekerjaan'
                             : t.has_baseline
-                            ? `Berdasarkan Baseline (${formatDateDisplay(t.baseline_start)} – ${formatDateDisplay(t.baseline_finish)})`
+                            ? `Berdasarkan Baseline (${formatDateDisplay(t.baseline_start)} – ${formatDateDisplay(t.baseline_finish)})${t.is_rescheduled_from_baseline ? ' • Jadwal aktif telah digeser dari Baseline' : ''}`
                             : 'Berdasarkan jadwal aktif (batas inklusif hari terakhir)'
                         }
                       >
-                        {isSummary && !t.has_summary_rollup
-                          ? '-'
-                          : `${(Number(t.smart_target) || 0).toFixed(1)}%`}
+                        {isSummary && !t.has_summary_rollup ? (
+                          '-'
+                        ) : (
+                          <div className="flex flex-col items-center leading-tight">
+                            <span>{(Number(t.smart_target) || 0).toFixed(1)}%</span>
+                            {!isSummary && t.has_baseline && t.baseline_finish && (
+                              <span
+                                className={`mt-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded ${
+                                  t.is_rescheduled_from_baseline
+                                    ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                    : 'text-slate-400'
+                                }`}
+                              >
+                                BL: {formatDateDisplay(t.baseline_finish)}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
 
                       <td className="p-3 text-center font-mono tabular-nums font-bold text-blue-600 bg-blue-50/20 border-r-2 border-blue-200">
@@ -928,11 +1042,11 @@ export default function TasksPage() {
                     <div className="grid grid-cols-3 gap-5">
                       <div>
                         <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Durasi (Hari)</label>
-                        <input type="number" name="duration" value={formData.duration || 1} onChange={handleChange} className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 outline-none transition-all tabular-nums font-bold text-slate-800" />
+                        <input type="number" name="duration" min="0" value={formData.is_milestone ? 0 : (formData.duration ?? 1)} onChange={handleChange} className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 outline-none transition-all tabular-nums font-bold text-slate-800" />
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Progres (%)</label>
-                        <input type="number" name="progress_percent" value={Number(formData.progress_percent || 0).toFixed(2)} onChange={handleChange} min="0" max="100" step="0.01" className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 outline-none transition-all tabular-nums font-bold text-slate-800" />
+                        <input type="number" name="progress_percent" value={formData.progress_percent ?? 0} onChange={handleChange} min="0" max="100" step="0.01" className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 outline-none transition-all tabular-nums font-bold text-slate-800" />
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Satuan</label>

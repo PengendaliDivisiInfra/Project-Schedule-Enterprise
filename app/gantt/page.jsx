@@ -5,6 +5,7 @@ import ClientGanttWrapper from '../../components/ClientGanttWrapper';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { updateProjectScheduleSecure, countWorkingDays } from '../../lib/scheduler';
 import { calculateProfessionalEVM } from '../../lib/evm';
+import { getLocalDateStr } from '@/lib/utils/field-progress';
 import { useProject } from '../../context/ProjectContext';
 import { AlertTriangle, BarChart3, Lock } from 'lucide-react';
 import { saveToCache, getFromCache } from '../../lib/utils/cache'; // IMPORT CACHE
@@ -119,8 +120,9 @@ export default function GanttPage() {
       if (taskData) {
         const uniqueTasks = Array.from(new Map(taskData.map(item => [item.wbs_code, item])).values());
         let formattedTasks = uniqueTasks.map(t => {
-          let calculatedDuration = Number(t.duration) || 1;
-          if (t.summary !== 'Yes' && t.start_date && t.end_date) {
+          const isMs = Boolean(t.is_milestone) || Number(t.duration) === 0;
+          let calculatedDuration = isMs ? 0 : (Number(t.duration) || 1);
+          if (!isMs && t.summary !== 'Yes' && t.start_date && t.end_date) {
             calculatedDuration = countWorkingDays(t.start_date, t.end_date, currentWorkingDays, currentExceptions);
           }
           return {
@@ -193,6 +195,7 @@ export default function GanttPage() {
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'calendars' }, scheduleSilentRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_exceptions' }, scheduleSilentRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'baselines' }, scheduleSilentRefresh)
       .subscribe();
 
     return () => {
@@ -239,7 +242,14 @@ export default function GanttPage() {
 
         if (activeProjectId) {
           saveToCache(`gantt_${activeProjectId}`, {
-            tasks: recalculated, relations, workingDays, exceptions, taskAssignments, resources
+            tasks: recalculated,
+            relations,
+            workingDays,
+            exceptions,
+            taskAssignments,
+            resources,
+            activeBaseline,
+            projectEndDate,
           });
         }
         emitToast('success', 'Perubahan jadwal berhasil disimpan.');
@@ -286,7 +296,14 @@ export default function GanttPage() {
 
       if (activeProjectId) {
         saveToCache(`gantt_${activeProjectId}`, {
-          tasks: calculatedTasks, relations, workingDays, exceptions, taskAssignments, resources
+          tasks: calculatedTasks,
+          relations,
+          workingDays,
+          exceptions,
+          taskAssignments,
+          resources,
+          activeBaseline,
+          projectEndDate,
         });
       }
       emitToast('success', 'Jadwal & CPM berhasil diperbarui.');
@@ -331,7 +348,7 @@ export default function GanttPage() {
         <div className="w-full bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
           <ClientGanttWrapper 
             tasks={tasks} relations={relations} taskAssignments={taskAssignments} resources={resources}
-            workingDays={workingDays} exceptions={exceptions} statusDate={new Date().toISOString().split('T')[0]}
+            workingDays={workingDays} exceptions={exceptions} statusDate={getLocalDateStr()}
             activeBaseline={activeBaseline} projectEndDate={projectEndDate}
             onInlineUpdate={handleInlineUpdate} onRefresh={fetchData}
           />

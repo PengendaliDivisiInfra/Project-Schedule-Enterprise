@@ -6,6 +6,8 @@ import { Folder, FileText, Pin, Settings, Calendar, SlidersHorizontal } from 'lu
 import ResourceHistogram from './ResourceHistogram';
 import { calculateResourceHistogram } from '../lib/histogramCalculator';
 import { calculateProfessionalEVM } from '../lib/evm';
+import { countWorkingDays, addWorkingDays, snapToWorkingDay, toDateStr } from '../lib/scheduler';
+import { getLocalDateStr } from '@/lib/utils/field-progress';
 
 const ROW_HEIGHT = 38;
 const BUFFER_SIZE = 10;
@@ -29,7 +31,7 @@ export default function AdvancedGantt({
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(600);
 
-  const [dataDate, setDataDate] = useState(statusDate || new Date().toISOString().split('T')[0]);
+  const [dataDate, setDataDate] = useState(statusDate || getLocalDateStr());
 
   useEffect(() => {
     setLocalTasks(
@@ -222,42 +224,7 @@ export default function AdvancedGantt({
 
   const fmtDate = (dateStr) => dateStr ? new Date(dateStr).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '-';
   
-  const formatDateForInput = (dateString) => {
-    if (!dateString) return '';
-    try { const d = new Date(dateString); return isNaN(d.getTime()) ? '' : d.toISOString().split('T')[0]; } catch (e) { return ''; }
-  };
-
-  const countWorkingDays = (startStr, endStr, workingDays, exceptions) => {
-    if (!startStr || !endStr) return 1;
-    let count = 0; let cur = new Date(startStr); const end = new Date(endStr);
-    cur.setHours(12,0,0,0); end.setHours(12,0,0,0);
-    while (cur <= end) {
-      if (workingDays.includes(cur.getDay()) && !exceptions.some(e => e.exception_date === cur.toISOString().split('T')[0])) count++;
-      cur.setDate(cur.getDate() + 1);
-    }
-    return Math.max(1, count);
-  };
-
-  const addWorkingDays = (startStr, daysToAdd, workingDays, exceptions) => {
-    if (!startStr) return '';
-    let currentDate = new Date(startStr); let added = 0;
-    currentDate.setHours(12,0,0,0);
-    while (!workingDays.includes(currentDate.getDay()) || exceptions.some(e => e.exception_date === currentDate.toISOString().split('T')[0])) currentDate.setDate(currentDate.getDate() + 1);
-    if (daysToAdd <= 1) return currentDate.toISOString().split('T')[0];
-    while (added < (daysToAdd - 1)) {
-      currentDate.setDate(currentDate.getDate() + 1);
-      if (workingDays.includes(currentDate.getDay()) && !exceptions.some(e => e.exception_date === currentDate.toISOString().split('T')[0])) added++;
-    }
-    return currentDate.toISOString().split('T')[0];
-  };
-
-  const snapToWorkingDay = (dateStr, workingDays, exceptions) => {
-    if (!dateStr) return '';
-    let d = new Date(dateStr);
-    d.setHours(12,0,0,0);
-    while (!workingDays.includes(d.getDay()) || exceptions.some(e => e.exception_date === d.toISOString().split('T')[0])) d.setDate(d.getDate() + 1);
-    return d.toISOString().split('T')[0];
-  };
+  const formatDateForInput = (dateString) => toDateStr(dateString) || '';
 
   const handleDateChange = (task, field, newValue) => {
     let startStr = field === 'start_date' ? newValue : task.start_date;
@@ -265,12 +232,12 @@ export default function AdvancedGantt({
     let newDuration = task.duration;
 
     if (field === 'start_date') {
-      startStr = snapToWorkingDay(startStr, workingDays, exceptions);
-      newDuration = Number(task.duration) || 1;
-      endStr = addWorkingDays(startStr, newDuration, workingDays, exceptions);
+      startStr = snapToWorkingDay(startStr, workingDays, exceptions, 1);
+      newDuration = task.is_milestone || Number(task.duration) === 0 ? 0 : (Number(task.duration) || 1);
+      endStr = newDuration === 0 ? startStr : addWorkingDays(startStr, Math.max(0, newDuration - 1), workingDays, exceptions);
     } else if (field === 'end_date') {
-      endStr = snapToWorkingDay(endStr, workingDays, exceptions);
-      newDuration = countWorkingDays(startStr, endStr, workingDays, exceptions);
+      endStr = snapToWorkingDay(endStr, workingDays, exceptions, 1);
+      newDuration = task.is_milestone ? 0 : countWorkingDays(startStr, endStr, workingDays, exceptions);
     }
 
     setLocalTasks(prev => {
@@ -298,10 +265,13 @@ export default function AdvancedGantt({
         if (t.id === taskId) {
           let updatedTask = { ...t, [field]: value };
           if (field === 'duration') {
-            let startStr = snapToWorkingDay(updatedTask.start_date, workingDays, exceptions);
-            const newEndDate = addWorkingDays(startStr, Number(value), workingDays, exceptions);
-            updatedTask.start_date = startStr; updatedTask.end_date = newEndDate;
-            onInlineUpdate(taskId, 'start_date', startStr); onInlineUpdate(taskId, 'end_date', newEndDate);
+            const startStr = snapToWorkingDay(updatedTask.start_date, workingDays, exceptions, 1);
+            const durVal = Math.max(0, Number(value) || 0);
+            const newEndDate = durVal === 0 ? startStr : addWorkingDays(startStr, Math.max(0, durVal - 1), workingDays, exceptions);
+            updatedTask.start_date = startStr;
+            updatedTask.end_date = newEndDate;
+            onInlineUpdate(taskId, 'start_date', startStr);
+            onInlineUpdate(taskId, 'end_date', newEndDate);
           }
           return updatedTask;
         }
@@ -550,7 +520,7 @@ export default function AdvancedGantt({
             </div>
 
             <div className="absolute top-0 bottom-0 border-l border-emerald-500 border-dashed z-10 pointer-events-none" style={{ left: getX(dataDate) }} title="Data Date"></div>
-            <div className="absolute top-0 bottom-0 border-l border-rose-500 z-10 pointer-events-none" style={{ left: getX(new Date().toISOString().split('T')[0]) }} title="Current Date"></div>
+            <div className="absolute top-0 bottom-0 border-l border-rose-500 z-10 pointer-events-none" style={{ left: getX(getLocalDateStr()) }} title="Current Date"></div>
             
             <svg className="absolute inset-0 pointer-events-none z-10" width={totalWidth} height={displayTasks.length * ROW_HEIGHT}>
               <defs>

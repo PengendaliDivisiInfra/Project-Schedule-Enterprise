@@ -29,6 +29,7 @@ import {
 import ComplianceWidget from '@/components/dashboard/ComplianceWidget';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { saveToCache, getFromCache } from '../../lib/utils/cache';
+import { computeProjectPortfolioSummary } from '../../lib/evm';
 
 function MiniSparkline({ values = [], stroke = '#b48a2c' }) {
   const clean = values.filter((v) => typeof v === 'number' && Number.isFinite(v));
@@ -114,7 +115,7 @@ export default function DashboardPage() {
       }
 
       try {
-        const [{ data: project }, { data: tasks }] = await Promise.all([
+        const [{ data: project }, taskResPrimary] = await Promise.all([
           supabase
             .from('projects')
             .select(
@@ -124,9 +125,17 @@ export default function DashboardPage() {
             .maybeSingle(),
           supabase
             .from('wbs_tasks')
-            .select('cost, progress_percent, summary')
+            .select('cost, volume, actual_vol, progress_percent, summary')
             .eq('project_id', activeProjectId),
         ]);
+        let tasks = taskResPrimary.data;
+        if (taskResPrimary.error && taskResPrimary.error.code === '42703') {
+          const fallbackTasks = await supabase
+            .from('wbs_tasks')
+            .select('cost, volume, progress_percent, summary')
+            .eq('project_id', activeProjectId);
+          tasks = fallbackTasks.data;
+        }
 
         let scurveData = [];
         try {
@@ -147,13 +156,9 @@ export default function DashboardPage() {
         let newCpi = null;
 
         if (tasks && tasks.length > 0) {
-          const leafTasks = tasks.filter((t) => t.summary !== 'Yes');
-          newBac = leafTasks.reduce((sum, t) => sum + (Number(t.cost) || 0), 0);
-          const totalWeightedCost = leafTasks.reduce(
-            (sum, t) => sum + (Number(t.cost) || 0) * ((Number(t.progress_percent) || 0) / 100),
-            0
-          );
-          newWeightedProgress = newBac > 0 ? (totalWeightedCost / newBac) * 100 : 0;
+          const portfolio = computeProjectPortfolioSummary(tasks);
+          newBac = portfolio.totalBAC;
+          newWeightedProgress = portfolio.actualPct;
 
           if (scurveData.length > 0) {
             const validData = scurveData.filter(

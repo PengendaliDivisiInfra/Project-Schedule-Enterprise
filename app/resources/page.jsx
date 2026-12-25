@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
-import { countWorkingDays } from '../../lib/scheduler';
+import { computeInclusiveRemainingDays } from '../../lib/evm';
 import { useProject } from '../../context/ProjectContext';
 import { Users, Search, Edit, Calculator, CheckCircle, XCircle, X, AlertTriangle, Info, HelpCircle, BarChart3, Filter, ShieldCheck, Settings2, Wand2, CalendarClock, ArrowRight, Loader2, HardHat, Truck, Package, BookOpen } from 'lucide-react';
 import { ResourceCostHeader, ResourceCostCells, useCostSummary } from '@/components/resource-plan/ResourceCostColumns';
@@ -100,26 +100,7 @@ function classifyResourceCategory(req) {
 
 
 function computeEffectiveRemainingDays(task, workingDays, exceptions) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const startDate = task?.start_date ? new Date(task.start_date) : null;
-  const endDate = task?.end_date ? new Date(task.end_date) : null;
-
-  if (startDate && endDate && !isNaN(startDate.getTime()) && !isNaN(endDate.getTime())) {
-    if (today >= endDate) {
-      return { sisaHari: 0, isOverdue: true };
-    }
-    if (today > startDate) {
-      const totalWorkingDays = countWorkingDays(startDate, endDate, workingDays, exceptions) || 1;
-      const elapsedWorkingDays = countWorkingDays(startDate, today, workingDays, exceptions);
-      const sisa = Math.max(0, totalWorkingDays - elapsedWorkingDays);
-      return { sisaHari: sisa, isOverdue: sisa === 0 };
-    }
-    const sisa = countWorkingDays(startDate, endDate, workingDays, exceptions);
-    return { sisaHari: Math.max(0, sisa), isOverdue: false };
-  }
-
-  return { sisaHari: Math.max(1, Number(task?.duration) || 1), isOverdue: false };
+  return computeInclusiveRemainingDays(task, workingDays, exceptions);
 }
 
 export default function ResourcesPage() {

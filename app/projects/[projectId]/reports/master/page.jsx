@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { updateProjectScheduleSecure, countWorkingDays } from '@/lib/scheduler';
-import { calculateProfessionalEVM } from '@/lib/evm';
+import { calculateProfessionalEVM, computeProjectPortfolioSummary } from '@/lib/evm';
 import { 
   Printer, ArrowLeft, Loader2, Settings, X, PieChart, Users, Package, Calendar 
 } from 'lucide-react';
@@ -399,8 +399,16 @@ export default function MasterReportPage() {
       if (task && Number(task.volume) > 0) {
         const proporsiSisa = task.sisa_vol / Number(task.volume);
         const sisaTotalKebutuhan = (Number(res.total_kebutuhan) || 0) * proporsiSisa;
-        const effectiveDays = task.sisa_hari > 0 ? task.sisa_hari : 1;
-        const targetHarian = task.sisa_hari > 0 ? (task.sisa_vol / task.sisa_hari) : 0;
+        const effectiveDays =
+          task.sisa_hari > 0
+            ? task.sisa_hari
+            : Math.max(1, Number(task.project_remaining_days) || 1);
+        const targetHarian =
+          Number(task.butuh_t_hr) > 0
+            ? Number(task.butuh_t_hr)
+            : task.sisa_vol > 0
+            ? task.sisa_vol / effectiveDays
+            : 0;
         const cat = classifyMasterResource(res.resource_type, res.resource_crew, res.satuan || res.unit);
         const uLower = String(res.satuan || res.unit || '').trim().toLowerCase();
         const isHourUnit = ['jam', 'hm', 'hour', 'jam kerja', 'jam alat'].includes(uLower);
@@ -675,13 +683,14 @@ export default function MasterReportPage() {
     return () => { supabase.removeChannel(channel); };
   }, [activeProjectId]);
 
-  const totalBAC = allTasks.reduce((sum, t) => sum + (Number(t.cost) || 0), 0);
-  const actualProgressCost = allTasks.reduce((sum, t) => sum + ((Number(t.cost) || 0) * (Number(t.progress_percent) || 0) / 100), 0);
-  const plannedProgressCost = allTasks.reduce((sum, t) => sum + ((Number(t.cost) || 0) * (Number(t.smart_target) || 0) / 100), 0);
-  
-  const actualPct = totalBAC > 0 ? (actualProgressCost / totalBAC) * 100 : 0;
-  const plannedPct = totalBAC > 0 ? (plannedProgressCost / totalBAC) * 100 : 0;
-  const varianPct = actualPct - plannedPct;
+  const portfolioSummary = computeProjectPortfolioSummary(allTasks);
+  const totalBAC = portfolioSummary.totalBAC;
+  const actualProgressCost = portfolioSummary.actualProgressCost;
+  const plannedProgressCost = portfolioSummary.plannedProgressCost;
+
+  const actualPct = portfolioSummary.actualPct;
+  const plannedPct = portfolioSummary.plannedPct;
+  const varianPct = portfolioSummary.varianPct;
 
   const handlePrint = async () => {
     if (isGeneratingPrint) return;

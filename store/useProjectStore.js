@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { supabase } from '../lib/supabase'; // Sesuaikan path
-import { recalculateSummaryRollups } from '../lib/evm';
+import { recalculateSummaryRollups, resolveEffectiveTaskProgress } from '../lib/evm';
 
 // Fungsi Debounce untuk mencegah spam query database
 const debounce = (func, wait) => {
@@ -15,27 +15,7 @@ const debounce = (func, wait) => {
 // Helper normalisasi properti EVM turunan agar payload Realtime tidak pernah memicu crash .toFixed()
 const normalizeTaskMetrics = (task, existingTask = null) => {
   const merged = existingTask ? { ...existingTask, ...task } : { ...task };
-  const vol = Number(merged.volume) || 0;
-  const progPct = Number(merged.progress_percent) || 0;
-  const hasExplicitActualVol =
-    merged.actual_vol !== null &&
-    merged.actual_vol !== undefined &&
-    merged.actual_vol !== '' &&
-    Number.isFinite(Number(merged.actual_vol));
-  const candidateActualVol = hasExplicitActualVol
-    ? Math.min(vol, Math.max(0, Number(merged.actual_vol)))
-    : null;
-  const isActualVolConsistent =
-    candidateActualVol !== null &&
-    vol > 0 &&
-    Math.abs((candidateActualVol / vol) * 100 - progPct) <= 0.02;
-
-  const actualVol = isActualVolConsistent
-    ? candidateActualVol
-    : vol * (progPct / 100);
-  const effectiveProgPct =
-    isActualVolConsistent && vol > 0 ? (actualVol / vol) * 100 : progPct;
-  const sisaVol = Math.max(0, vol - actualVol);
+  const { actualVol, effectiveProgPct, sisaVol } = resolveEffectiveTaskProgress(merged);
   const smartTarget = Number(merged.smart_target) || 0;
   const sisaHari =
     merged.sisa_hari_efektif !== undefined && merged.sisa_hari_efektif !== null

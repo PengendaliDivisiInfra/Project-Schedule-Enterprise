@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
-import { countWorkingDays } from '../../lib/scheduler';
+import { computeInclusiveRemainingDays, resolveEffectiveTaskProgress, allocateMaterialStockAcrossRequirements } from '../../lib/evm';
 import { useProject } from '../../context/ProjectContext';
 import { summarizeMaterialPlanForMobile } from '@/lib/utils/budget-control';
 import {
@@ -85,9 +85,6 @@ export default function MaterialsPage() {
         if (Array.isArray(excData)) cex = excData;
       }
 
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-
       const safeTasks = Array.isArray(tasks) ? tasks : [];
       const taskIds = safeTasks.map((t) => t.id).filter(Boolean);
 
@@ -129,7 +126,7 @@ export default function MaterialsPage() {
       if (safeTasks.length === 0 || safeData.length === 0) {
         setMaterials([]);
       } else {
-        const processedMat = safeData
+        const rawProcessedMat = safeData
           .filter((mat) => {
             const relTaskId = mat.task_id || mat.wbs_tasks?.id;
             if (relTaskId) return safeTasks.some((t) => t.id === relTaskId);
@@ -140,78 +137,38 @@ export default function MaterialsPage() {
             const task =
               safeTasks.find((t) => relTaskId && t.id === relTaskId) ||
               safeTasks.find((t) => t.wbs_code === mat.wbs_tasks?.wbs_code);
-            const stokTersedia =
-              Number(safeInventory.find((inv) => inv.hsd_id === mat.master_hsd?.id)?.stok_on_hand) || 0;
 
             if (task && Number(task.volume) > 0) {
-              const volTotal = Number(task.volume) || 0;
-              const progPct = Number(task.progress_percent) || 0;
-              const hasExplicitActual =
-                task.actual_vol !== null &&
-                task.actual_vol !== undefined &&
-                task.actual_vol !== '' &&
-                Number.isFinite(Number(task.actual_vol)) &&
-                Math.abs((Number(task.actual_vol) / volTotal) * 100 - progPct) <= 0.02;
-              const actualVol = hasExplicitActual
-                ? Math.min(volTotal, Math.max(0, Number(task.actual_vol)))
-                : volTotal * (progPct / 100);
-              const sisaVolume = Math.max(0, volTotal - actualVol);
+              const { volume: volTotal, sisaVol: sisaVolume } = resolveEffectiveTaskProgress(task);
+              const { sisaHari } = computeInclusiveRemainingDays(task, cwd, cex);
 
-              const startDt = task.start_date ? new Date(task.start_date) : null;
-              const endDt = task.end_date ? new Date(task.end_date) : null;
-              let sisaHari = Math.max(1, Number(task.duration) || 1);
-              if (startDt && endDt && !isNaN(startDt.getTime()) && !isNaN(endDt.getTime())) {
-                if (today >= endDt) {
-                  sisaHari = 0;
-                } else if (today > startDt) {
-                  const totalWorkingDays = countWorkingDays(startDt, endDt, cwd, cex) || 1;
-                  const elapsedWorkingDays = countWorkingDays(startDt, today, cwd, cex);
-                  sisaHari = Math.max(0, totalWorkingDays - elapsedWorkingDays);
-                } else {
-                  sisaHari = countWorkingDays(startDt, endDt, cwd, cex);
-                }
-              }
-
-              const proporsiSisa = sisaVolume / volTotal;
+              const proporsiSisa = volTotal > 0 ? sisaVolume / volTotal : 0;
               const sisaKebutuhanIdeal = (Number(mat.volume_requirement) || 0) * proporsiSisa;
               const sisaWaste = sisaKebutuhanIdeal * (mat.waste_factor || 0);
               const sisaTotalDibeli = sisaKebutuhanIdeal + sisaWaste;
-              const sisaPengadaan = Math.max(0, sisaTotalDibeli - stokTersedia);
-
-              const hargaSatuan = mat.master_hsd?.harga_dasar || 0;
-              const sisaEstimasiBiaya = sisaPengadaan * hargaSatuan;
-
-              const leadTimeDays = 14;
-              const isLeadTimeWarning = sisaPengadaan > 0 && sisaHari <= leadTimeDays;
 
               return {
                 ...mat,
-                stok_tersedia: stokTersedia,
                 sisa_volume: sisaVolume,
                 sisa_hari: sisaHari,
                 sisa_kebutuhan_ideal: sisaKebutuhanIdeal,
                 sisa_waste: sisaWaste,
                 sisa_total_dibeli: sisaTotalDibeli,
-                sisa_pengadaan: sisaPengadaan,
-                sisa_estimasi_biaya: sisaEstimasiBiaya,
-                lead_time_days: leadTimeDays,
-                is_lead_time_warning: isLeadTimeWarning,
+                lead_time_days: 14,
               };
             }
             return {
               ...mat,
-              stok_tersedia: stokTersedia,
               sisa_volume: 0,
               sisa_hari: 1,
               sisa_kebutuhan_ideal: 0,
               sisa_waste: 0,
               sisa_total_dibeli: 0,
-              sisa_pengadaan: 0,
-              sisa_estimasi_biaya: 0,
-              is_lead_time_warning: false,
+              lead_time_days: 14,
             };
           });
 
+        const processedMat = allocateMaterialStockAcrossRequirements(rawProcessedMat, safeInventory);
         setMaterials(processedMat);
       }
     } catch (error) {
