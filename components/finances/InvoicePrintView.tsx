@@ -5,6 +5,7 @@ import { Printer, FileText, Settings, Loader2 } from 'lucide-react';
 import { hitungSAK } from '@/lib/utils/sak-calculator';
 import { SignatureSettings } from '@/components/shared/SignatureSettings';
 import { resolveProjectBranding, buildEnterpriseSignatureHtml, buildQrAuthenticityStampHtml, escapePrintHtml } from '@/lib/utils/print-branding';
+import { exportDocumentPdf } from '@/lib/utils/pdf-export';
 import { supabase } from '@/lib/supabase';
 import { terbilang } from '@/lib/utils/terbilang';
 
@@ -279,22 +280,18 @@ export default function InvoicePrintView({ projectId, projectData, bappData, sho
         </html>
       `;
 
-      const res = await fetch('/api/generate-pdf', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ html: fullHtml, format: 'A4', isLandscape: false })
+      const pdfRes = await exportDocumentPdf({
+        html: fullHtml,
+        filename: `Invoice_${form.invoiceNumber.replace(/\//g, '_')}.pdf`,
+        format: 'A4',
+        isLandscape: false,
       });
-
-      if (!res.ok) throw new Error('Gagal generate PDF');
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Invoice_${form.invoiceNumber.replace(/\//g, '_')}.pdf`;
-      a.click();
-      window.URL.revokeObjectURL(url);
-      
-      showToast('Invoice berhasil disimpan dan diunduh', 'success');
+      showToast(
+        pdfRes.mode === 'server'
+          ? 'Invoice berhasil disimpan dan diunduh'
+          : 'Invoice disimpan — gunakan dialog cetak browser (Save as PDF).',
+        'success'
+      );
 
     } catch (error: any) {
       showToast(error.message, 'error');

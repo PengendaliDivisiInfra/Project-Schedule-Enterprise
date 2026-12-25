@@ -13,6 +13,7 @@ import {
 import { MoneyText } from '@/components/ui/MoneyText';
 import { supabase } from '@/lib/supabase';
 import { terbilang } from '@/lib/utils/terbilang';
+import { exportDocumentPdf } from '@/lib/utils/pdf-export';
 
 interface BAOPViewProps {
   projectId: string;
@@ -198,23 +199,12 @@ export function BAOPView({ projectId, spks, onSuccess, showToast }: BAOPViewProp
         </html>
       `;
 
-      const res = await fetch('/api/generate-pdf', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ html: fullHtml, format: 'A4', isLandscape: false }),
+      await exportDocumentPdf({
+        html: fullHtml,
+        filename: `BAOP_${form.nomorBAOP.replace(/\//g, '_')}.pdf`,
+        format: 'A4',
+        isLandscape: false,
       });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => null);
-        throw new Error(errData?.error || 'Gagal generate PDF dari server');
-      }
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `BAOP_${form.nomorBAOP.replace(/\//g, '_')}.pdf`;
-      a.click();
-      window.URL.revokeObjectURL(url);
 
       showToast(
         isReprint ? 'PDF berhasil diunduh' : 'BAOP berhasil disimpan & diunduh',

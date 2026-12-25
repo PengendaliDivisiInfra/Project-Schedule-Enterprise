@@ -5,6 +5,7 @@ import { getCashFlowForecast, CashFlowForecastData } from '@/lib/services/cashfl
 import { Loader2, TrendingUp, AlertTriangle, Printer, FileText, Settings, CheckCircle2, X } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { supabase } from '@/lib/supabase';
+import { exportDocumentPdf } from '@/lib/utils/pdf-export';
 
 export default function CashFlowForecastView({ projectId }: { projectId: string }) {
   const [data, setData] = useState<CashFlowForecastData | null>(null);
@@ -282,20 +283,15 @@ export default function CashFlowForecastView({ projectId }: { projectId: string 
         </html>
       `;
 
-      const res = await fetch('/api/generate-pdf', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ html, format: 'A4', isLandscape: true }) // Landscape!
+      const pdfRes = await exportDocumentPdf({
+        html,
+        filename: `CashFlowForecast_${projectData?.name || 'Proyek'}.pdf`,
+        format: 'A4',
+        isLandscape: true,
       });
-
-      if (!res.ok) throw new Error('Gagal generate PDF');
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `CashFlowForecast_${projectData?.name || 'Proyek'}.pdf`;
-      a.click();
-      window.URL.revokeObjectURL(url);
+      if (pdfRes.mode === 'browser-fallback') {
+        showToast('success', 'Dialihkan ke dialog cetak PDF browser (A4 Landscape).');
+      }
 
     } catch (err: any) {
       console.error(err);

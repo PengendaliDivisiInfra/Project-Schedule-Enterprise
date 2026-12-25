@@ -11,6 +11,7 @@ import { terbilang } from '@/lib/utils/terbilang';
 import { SignatureSettings } from '@/components/shared/SignatureSettings';
 import { SignatureItem } from '@/lib/types/subcon';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
+import { exportDocumentPdf } from '@/lib/utils/pdf-export';
 import { PrintAuthenticityStamp } from '@/components/ui/PrintAuthenticityStamp';
 import LoadingSpinner from '@/components/LoadingSpinner';
 
@@ -255,13 +256,12 @@ export function KwitansiView({ projectId, projectData, spks, showToast }: { proj
           <body><div class="container">${htmlContent}</div></body>
         </html>
       `;
-      const res = await fetch('/api/generate-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ html: fullHtml, format: 'A4', isLandscape: true }) });
-      if (!res.ok) throw new Error('Gagal generate PDF');
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = `Kwitansi_${form.receipt_number.replace(/\//g, '_')}.pdf`;
-      a.click(); window.URL.revokeObjectURL(url);
+      await exportDocumentPdf({
+        html: fullHtml,
+        filename: `Kwitansi_${form.receipt_number.replace(/\//g, '_')}.pdf`,
+        format: 'A4',
+        isLandscape: true,
+      });
     } catch (error: any) {
       showToast(error.message, 'error');
     } finally {

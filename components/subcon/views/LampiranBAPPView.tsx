@@ -8,6 +8,7 @@ import { MoneyText } from '@/components/ui/MoneyText';
 import { SignatureItem } from '@/lib/types/subcon';
 import { SignatureSettings } from '@/components/shared/SignatureSettings';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
+import { exportDocumentPdf } from '@/lib/utils/pdf-export';
 
 export function LampiranBAPPView({ projectId, spks, showToast }: { projectId: string, spks: any[], showToast: any }) {
   const [loading, setLoading] = useState(false);
@@ -160,15 +161,12 @@ export function LampiranBAPPView({ projectId, spks, showToast }: { projectId: st
           <body><div class="container">${htmlContent}</div></body>
         </html>
       `;
-      const res = await fetch('/api/generate-pdf', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ html: fullHtml, format: 'A3', isLandscape: true })
+      await exportDocumentPdf({
+        html: fullHtml,
+        filename: `Lampiran_BAPP_${(selectedBapp?.bapp_number || 'DOC').replace(/\//g, '_')}.pdf`,
+        format: 'A3',
+        isLandscape: true,
       });
-      if (!res.ok) throw new Error('Gagal generate PDF');
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = `Lampiran_BAPP_${selectedBapp?.bapp_number.replace(/\//g, '_')}.pdf`;
-      a.click(); window.URL.revokeObjectURL(url);
     } catch (error: any) {
       showToast(error.message, 'error');
     } finally {

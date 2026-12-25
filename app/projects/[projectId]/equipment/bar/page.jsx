@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { resolveProjectBranding, buildEnterpriseSignatureHtml } from '@/lib/utils/print-branding';
+import { exportDocumentPdf } from '@/lib/utils/pdf-export';
 import { FileText, Printer, Loader2, CheckCircle2, AlertTriangle, Droplets, TrendingUp, Calculator, Search, CheckCircle, XCircle, Wallet, Ban } from 'lucide-react';
 import { generateBarData, saveBarToDB, getBarHistory, approveBarToDB, payBarToDB, voidBarToDB } from '@/lib/services/equipment.service';
 
@@ -80,24 +81,21 @@ export default function BarPage({ params }) {
 
       const htmlContent = generateBarHTML(previewData, projectData, userData);
 
-      const res = await fetch('/api/generate-pdf', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ html: htmlContent, format: 'A4', isLandscape: false, scale: 1 })
-      });
-
-      if (!res.ok) throw new Error('Gagal generate PDF');
-
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
       const safeStartDate = form.start_date.replace(/-/g, '');
       const safeEndDate = form.end_date.replace(/-/g, '');
-      a.download = `BAR_Alat_${previewData.contract?.contract_number || 'DOC'}_${safeStartDate}_${safeEndDate}.pdf`;
-      a.click();
-      window.URL.revokeObjectURL(url);
-      showToast('BAR disimpan & PDF diunduh.', 'success');
+      const pdfRes = await exportDocumentPdf({
+        html: htmlContent,
+        filename: `BAR_Alat_${previewData.contract?.contract_number || 'DOC'}_${safeStartDate}_${safeEndDate}.pdf`,
+        format: 'A4',
+        isLandscape: false,
+        scale: 1,
+      });
+      showToast(
+        pdfRes.mode === 'server'
+          ? 'BAR disimpan & PDF diunduh.'
+          : 'BAR disimpan — gunakan dialog cetak browser (Save as PDF).',
+        'success'
+      );
       setPreviewData(null);
       await fetchInitialData();
     } catch (err) {

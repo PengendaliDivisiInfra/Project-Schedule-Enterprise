@@ -200,13 +200,16 @@ app.post('/generate-pdf', async (req, res) => {
       }
     });
 
-    // Gunakan setContent langsung di memori (TANPA menulis temp file / navigasi file://)
+    // Gunakan setContent langsung di memori (domcontentloaded + bounded wait agar tidak hang 55s)
     await page.setContent(safeHtml, {
-      waitUntil: 'networkidle0',
-      timeout: 60000,
+      waitUntil: 'domcontentloaded',
+      timeout: 45000,
     });
 
-    await page.evaluateHandle('document.fonts.ready');
+    await Promise.race([
+      page.evaluateHandle('document.fonts.ready'),
+      new Promise((r) => setTimeout(r, 5000)),
+    ]);
     await page.evaluate(async () => {
       const images = Array.from(document.querySelectorAll('img'));
       await Promise.all(

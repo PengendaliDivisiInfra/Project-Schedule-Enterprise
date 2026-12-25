@@ -8,6 +8,7 @@ import { BPUTKData, BPUTKItem, SignatureItem } from '@/lib/types/subcon';
 import { MoneyText } from '@/components/ui/MoneyText';
 import { SignatureSettings } from '@/components/shared/SignatureSettings';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
+import { exportDocumentPdf } from '@/lib/utils/pdf-export';
 import { supabase } from '@/lib/supabase';
 
 interface BPUTKViewProps {
@@ -324,18 +325,12 @@ export function BPUTKView({ projectId, spks, showToast }: BPUTKViewProps) {
         </html>
       `;
 
-      const res = await fetch('/api/generate-pdf', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ html: fullHtml, format: 'A3', isLandscape: true })
+      await exportDocumentPdf({
+        html: fullHtml,
+        filename: `BPUTK_${form.nomorBPUTK.replace(/\//g, '_')}.pdf`,
+        format: 'A3',
+        isLandscape: true,
       });
-
-      if (!res.ok) throw new Error('Gagal generate PDF dari server');
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `BPUTK_${form.nomorBPUTK.replace(/\//g, '_')}.pdf`;
-      a.click();
-      window.URL.revokeObjectURL(url);
 
       showToast(isReprint ? 'PDF berhasil diunduh' : 'BPUTK berhasil disimpan & diunduh', 'success');
     } catch (err: any) {
@@ -554,7 +549,7 @@ export function BPUTKView({ projectId, spks, showToast }: BPUTKViewProps) {
                                  onChange={(e) => handleVolumeChange(item.id, e.target.value)}
                                  placeholder="0"
                                />
-                               {isOver && <div className="text-[7px] text-red-600 font-bold mt-1">⚠️ Melebihi Sisa ({item.volSisa})</div>}
+                               {isOver && <div className="text-[7px] text-red-700 font-bold mt-1 uppercase">[OVER] Melebihi Sisa ({item.volSisa})</div>}
                              </>
                           )}
                         </div>

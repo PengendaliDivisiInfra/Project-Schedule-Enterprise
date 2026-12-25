@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr';
 import { createClient, type User } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { normalizePdfServiceUrl } from '@/lib/utils/pdf-export';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -73,18 +74,11 @@ export async function POST(req: Request) {
       );
     }
 
-    let PDF_SERVICE_URL = process.env.PDF_SERVICE_URL;
+    const PDF_SERVICE_URL = normalizePdfServiceUrl(process.env.PDF_SERVICE_URL || '');
     if (!PDF_SERVICE_URL) {
       throw new Error(
         'PDF_SERVICE_URL belum diset di Environment Variables Vercel (Production/Preview).'
       );
-    }
-
-    if (!PDF_SERVICE_URL.startsWith('http')) {
-      PDF_SERVICE_URL = `https://${PDF_SERVICE_URL}`;
-    }
-    if (PDF_SERVICE_URL.endsWith('/')) {
-      PDF_SERVICE_URL = PDF_SERVICE_URL.slice(0, -1);
     }
 
     const payloadToRailway: Record<string, any> = {

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { resolveProjectBranding, buildEnterpriseSignatureHtml, buildQrAuthenticityStampHtml, escapePrintHtml } from '@/lib/utils/print-branding';
+import { exportDocumentPdf } from '@/lib/utils/pdf-export';
 import { Printer, FileText, Loader2, Calendar, Settings, Info } from 'lucide-react';
 
 interface CashFlowCategory {
@@ -434,22 +435,17 @@ export default function CashFlowStatementView({ projectId }: { projectId: string
         </html>
       `;
 
-      const res = await fetch('/api/generate-pdf', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ html, format: 'A4', isLandscape: false })
+      await exportDocumentPdf({
+        html,
+        filename: `CashFlow_${project?.name || 'Proyek'}_${startDate}.pdf`,
+        format: 'A4',
+        isLandscape: false,
       });
-
-      if (!res.ok) throw new Error('Gagal generate PDF');
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `CashFlow_${project?.name || 'Proyek'}_${startDate}.pdf`;
-      a.click();
-      window.URL.revokeObjectURL(url);
-
     } catch (err: any) {
       console.error(err);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'error', message: err?.message || 'Gagal mencetak Arus Kas.' } }));
+      }
     } finally {
       setIsPrinting(false);
     }

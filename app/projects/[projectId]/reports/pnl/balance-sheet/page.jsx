@@ -10,6 +10,7 @@ import {
   softDeleteBalanceSheetSnapshot 
 } from '@/lib/services/balance-sheet.service';
 import { resolveProjectBranding, buildEnterpriseSignatureHtml, buildQrAuthenticityStampHtml } from '@/lib/utils/print-branding';
+import { exportDocumentPdf } from '@/lib/utils/pdf-export';
 import LoadingSpinner from '@/components/LoadingSpinner';
 
 export default function BalanceSheetPage() {
@@ -346,19 +347,15 @@ export default function BalanceSheetPage() {
         </html>
       `;
 
-      const res = await fetch('/api/generate-pdf', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ html, format: 'A4', isLandscape: false })
+      const pdfRes = await exportDocumentPdf({
+        html,
+        filename: `Neraca_${project?.name || 'Proyek'}_${asOfDate}.pdf`,
+        format: 'A4',
+        isLandscape: false,
       });
-
-      if (!res.ok) throw new Error('Gagal generate PDF');
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Neraca_${project?.name || 'Proyek'}_${asOfDate}.pdf`;
-      a.click();
-      window.URL.revokeObjectURL(url);
+      if (pdfRes.mode === 'browser-fallback') {
+        showToast('Dialihkan ke dialog cetak PDF browser (A4 Portrait).', 'success');
+      }
 
     } catch (err) {
       showToast(err.message, 'error');

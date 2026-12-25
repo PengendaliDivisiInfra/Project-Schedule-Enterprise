@@ -4,6 +4,8 @@ import { supabase } from '../../../lib/supabase';
 import LoadingSpinner from '../../../components/LoadingSpinner';
 import { useProject } from '../../../context/ProjectContext';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
+import { PrintAuthenticityStamp } from '@/components/ui/PrintAuthenticityStamp';
+import { calculateProfessionalEVM } from '@/lib/evm';
 import { getLocalDateStr } from '@/lib/utils/field-progress';
 import { Printer } from 'lucide-react';
 
@@ -12,6 +14,9 @@ export default function WeeklyReportPage() {
   const [tasks, setTasks] = useState([]);
   const [records, setRecords] = useState([]);
   const [projectInfo, setProjectInfo] = useState({});
+  const [workingDays, setWorkingDays] = useState([1, 2, 3, 4, 5]);
+  const [exceptions, setExceptions] = useState([]);
+  const [activeBaseline, setActiveBaseline] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const [dateStart, setDateStart] = useState(() => getLocalDateStr(new Date(), -7));
@@ -47,8 +52,41 @@ export default function WeeklyReportPage() {
         }
       }
 
-      // Ambil Data Tasks
-      const { data: tData } = await supabase.from('wbs_tasks').select(`id, name, wbs_code, summary, volume, cost, mata_varian, ahsp_templates(unit)`).eq('project_id', activeProjectId).order('wbs_code');
+      // Ambil Kalender Kerja, Baseline Aktif, & Data Tasks
+      const [calRes, baselineRes, taskRes] = await Promise.all([
+        supabase.from('calendars').select('id, work_days').eq('project_id', activeProjectId).maybeSingle(),
+        supabase
+          .from('baselines')
+          .select('id, name, data, created_at')
+          .eq('project_id', activeProjectId)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from('wbs_tasks')
+          .select(`id, name, wbs_code, summary, volume, actual_vol, progress_percent, cost, start_date, end_date, duration, satuan_hsd, mata_varian, ahsp_templates(unit)`)
+          .eq('project_id', activeProjectId)
+          .order('wbs_code'),
+      ]);
+
+      let cwd = [1, 2, 3, 4, 5];
+      let cex = [];
+      if (calRes.data) {
+        if (calRes.data.work_days) {
+          const parsedDays = String(calRes.data.work_days).split(',').map(Number).filter((n) => !Number.isNaN(n));
+          if (parsedDays.length > 0) cwd = parsedDays;
+        }
+        const { data: excData } = await supabase
+          .from('calendar_exceptions')
+          .select('exception_date, description')
+          .eq('calendar_id', calRes.data.id);
+        if (Array.isArray(excData)) cex = excData;
+      }
+      setWorkingDays(cwd);
+      setExceptions(cex);
+      setActiveBaseline(!baselineRes.error && baselineRes.data ? baselineRes.data : null);
+
+      const tData = taskRes.data;
       if (Array.isArray(tData)) {
         const uniqueTasks = Array.from(new Map(tData.map(item => [item.wbs_code, item])).values());
 
@@ -65,7 +103,7 @@ export default function WeeklyReportPage() {
             ...task,
             wbs_code: code,
             isSummary: hasChildren || task.summary === 'Yes',
-            satuan_hsd: task.ahsp_templates?.unit || 'unit',
+            satuan_hsd: task.satuan_hsd || task.ahsp_templates?.unit || 'unit',
             volume: Number(task.volume) || 0,
             cost: Number(task.cost) || 0
           };
@@ -103,34 +141,69 @@ export default function WeeklyReportPage() {
   }, [projectInfo.contract_start, dateStart]);
 
   const reportData = useMemo(() => {
-    // ⚠️ PERBAIKAN: Hitung Total RAB hanya dari Leaf Task (isSummary === false)
+    // Hitung Total RAB hanya dari Leaf Task (isSummary === false)
     const totalRABFromWBS = tasks.filter(t => !t.isSummary).reduce((sum, t) => sum + Number(t.cost), 0);
     const contractValue = Number(projectInfo.contract_value) > 0 ? Number(projectInfo.contract_value) : totalRABFromWBS;
+
+    const evmEval = calculateProfessionalEVM(tasks, {
+      workingDays,
+      exceptions,
+      baseline: activeBaseline,
+      projectEndDate: projectInfo.end_date || null,
+      referenceDate: dateEnd,
+    });
+    const evmById = new Map(evmEval.map((item) => [item.id, item]));
 
     const rows = tasks.map(t => {
       const isSummary = t.isSummary;
       const taskRecords = records.filter(r => r.task_id === t.id);
 
-      const volSdIni = taskRecords.filter(r => new Date(r.record_date) <= new Date(dateEnd)).reduce((sum, r) => sum + (Number(r.completed_volume) || 0), 0);
-      const volLalu = taskRecords.filter(r => new Date(r.record_date) <= new Date(prevDateEnd)).reduce((sum, r) => sum + (Number(r.completed_volume) || 0), 0);
-      const volMingguIni = taskRecords.filter(r => new Date(r.record_date) >= new Date(dateStart) && new Date(r.record_date) <= new Date(dateEnd)).reduce((sum, r) => sum + (Number(r.completed_volume) || 0), 0);
+      const volSdIni = taskRecords
+        .filter(r => String(r.record_date || '').slice(0, 10) <= dateEnd)
+        .reduce((sum, r) => sum + (Number(r.completed_volume) || 0), 0);
+      const volLalu = taskRecords
+        .filter(r => String(r.record_date || '').slice(0, 10) <= prevDateEnd)
+        .reduce((sum, r) => sum + (Number(r.completed_volume) || 0), 0);
+      const volMingguIni = taskRecords
+        .filter(r => {
+          const d = String(r.record_date || '').slice(0, 10);
+          return d >= dateStart && d <= dateEnd;
+        })
+        .reduce((sum, r) => sum + (Number(r.completed_volume) || 0), 0);
 
       const hargaSatuan = t.volume > 0 ? (t.cost / t.volume) : 0;
-      
+
       const bobotKontrak = contractValue > 0 && !isSummary ? (t.cost / contractValue) * 100 : 0;
       const bobotLalu = contractValue > 0 && !isSummary ? ((volLalu * hargaSatuan) / contractValue) * 100 : 0;
       const bobotMingguIni = contractValue > 0 && !isSummary ? ((volMingguIni * hargaSatuan) / contractValue) * 100 : 0;
       const bobotSdIni = contractValue > 0 && !isSummary ? ((volSdIni * hargaSatuan) / contractValue) * 100 : 0;
 
+      const evmRow = evmById.get(t.id);
+      const targetTaskPct = Number(evmRow?.smart_target) || 0;
+      const bobotTargetKurvaS = !isSummary ? bobotKontrak * (targetTaskPct / 100) : 0;
+      const deviasiBobot = !isSummary ? bobotSdIni - bobotTargetKurvaS : 0;
+
       return {
-        ...t, isSummary, volSdIni, volLalu, volMingguIni, hargaSatuan,
-        bobotKontrak, bobotLalu, bobotMingguIni, bobotSdIni
+        ...t,
+        isSummary,
+        volSdIni,
+        volLalu,
+        volMingguIni,
+        hargaSatuan,
+        bobotKontrak,
+        bobotLalu,
+        bobotMingguIni,
+        bobotSdIni,
+        bobotTargetKurvaS,
+        deviasiBobot,
       };
     });
 
-    const totalPctKumulatif = contractValue > 0 ? (rows.reduce((sum, r) => sum + (r.isSummary ? 0 : r.bobotSdIni), 0)) : 0;
-    return { rows, contractValue, totalPctKumulatif };
-  }, [tasks, records, dateStart, dateEnd, prevDateStart, prevDateEnd, projectInfo.contract_value]);
+    const totalPctKumulatif = rows.reduce((sum, r) => sum + (r.isSummary ? 0 : r.bobotSdIni), 0);
+    const totalTargetKurvaS = rows.reduce((sum, r) => sum + (r.isSummary ? 0 : r.bobotTargetKurvaS), 0);
+    const totalDeviasi = totalPctKumulatif - totalTargetKurvaS;
+    return { rows, contractValue, totalPctKumulatif, totalTargetKurvaS, totalDeviasi };
+  }, [tasks, records, dateStart, dateEnd, prevDateStart, prevDateEnd, projectInfo.contract_value, projectInfo.end_date, workingDays, exceptions, activeBaseline]);
 
   const branding = resolveProjectBranding(projectInfo);
 
@@ -236,9 +309,9 @@ export default function WeeklyReportPage() {
                     <td className="border border-black p-0.5 text-right">{isSummary ? '' : `Rp ${(row.volSdIni * row.hargaSatuan).toLocaleString('id-ID')}`}</td>
                     <td className="border border-black p-0.5 text-center">{isSummary ? '' : row.bobotSdIni.toFixed(2)}%</td>
 
-                    <td className="border border-black p-0.5 text-center">{isSummary ? '' : `0%`}</td>
-                    <td className={`border border-black p-0.5 text-center font-bold`}>
-                      {isSummary ? '' : `0%`}
+                    <td className="border border-black p-0.5 text-center">{isSummary ? '' : `${row.bobotTargetKurvaS.toFixed(2)}%`}</td>
+                    <td className={`border border-black p-0.5 text-center font-bold ${!isSummary && row.deviasiBobot < 0 ? 'text-red-700' : !isSummary && row.deviasiBobot > 0 ? 'text-emerald-700' : ''}`}>
+                      {isSummary ? '' : `${row.deviasiBobot > 0 ? '+' : ''}${row.deviasiBobot.toFixed(2)}%`}
                     </td>
                   </tr>
                 );
@@ -252,8 +325,10 @@ export default function WeeklyReportPage() {
                 <td className="border border-black p-1 text-center">{reportData.rows.reduce((sum, r) => sum + (r.isSummary ? 0 : r.bobotMingguIni), 0).toFixed(2)}%</td>
                 <td className="border border-black p-1 text-center" colSpan={2}></td>
                 <td className="border border-black p-1 text-center text-blue-700 text-xs">{reportData.totalPctKumulatif.toFixed(2)}%</td>
-                <td className="border border-black p-1 text-center">-</td>
-                <td className="border border-black p-1 text-center">-</td>
+                <td className="border border-black p-1 text-center">{reportData.totalTargetKurvaS.toFixed(2)}%</td>
+                <td className={`border border-black p-1 text-center ${reportData.totalDeviasi < 0 ? 'text-red-700' : 'text-emerald-700'}`}>
+                  {reportData.totalDeviasi > 0 ? '+' : ''}{reportData.totalDeviasi.toFixed(2)}%
+                </td>
               </tr>
             </tbody>
           </table>
@@ -281,6 +356,15 @@ export default function WeeklyReportPage() {
               <p className="text-[9px] text-slate-600 mt-0.5" contentEditable suppressContentEditableWarning>Pemilik Proyek (PPK)</p>
             </div>
           </div>
+
+          <PrintAuthenticityStamp
+            docType="LAPORAN MINGGUAN PROGRESS FISIK"
+            docNumber={`LM-${dateStart}_${dateEnd}`}
+            companyName={branding.companyName}
+            projectName={projectInfo.name || 'Proyek Konstruksi'}
+            issuedAt={new Date().toLocaleDateString('id-ID')}
+            amountLabel={`Kumulatif ${reportData.totalPctKumulatif.toFixed(2)}% vs Target ${reportData.totalTargetKurvaS.toFixed(2)}%`}
+          />
         </div>
       </div>
     </>

@@ -13,6 +13,7 @@ import {
 import { hitungSAK } from '@/lib/utils/sak-calculator';
 import { BAPPData, SignatureItem } from '@/lib/types/subcon';
 import { MoneyText } from '@/components/ui/MoneyText';
+import { exportDocumentPdf } from '@/lib/utils/pdf-export';
 import { SignatureSettings } from '@/components/shared/SignatureSettings';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
 import { PrintAuthenticityStamp } from '@/components/ui/PrintAuthenticityStamp';
@@ -299,23 +300,12 @@ export function BAPPView({ projectId, spks, showToast, onSuccess }: BAPPViewProp
         </html>
       `;
 
-      const res = await fetch('/api/generate-pdf', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ html: fullHtml, format: 'A4', isLandscape: true }),
+      await exportDocumentPdf({
+        html: fullHtml,
+        filename: `BAPP_${form.nomorBAPP.replace(/\//g, '_')}.pdf`,
+        format: 'A4',
+        isLandscape: true,
       });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => null);
-        throw new Error(errData?.error || 'Gagal generate PDF dari server');
-      }
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `BAPP_${form.nomorBAPP.replace(/\//g, '_')}.pdf`;
-      a.click();
-      window.URL.revokeObjectURL(url);
 
       showToast(
         isReprint ? 'PDF berhasil diunduh' : 'BAPP berhasil disimpan & BPUTK dikunci',

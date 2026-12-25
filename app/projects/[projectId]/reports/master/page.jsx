@@ -6,6 +6,8 @@ import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { updateProjectScheduleSecure, countWorkingDays } from '@/lib/scheduler';
 import { calculateProfessionalEVM, computeProjectPortfolioSummary } from '@/lib/evm';
+import { resolveProjectBranding, buildQrAuthenticityStampHtml } from '@/lib/utils/print-branding';
+import { exportDocumentPdf } from '@/lib/utils/pdf-export';
 import { 
   Printer, ArrowLeft, Loader2, Settings, X, PieChart, Users, Package, Calendar 
 } from 'lucide-react';
@@ -303,24 +305,25 @@ export default function MasterReportPage() {
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [isGeneratingPrint, setIsGeneratingPrint] = useState(false);
   
-  const [watermarkText, setWatermarkText] = useState('DRAFT'); 
+  const [watermarkText, setWatermarkText] = useState('FINAL');
+  const [activeBaselineName, setActiveBaselineName] = useState('');
 
   const [printConfig, setPrintConfig] = useState({
-    timescale: 'Bulanan', 
-    dateFrom: '', 
+    timescale: 'Bulanan',
+    dateFrom: '',
     dateTo: '',
-    showSignatures: true, 
+    showSignatures: true,
     showLegend: true,
-    dibuatNama: 'Budi Santoso, ST', 
-    dibuatJabatan: 'Site Engineer', 
-    dibuatInstansi: 'PT. Kontraktor Pelaksana',
-    diperiksaNama: 'Andi Wijaya, ST', 
-    diperiksaJabatan: 'Team Leader', 
-    diperiksaInstansi: 'PT. Konsultan Supervisi',
-    disetujuiNama: 'Ir. Hendra Kusuma, MT', 
-    disetujuiJabatan: 'PPK / Direksi', 
-    disetujuiInstansi: 'Kementerian PUPR', 
-    disetujuiNip: '19800000 200500 1 000'
+    dibuatNama: '',
+    dibuatJabatan: 'Site Engineer',
+    dibuatInstansi: '',
+    diperiksaNama: '',
+    diperiksaJabatan: 'Team Leader',
+    diperiksaInstansi: 'Konsultan Supervisi',
+    disetujuiNama: '',
+    disetujuiJabatan: 'PPK / Direksi Pekerjaan',
+    disetujuiInstansi: 'Pemilik Pekerjaan',
+    disetujuiNip: '',
   });
 
   const recalculateRollupDates = (tasks) => {
@@ -500,6 +503,24 @@ export default function MasterReportPage() {
 
       if (projRes.data) {
         setProjectInfo(projRes.data);
+        const resolvedBrand = resolveProjectBranding(projRes.data);
+        setPrintConfig((prev) => ({
+          ...prev,
+          dibuatNama: prev.dibuatNama || resolvedBrand.picName || '( .................................... )',
+          dibuatJabatan: prev.dibuatJabatan || resolvedBrand.picTitle || 'Site Engineer',
+          dibuatInstansi: prev.dibuatInstansi || resolvedBrand.companyName || 'Kontraktor Pelaksana',
+          diperiksaNama: prev.diperiksaNama || '( .................................... )',
+          diperiksaInstansi:
+            prev.diperiksaInstansi && prev.diperiksaInstansi !== 'Konsultan Supervisi'
+              ? prev.diperiksaInstansi
+              : resolvedBrand.consultantName || 'Konsultan Supervisi',
+          disetujuiNama: prev.disetujuiNama || projRes.data.ppk_name || '( .................................... )',
+          disetujuiInstansi:
+            prev.disetujuiInstansi && prev.disetujuiInstansi !== 'Pemilik Pekerjaan'
+              ? prev.disetujuiInstansi
+              : resolvedBrand.ownerName || 'Pemilik Pekerjaan',
+          disetujuiNip: prev.disetujuiNip || projRes.data.ppk_nip || '',
+        }));
         if (projRes.data.working_days && Array.isArray(projRes.data.working_days) && projRes.data.working_days.length > 0) {
           cwd = projRes.data.working_days.map(Number);
         }
@@ -531,6 +552,7 @@ export default function MasterReportPage() {
         if (engineResult.success && Array.isArray(engineResult.tasks)) { finalTasks = engineResult.tasks; }
         const fixedTasks = recalculateRollupDates(finalTasks);
         const loadedBaseline = !baselineRes.error && baselineRes.data ? baselineRes.data : null;
+        setActiveBaselineName(loadedBaseline?.name || '');
         processedTasks = calculateEVM(fixedTasks, cwd, cex, loadedBaseline, projRes.data?.end_date || null);
         setAllTasks(processedTasks);
       }
@@ -683,6 +705,7 @@ export default function MasterReportPage() {
     return () => { supabase.removeChannel(channel); };
   }, [activeProjectId]);
 
+  const branding = resolveProjectBranding(projectInfo);
   const portfolioSummary = computeProjectPortfolioSummary(allTasks);
   const totalBAC = portfolioSummary.totalBAC;
   const actualProgressCost = portfolioSummary.actualProgressCost;
@@ -739,168 +762,160 @@ export default function MasterReportPage() {
       }
       if (pdfScale < 0.5) pdfScale = 0.5; 
 
+      const showDraftWatermark = watermarkText === 'DRAFT';
+      const qrStampHtml = buildQrAuthenticityStampHtml({
+        docType: 'PROJECT MASTER PROGRAM (PMP)',
+        docNumber: `PMP-${projectInfo?.contract_number || activeProjectId?.slice(0, 8) || 'DOC'}`,
+        companyName: branding.companyName,
+        projectName: projectInfo?.name || 'Proyek Konstruksi',
+        amountLabel: `Aktual ${actualPct.toFixed(2)}% vs Rencana ${plannedPct.toFixed(2)}%`,
+      });
+
       const pdfStyles = `
         <style>
           * { box-sizing: border-box; }
-          body { 
-            font-family: 'Segoe UI', Arial, sans-serif; 
-            margin: 0; padding: 0; 
-            -webkit-print-color-adjust: exact; print-color-adjust: exact; 
-            color: #1e293b; line-height: 1.2; 
+          html, body {
+            font-family: Arial, 'Helvetica Neue', Helvetica, sans-serif;
+            margin: 0;
+            padding: 0;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+            color: #0f172a;
+            background: #ffffff;
+            line-height: 1.25;
             width: 100%;
           }
 
+          ${showDraftWatermark ? `
           body::before {
-            content: "${watermarkText}"; 
+            content: "DRAFT — TIDAK UNTUK KONSTRUKSI";
             position: fixed;
             top: 50%;
             left: 50%;
-            transform: translate(-50%, -50%) rotate(-45deg);
-            font-size: 150px;
-            font-weight: 900;
-            color: rgba(0, 0, 0, 0.05); 
-            z-index: -1;
+            transform: translate(-50%, -50%) rotate(-32deg);
+            font-size: 64px;
+            font-weight: 800;
+            color: rgba(15, 23, 42, 0.045);
+            z-index: 0;
             pointer-events: none;
             white-space: nowrap;
-            font-family: 'Segoe UI', Arial, sans-serif;
-            letter-spacing: 10px;
-          }
-          
-          @page gantt_layout { 
-            size: A3 landscape; 
-            margin: 10mm 10mm 15mm 10mm; 
-          }
-          @page matrix_layout { 
-            size: A3 landscape; 
-            margin: 10mm 10mm 15mm 10mm; 
-          }
-          
-          .print-page-gantt { page: gantt_layout; break-before: page; width: 100%; }
-          .print-page-matrix { page: matrix_layout; break-before: page; width: 100%; }
-          
-          .header { 
-            position: relative; 
-            border-bottom: 2px solid #e2e8f0; 
-            padding-bottom: 6px; 
-            margin-bottom: 12px; 
-            display: flex; 
+            letter-spacing: 6px;
+          }` : ''}
+
+          @page { size: A3 landscape; margin: 10mm 10mm 14mm 10mm; }
+
+          .print-page-gantt { page-break-before: auto; break-before: auto; width: 100%; }
+          .print-page-matrix { page-break-before: always; break-before: page; width: 100%; }
+
+          .epc-header {
+            display: flex;
             align-items: center;
-            gap: 15px;
+            justify-content: space-between;
+            gap: 14px;
+            border-bottom: 2.5pt double #0f172a;
+            padding-bottom: 8px;
+            margin-bottom: 12px;
           }
-          h1 { font-size: 18px; font-weight: 700; margin: 0 0 2px 0; text-transform: uppercase; color: #0f172a; }
-          h2 { font-size: 13px; font-weight: 600; color: #4338ca; margin: 0 0 8px 0; text-transform: uppercase; }
-          .rev-box { position: absolute; top: 0; right: 0; border: 1px solid #cbd5e1; padding: 4px 8px; font-size: 9px; font-weight: 700; color: #475569; background-color: #f8fafc; border-radius: 4px; }
-          .header-meta { display: flex; gap: 15px; font-size: 10px; color: #475569; margin-top: 4px; font-weight: 500; }
-          
-          .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; width: 100%; }
-          .kpi-card { padding: 12px 16px; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); display: flex; flex-direction: column; justify-content: center; }
-          .kpi-card.primary { background-color: #eff6ff; border-left: 4px solid #3b82f6; }
-          .kpi-card.success { background-color: #ecfdf5; border-left: 4px solid #10b981; }
-          .kpi-card.danger { background-color: #fef2f2; border-left: 4px solid #ef4444; }
-          .kpi-label { font-size: 9px; font-weight: 700; color: #475569; text-transform: uppercase; margin: 0 0 6px 0; }
-          .kpi-value { font-size: 18px; font-weight: 800; color: #0f172a; margin: 0; line-height: 1; }
-          
-          table { border-collapse: collapse; margin-bottom: 12px; font-size: 11px; table-layout: fixed; width: 100%; break-inside: auto; }
-          th, td { border: 1px solid #cbd5e1; padding: 8px 12px; vertical-align: middle; }
-          th { background-color: #1e3a8a !important; color: #fff !important; text-align: center !important; vertical-align: middle !important; font-weight: 600; text-transform: uppercase; font-size: 10px; letter-spacing: 0.5px; }
+          .epc-brand-group { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+          .epc-logo { height: 48px; max-width: 110px; object-fit: contain; display: block; }
+          .epc-company { font-size: 10.5pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; color: #0f172a; margin-bottom: 1px; }
+          .epc-address { font-size: 7.5pt; color: #475569; margin-bottom: 4px; }
+          .epc-doc-title { font-size: 12.5pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: #0f172a; margin: 0; }
+          .epc-project-title { font-size: 9.5pt; font-weight: 700; color: #1e293b; text-transform: uppercase; margin: 2px 0 0 0; }
+          .epc-meta-strip { display: flex; gap: 16px; font-size: 8pt; color: #334155; margin-top: 3px; }
+
+          .doc-ctrl-table { width: auto !important; min-width: 245px; margin: 0 !important; border-collapse: collapse; font-size: 7.5pt !important; table-layout: auto !important; }
+          .doc-ctrl-table td { border: 0.6pt solid #334155 !important; padding: 3px 7px !important; }
+          .doc-ctrl-label { background: #f1f5f9 !important; font-weight: 700; color: #334155; text-transform: uppercase; width: 88px; }
+          .doc-ctrl-val { font-weight: 700; color: #0f172a; white-space: nowrap; }
+
+          .summary-strip-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; table-layout: fixed; }
+          .summary-strip-table td { border: 0.75pt solid #334155; padding: 7px 11px; background: #f8fafc; vertical-align: top; }
+          .strip-label { font-size: 7pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: #475569; margin-bottom: 3px; }
+          .strip-value { font-size: 13pt; font-weight: 800; font-family: 'Consolas', 'Courier New', monospace; font-variant-numeric: tabular-nums; color: #0f172a; }
+          .strip-value.neg { color: #991b1b; }
+          .strip-value.pos { color: #065f46; }
+
+          table { border-collapse: collapse; margin-bottom: 10px; font-size: 8.5pt; table-layout: fixed; width: 100%; break-inside: auto; }
+          th, td { border: 0.5pt solid #64748b; padding: 5px 7px; vertical-align: middle; word-wrap: break-word; }
+          th { background-color: #1e293b !important; color: #ffffff !important; text-align: center !important; font-weight: 700; text-transform: uppercase; font-size: 7.5pt; letter-spacing: 0.4px; }
           tr { page-break-inside: avoid !important; break-inside: avoid !important; }
           thead { display: table-header-group !important; }
-          
-          .text-left { text-align: left !important; padding-left: 8px !important; }
+          tr.summary-row td { background-color: #e2e8f0 !important; font-weight: 700; color: #0f172a; }
+          tr.warn-row td { background-color: #fef2f2 !important; }
+
+          .text-left { text-align: left !important; padding-left: 6px !important; }
           .text-center { text-align: center !important; white-space: nowrap; }
-          .text-right { 
-            text-align: right !important; 
-            padding-right: 8px !important; 
-            font-variant-numeric: tabular-nums; 
-            white-space: nowrap !important;
-            overflow: hidden;
-          } 
-          
+          .text-right { text-align: right !important; padding-right: 6px !important; font-variant-numeric: tabular-nums; white-space: nowrap !important; }
+          .font-bold { font-weight: 700; }
+
+          .badge-urgent { display: inline-block; border: 0.8pt solid #991b1b; background: #fee2e2; color: #991b1b; font-size: 7pt; font-weight: 800; padding: 1.5px 5px; letter-spacing: 0.3px; text-transform: uppercase; }
+          .badge-normal { display: inline-block; border: 0.6pt solid #94a3b8; background: #f8fafc; color: #334155; font-size: 7pt; font-weight: 700; padding: 1.5px 5px; text-transform: uppercase; }
+          .badge-alert { display: inline-block; border: 0.8pt solid #b45309; background: #fef3c7; color: #92400e; font-size: 7pt; font-weight: 800; padding: 1.5px 5px; text-transform: uppercase; }
+
           .gantt-print-wrapper { position: relative; margin: 0; }
-          .gantt-table { table-layout: fixed !important; border: 1px solid #94a3b8; font-size: 9px; }
-          .gantt-table th, .gantt-table td { padding: 2px 4px; }
-          .gantt-table th.timeline-header { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; height: 40px; padding: 2px 0; font-size: 8px; border-left: 1px solid #cbd5e1; border-right: 1px solid #cbd5e1; }
-          .gantt-table td.bar-cell { padding: 0 2px !important; border-left: none !important; border-right: none !important; position: relative; }
-          .gantt-table td.empty-cell { padding: 0 !important; border-left: 1px solid #cbd5e1; border-right: 1px solid #cbd5e1; }
-          
-          .gantt-bar-container { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; position: relative; z-index: 10; }
-          
-          .gantt-bar-blue { 
-            background: linear-gradient(180deg, #60a5fa 0%, #3b82f6 100%) !important; 
-            border: 1px solid #2563eb; 
-            height: 10px; 
-            width: 100%; 
-            border-radius: 999px; 
-            box-shadow: 0 1px 2px rgba(0,0,0,0.15); 
-          }
-          
-          .gantt-bar-red { 
-            background: linear-gradient(180deg, #f87171 0%, #ef4444 100%) !important; 
-            border: 1px solid #dc2626; 
-            height: 10px; 
-            width: 100%; 
-            border-radius: 999px; 
-            box-shadow: 0 1px 2px rgba(0,0,0,0.15); 
-          }
-          
-          .gantt-bar-summary {
-            background: linear-gradient(180deg, #334155 0%, #0f172a 100%) !important; 
-            height: 6px; 
-            width: 100%; 
-            position: relative;
-            border-radius: 2px;
-            box-shadow: 0 1px 1px rgba(0,0,0,0.2);
-          }
+          .gantt-table { table-layout: fixed !important; border: 0.8pt solid #334155; font-size: 7.5pt; }
+          .gantt-table th, .gantt-table td { padding: 2px 3.5px; border: 0.5pt solid #94a3b8; }
+          .gantt-table th.timeline-header { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; height: 42px; padding: 2px 0; font-size: 7pt; }
+          .gantt-table td.bar-cell { padding: 0 1.5px !important; border-left: none !important; border-right: none !important; position: relative; }
+          .gantt-table td.empty-cell { padding: 0 !important; border-left: 0.5pt solid #cbd5e1; border-right: 0.5pt solid #cbd5e1; }
+
+          .gantt-bar-container { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+          .gantt-bar-blue { background-color: #1d4ed8 !important; height: 8px; width: 100%; }
+          .gantt-bar-red { background-color: #b91c1c !important; height: 8px; width: 100%; }
+          .gantt-bar-summary { background-color: #0f172a !important; height: 5px; width: 100%; position: relative; }
           .gantt-bar-summary::before, .gantt-bar-summary::after {
             content: '';
             position: absolute;
-            top: 5px; 
-            border-left: 4px solid transparent; 
-            border-right: 4px solid transparent;
-            border-top: 5px solid #0f172a;
+            top: 4px;
+            border-left: 3.5px solid transparent;
+            border-right: 3.5px solid transparent;
+            border-top: 4.5px solid #0f172a;
           }
           .gantt-bar-summary::before { left: 0; }
           .gantt-bar-summary::after { right: 0; }
 
-          .legend { display: flex; justify-content: flex-end; gap: 12px; font-size: 10px; font-weight: 600; margin-top: 15px; color: #475569; }
-          .legend-box { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 2px; }
-          
-          .signature-wrapper { margin-top: 40px; page-break-inside: avoid !important; display: flex; justify-content: space-between; text-align: center; width: 100%; }
-          .signature-box { flex: 1; display: flex; flex-direction: column; align-items: center; }
-          .signature-title { font-size: 11px; font-weight: 600; color: #475569; margin-bottom: 4px; }
-          .signature-company { font-size: 12px; font-weight: 700; color: #0f172a; text-transform: uppercase; margin-bottom: 50px; }
-          .signature-name-wrapper { display: inline-block; border-bottom: 1.5px solid #0f172a; padding-bottom: 2px; padding-left: 15px; padding-right: 15px; margin-bottom: 4px; }
-          .signature-name { font-size: 12px; font-weight: 700; color: #0f172a; }
-          .signature-nip { font-size: 10px; color: #475569; font-weight: 500; margin-bottom: 2px; }
-          .signature-role { font-size: 11px; color: #64748b; }
+          .legend { display: flex; justify-content: flex-end; gap: 16px; font-size: 7.5pt; font-weight: 700; margin-top: 8px; color: #334155; text-transform: uppercase; }
+          .legend-box { display: inline-block; width: 12px; height: 7px; margin-right: 5px; vertical-align: middle; }
+
+          .signature-wrapper { margin-top: 26px; page-break-inside: avoid !important; break-inside: avoid !important; display: flex; justify-content: space-between; text-align: center; width: 100%; border-top: 0.75pt solid #cbd5e1; padding-top: 14px; }
+          .signature-box { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 0 12px; }
+          .signature-title { font-size: 8pt; font-weight: 700; color: #475569; margin-bottom: 2px; text-transform: uppercase; }
+          .signature-company { font-size: 8.5pt; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 54px; }
+          .signature-name-wrapper { display: inline-block; border-bottom: 1pt solid #0f172a; padding: 0 14px 2px 14px; margin-bottom: 3px; min-width: 150px; }
+          .signature-name { font-size: 8.5pt; font-weight: 800; color: #0f172a; text-transform: uppercase; }
+          .signature-nip { font-size: 7.5pt; color: #475569; margin-bottom: 2px; }
+          .signature-role { font-size: 7.5pt; color: #334155; }
         </style>
       `;
 
       const htmlString = `
         <!DOCTYPE html>
-        <html>
-          <head><title>PMP Report</title>${pdfStyles}</head>
-          <body>${printContent.innerHTML}</body>
+        <html lang="id">
+          <head><meta charset="utf-8" /><title>PMP_${projectInfo?.name || 'Project'}</title>${pdfStyles}</head>
+          <body>${printContent.innerHTML}${qrStampHtml}</body>
         </html>
       `;
 
-      const response = await fetch('/api/generate-pdf', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ html: htmlString, scale: pdfScale, format: 'A3', isLandscape: true })
+      const pdfResult = await exportDocumentPdf({
+        html: htmlString,
+        filename: `Master_Report_${(projectInfo?.name || 'Project').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
+        scale: pdfScale,
+        format: 'A3',
+        isLandscape: true,
+        margin: { top: '10mm', right: '10mm', bottom: '14mm', left: '10mm' },
       });
 
-      if (!response.ok) throw new Error('Server gagal mencetak PDF. Cek terminal.');
-
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Master_Report_${projectInfo?.name || 'Project'}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
+      if (pdfResult.mode === 'browser-fallback') {
+        window.dispatchEvent(
+          new CustomEvent('app-toast', {
+            detail: {
+              message: 'Dialihkan ke dialog cetak vektor PDF browser (pilih "Save as PDF" — kertas A3 Landscape).',
+              type: 'info',
+            },
+          })
+        );
+      }
 
     } catch (error) {
       console.error(error);
@@ -982,7 +997,7 @@ export default function MasterReportPage() {
           </div>
         </div>
 
-        <div className="bg-white border-x border-slate-200 sticky top-0 z-50 shadow-sm">
+        <div className="bg-white border-x border-slate-200 sticky top-0 z-20 shadow-sm">
           <div className="flex border-b border-slate-200 px-6 pt-2 overflow-x-auto">
             {[
               { id: 'gantt', label: 'Time Schedule', icon: Calendar },
@@ -1119,7 +1134,7 @@ export default function MasterReportPage() {
                       <td className="p-1 border border-slate-300 text-right font-bold whitespace-nowrap">{formatRp(m.estimasi_biaya)}</td>
                       <td className="p-1 border border-slate-300 text-center">
                         {m.is_lead_time_warning ? (
-                          <span className="bg-red-100 text-red-700 px-2 py-1 rounded text-[10px] font-bold">⚠️ Lead Time H-{m.lead_time_days}</span>
+                          <span className="bg-red-100 text-red-700 border border-red-200 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide">Lead Time H-{m.lead_time_days}</span>
                         ) : (
                           <span className="text-slate-400 text-[10px]">Aman</span>
                         )}
@@ -1140,49 +1155,55 @@ export default function MasterReportPage() {
         
         {/* HALAMAN 1: TIME SCHEDULE */}
         <div className="print-page-gantt">
-          <div className="header">
-            {projectInfo?.logo_url ? (
-              <img src={projectInfo.logo_url} alt="Logo Proyek" style={{ height: '60px', width: 'auto', objectFit: 'contain' }} />
-            ) : (
-              <div style={{ height: '60px', width: '60px', backgroundColor: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '4px' }}>LOGO</div>
-            )}
-            <div>
-              <div className="rev-box">REV: 01 | {new Date().toLocaleDateString('id-ID')}</div>
-              <div style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: '#1e3a8a', letterSpacing: '0.5px', marginBottom: '2px' }}>
-                {projectInfo?.company_name || projectInfo?.contractor_name || 'NAMA PERUSAHAAN BELUM DIATUR'}
-              </div>
-              {projectInfo?.contractor_address && (
-                <div style={{ fontSize: '9.5px', color: '#475569', marginBottom: '4px' }}>
-                  {projectInfo.contractor_address}
-                </div>
+          <div className="epc-header">
+            <div className="epc-brand-group">
+              {branding.logoUrl && (
+                <img src={branding.logoUrl} alt={branding.companyName} className="epc-logo" />
               )}
-              <h1>PROJECT MASTER PROGRAM (PMP) - TIME SCHEDULE</h1>
-              <h2>{projectInfo?.name || '-'}</h2>
-              <div className="header-meta">
-                <span>No. Kontrak: {projectInfo?.contract_number || '-'}</span>
-                <span>Lokasi: {projectInfo?.location || '-'}</span>
+              <div>
+                <div className="epc-company">{branding.companyName}</div>
+                {branding.companyAddress && <div className="epc-address">{branding.companyAddress}</div>}
+                <h1 className="epc-doc-title">PROJECT MASTER PROGRAM (PMP) — TIME SCHEDULE</h1>
+                <h2 className="epc-project-title">{projectInfo?.name || '-'}</h2>
+                <div className="epc-meta-strip">
+                  <span><strong>No. Kontrak:</strong> {projectInfo?.contract_number || '-'}</span>
+                  <span><strong>Lokasi:</strong> {projectInfo?.location || '-'}</span>
+                </div>
               </div>
             </div>
+            <table className="doc-ctrl-table">
+              <tbody>
+                <tr><td className="doc-ctrl-label">Status Dok.</td><td className="doc-ctrl-val">{watermarkText} • REV 01</td></tr>
+                <tr><td className="doc-ctrl-label">Tgl. Cetak</td><td className="doc-ctrl-val">{new Date().toLocaleDateString('id-ID')}</td></tr>
+                <tr><td className="doc-ctrl-label">Acuan EVM</td><td className="doc-ctrl-val">{activeBaselineName || 'Jadwal Aktif'}</td></tr>
+              </tbody>
+            </table>
           </div>
 
-          <div className="kpi-grid">
-            <div className="kpi-card primary">
-              <p className="kpi-label">Nilai Kontrak</p>
-              <p className="kpi-value">{formatRp(projectInfo?.contract_value)}</p>
-            </div>
-            <div className="kpi-card primary">
-              <p className="kpi-label" style={{ color: '#1d4ed8' }}>Target Rencana (%)</p>
-              <p className="kpi-value" style={{ color: '#1e3a8a' }}>{plannedPct.toFixed(2)}%</p>
-            </div>
-            <div className="kpi-card success">
-              <p className="kpi-label" style={{ color: '#047857' }}>Aktual Realisasi (%)</p>
-              <p className="kpi-value" style={{ color: '#064e3b' }}>{actualPct.toFixed(2)}%</p>
-            </div>
-            <div className={`kpi-card ${varianPct < 0 ? 'danger' : 'success'}`}>
-              <p className="kpi-label" style={{ color: varianPct < 0 ? '#b91c1c' : '#047857' }}>Status Varian</p>
-              <p className="kpi-value" style={{ color: varianPct < 0 ? '#7f1d1d' : '#064e3b' }}>{varianPct > 0 ? '+' : ''}{varianPct.toFixed(2)}%</p>
-            </div>
-          </div>
+          <table className="summary-strip-table">
+            <tbody>
+              <tr>
+                <td>
+                  <div className="strip-label">Nilai Kontrak</div>
+                  <div className="strip-value">{formatRp(projectInfo?.contract_value)}</div>
+                </td>
+                <td>
+                  <div className="strip-label">Target Rencana (PV)</div>
+                  <div className="strip-value">{plannedPct.toFixed(2)}%</div>
+                </td>
+                <td>
+                  <div className="strip-label">Aktual Realisasi (EV)</div>
+                  <div className="strip-value pos">{actualPct.toFixed(2)}%</div>
+                </td>
+                <td>
+                  <div className="strip-label">Deviasi Jadwal (SV)</div>
+                  <div className={`strip-value ${varianPct < 0 ? 'neg' : 'pos'}`}>
+                    {varianPct > 0 ? '+' : ''}{varianPct.toFixed(2)}%
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
 
           <EnterpriseGanttTable 
             data={allTasks} 
@@ -1194,37 +1215,43 @@ export default function MasterReportPage() {
 
           {printConfig.showLegend && (
             <div className="legend">
-              <span><span className="legend-box" style={{ backgroundColor: '#3b82f6' }}></span> Normal</span>
-              <span><span className="legend-box" style={{ backgroundColor: '#ef4444' }}></span> Kritis</span>
-              <span><span className="legend-box" style={{ backgroundColor: '#0f172a' }}></span> Summary</span>
+              <span><span className="legend-box" style={{ backgroundColor: '#1d4ed8' }}></span> Normal</span>
+              <span><span className="legend-box" style={{ backgroundColor: '#b91c1c' }}></span> Jalur Kritis / Deviasi</span>
+              <span><span className="legend-box" style={{ backgroundColor: '#0f172a' }}></span> Induk WBS (Summary)</span>
             </div>
           )}
         </div>
 
         {/* HALAMAN 2: EVM MATRIX */}
         <div className="print-page-matrix">
-          <div className="header">
-            {projectInfo?.logo_url ? (
-              <img src={projectInfo.logo_url} alt="Logo Proyek" style={{ height: '50px', width: 'auto', objectFit: 'contain' }} />
-            ) : (
-              <div style={{ height: '50px', width: '50px', backgroundColor: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '4px' }}>LOGO</div>
-            )}
-            <div>
-              <div className="rev-box">REV: 01 | {new Date().toLocaleDateString('id-ID')}</div>
-              <h1>PROJECT MASTER PROGRAM (PMP) - EVM MATRIX</h1>
-              <h2>{projectInfo?.name || '-'}</h2>
-              <div className="header-meta">
-                <span>No. Kontrak: {projectInfo?.contract_number || '-'}</span>
-                <span>Lokasi: {projectInfo?.location || '-'}</span>
+          <div className="epc-header">
+            <div className="epc-brand-group">
+              {branding.logoUrl && (
+                <img src={branding.logoUrl} alt={branding.companyName} className="epc-logo" />
+              )}
+              <div>
+                <div className="epc-company">{branding.companyName}</div>
+                <h1 className="epc-doc-title">PROJECT MASTER PROGRAM (PMP) — EVM MATRIX</h1>
+                <h2 className="epc-project-title">{projectInfo?.name || '-'}</h2>
+                <div className="epc-meta-strip">
+                  <span><strong>No. Kontrak:</strong> {projectInfo?.contract_number || '-'}</span>
+                  <span><strong>Lokasi:</strong> {projectInfo?.location || '-'}</span>
+                </div>
               </div>
             </div>
+            <table className="doc-ctrl-table">
+              <tbody>
+                <tr><td className="doc-ctrl-label">Bagian</td><td className="doc-ctrl-val">02 / EVM MATRIX</td></tr>
+                <tr><td className="doc-ctrl-label">Tgl. Cetak</td><td className="doc-ctrl-val">{new Date().toLocaleDateString('id-ID')}</td></tr>
+              </tbody>
+            </table>
           </div>
           <table style={{ width: '100%' }}>
             <colgroup>
               <col style={{ width: '5%' }} />
-              <col style={{ width: '20%' }} />
+              <col style={{ width: '21%' }} />
               <col style={{ width: '6%' }} />
-              <col style={{ width: '6%' }} />
+              <col style={{ width: '7%' }} />
               <col style={{ width: '5%' }} />
               <col style={{ width: '7%' }} />
               <col style={{ width: '7%' }} />
@@ -1232,21 +1259,21 @@ export default function MasterReportPage() {
               <col style={{ width: '8%' }} />
               <col style={{ width: '6%' }} />
               <col style={{ width: '6%' }} />
-              <col style={{ width: '6%' }} />
-              <col style={{ width: '6%' }} />
+              <col style={{ width: '7%' }} />
+              <col style={{ width: '7%' }} />
             </colgroup>
             <thead>
               <tr>
                 <th className="text-center">WBS</th>
-                <th className="text-center">URAIAN</th>
-                <th className="text-center">SATUAN</th>
+                <th className="text-center">URAIAN PEKERJAAN</th>
+                <th className="text-center">SAT</th>
                 <th className="text-center">VOL TOTAL</th>
                 <th className="text-center">DUR</th>
                 <th className="text-center">MULAI</th>
                 <th className="text-center">SELESAI</th>
                 <th className="text-center">VOL REALISASI</th>
-                <th className="text-center">SISA</th>
-                <th className="text-center">RENCANA</th>
+                <th className="text-center">SISA VOL</th>
+                <th className="text-center">TARGET</th>
                 <th className="text-center">AKTUAL</th>
                 <th className="text-center">VARIAN</th>
                 <th className="text-center">T/HR</th>
@@ -1254,20 +1281,22 @@ export default function MasterReportPage() {
             </thead>
             <tbody>
               {allTasks.map((t, i) => (
-                <tr key={i} style={{ backgroundColor: t.summary !== 'No' ? '#f8fafc' : 'transparent' }}>
+                <tr key={i} className={t.summary !== 'No' ? 'summary-row' : ''}>
                   <td className="text-center">{t.wbs_code}</td>
                   <td className="text-left">{t.name}</td>
-                  <td className="text-center">{t.satuan_hsd || t.satuan || t.unit || '-'}</td>
-                  <td className="text-right">{formatNum(t.volume)}</td>
+                  <td className="text-center">{t.summary !== 'No' ? '-' : (t.satuan_hsd || t.satuan || t.unit || '-')}</td>
+                  <td className="text-right">{t.summary !== 'No' ? '-' : formatNum(t.volume)}</td>
                   <td className="text-center">{t.duration}d</td>
                   <td className="text-center">{formatDateShort(t.start_date)}</td>
                   <td className="text-center">{formatDateShort(t.end_date)}</td>
-                  <td className="text-right">{formatNum(t.actual_vol)}</td>
-                  <td className="text-right">{formatNum(t.sisa_vol)}</td>
-                  <td className="text-right">{t.smart_target ? t.smart_target.toFixed(1) : 0}%</td>
+                  <td className="text-right">{t.summary !== 'No' ? '-' : formatNum(t.actual_vol)}</td>
+                  <td className="text-right">{t.summary !== 'No' ? '-' : formatNum(t.sisa_vol)}</td>
+                  <td className="text-right">{t.smart_target ? t.smart_target.toFixed(1) : '0.0'}%</td>
                   <td className="text-right font-bold">{Number(t.progress_percent || 0).toFixed(1)}%</td>
-                  <td className="text-right font-bold">{t.varian_pct > 0 ? '+' : ''}{t.varian_pct ? t.varian_pct.toFixed(1) : 0}%</td>
-                  <td className="text-right font-bold">{t.butuh_t_hr ? t.butuh_t_hr.toFixed(2) : '-'}</td>
+                  <td className="text-right font-bold" style={{ color: (Number(t.varian_pct) || 0) < 0 ? '#991b1b' : '#065f46' }}>
+                    {t.varian_pct > 0 ? '+' : ''}{t.varian_pct ? t.varian_pct.toFixed(1) : '0.0'}%
+                  </td>
+                  <td className="text-right font-bold">{t.butuh_t_hr ? Number(t.butuh_t_hr).toFixed(2) : '-'}</td>
                 </tr>
               ))}
             </tbody>
@@ -1276,42 +1305,48 @@ export default function MasterReportPage() {
 
         {/* HALAMAN 3: RESOURCES */}
         <div className="print-page-matrix">
-          <div className="header">
-            {projectInfo?.logo_url ? (
-              <img src={projectInfo.logo_url} alt="Logo Proyek" style={{ height: '50px', width: 'auto', objectFit: 'contain' }} />
-            ) : (
-              <div style={{ height: '50px', width: '50px', backgroundColor: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '4px' }}>LOGO</div>
-            )}
-            <div>
-              <div className="rev-box">REV: 01 | {new Date().toLocaleDateString('id-ID')}</div>
-              <h1>PROJECT MASTER PROGRAM (PMP) - RESOURCES</h1>
-              <h2>{projectInfo?.name || '-'}</h2>
-              <div className="header-meta">
-                <span>No. Kontrak: {projectInfo?.contract_number || '-'}</span>
-                <span>Lokasi: {projectInfo?.location || '-'}</span>
+          <div className="epc-header">
+            <div className="epc-brand-group">
+              {branding.logoUrl && (
+                <img src={branding.logoUrl} alt={branding.companyName} className="epc-logo" />
+              )}
+              <div>
+                <div className="epc-company">{branding.companyName}</div>
+                <h1 className="epc-doc-title">PROJECT MASTER PROGRAM (PMP) — RESOURCE PLAN (AHSP)</h1>
+                <h2 className="epc-project-title">{projectInfo?.name || '-'}</h2>
+                <div className="epc-meta-strip">
+                  <span><strong>No. Kontrak:</strong> {projectInfo?.contract_number || '-'}</span>
+                  <span><strong>Lokasi:</strong> {projectInfo?.location || '-'}</span>
+                </div>
               </div>
             </div>
+            <table className="doc-ctrl-table">
+              <tbody>
+                <tr><td className="doc-ctrl-label">Bagian</td><td className="doc-ctrl-val">03 / RESOURCE PLAN</td></tr>
+                <tr><td className="doc-ctrl-label">Tgl. Cetak</td><td className="doc-ctrl-val">{new Date().toLocaleDateString('id-ID')}</td></tr>
+              </tbody>
+            </table>
           </div>
           <table style={{ width: '100%' }}>
             <colgroup>
-              <col style={{ width: '5%' }} />
+              <col style={{ width: '6%' }} />
+              <col style={{ width: '21%' }} />
               <col style={{ width: '20%' }} />
-              <col style={{ width: '20%' }} />
-              <col style={{ width: '8%' }} />
-              <col style={{ width: '10%' }} />
-              <col style={{ width: '10%' }} />
-              <col style={{ width: '10%' }} />
-              <col style={{ width: '17%' }} />
+              <col style={{ width: '7%' }} />
+              <col style={{ width: '12%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '12%' }} />
             </colgroup>
             <thead>
               <tr>
                 <th className="text-center">WBS</th>
-                <th className="text-center">URAIAN</th>
+                <th className="text-center">URAIAN PEKERJAAN</th>
                 <th className="text-center">RESOURCE / CREW</th>
-                <th className="text-center">SATUAN</th>
+                <th className="text-center">SAT</th>
                 <th className="text-center">SISA KEBUTUHAN</th>
-                <th className="text-center">TARGET VOL / HARI</th>
-                <th className="text-center">KEBUTUHAN / HARI</th>
+                <th className="text-center">TARGET VOL/HR</th>
+                <th className="text-center">KEBUTUHAN/HR</th>
                 <th className="text-center">REKOMENDASI</th>
               </tr>
             </thead>
@@ -1325,8 +1360,10 @@ export default function MasterReportPage() {
                   <td className="text-right font-bold">{formatNum(r.total_kebutuhan)} {r.satuan || ''}</td>
                   <td className="text-right font-bold">{formatNum(r.target_harian_vol)}</td>
                   <td className="text-right font-bold">{formatNum(r.jumlah_tim)} {r.kebutuhan_unit_label || ''}</td>
-                  <td className={`text-center font-bold ${r.rekomendasi === 'Normal' ? 'text-slate-500' : 'text-red-600 bg-red-50'}`}>
-                    {r.rekomendasi}
+                  <td className="text-center">
+                    <span className={r.rekomendasi === 'Normal' ? 'badge-normal' : 'badge-alert'}>
+                      {r.rekomendasi}
+                    </span>
                   </td>
                 </tr>
               ))}
@@ -1336,57 +1373,63 @@ export default function MasterReportPage() {
 
         {/* HALAMAN 4: MATERIALS + SIGNATURES */}
         <div className="print-page-matrix">
-          <div className="header">
-             {projectInfo?.logo_url ? (
-              <img src={projectInfo.logo_url} alt="Logo Proyek" style={{ height: '50px', width: 'auto', objectFit: 'contain' }} />
-            ) : (
-              <div style={{ height: '50px', width: '50px', backgroundColor: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '4px' }}>LOGO</div>
-            )}
-            <div>
-              <div className="rev-box">REV: 01 | {new Date().toLocaleDateString('id-ID')}</div>
-              <h1>PROJECT MASTER PROGRAM (PMP) - MATERIALS</h1>
-              <h2>{projectInfo?.name || '-'}</h2>
-              <div className="header-meta">
-                <span>No. Kontrak: {projectInfo?.contract_number || '-'}</span>
-                <span>Lokasi: {projectInfo?.location || '-'}</span>
+          <div className="epc-header">
+            <div className="epc-brand-group">
+              {branding.logoUrl && (
+                <img src={branding.logoUrl} alt={branding.companyName} className="epc-logo" />
+              )}
+              <div>
+                <div className="epc-company">{branding.companyName}</div>
+                <h1 className="epc-doc-title">PROJECT MASTER PROGRAM (PMP) — MATERIAL PLAN</h1>
+                <h2 className="epc-project-title">{projectInfo?.name || '-'}</h2>
+                <div className="epc-meta-strip">
+                  <span><strong>No. Kontrak:</strong> {projectInfo?.contract_number || '-'}</span>
+                  <span><strong>Lokasi:</strong> {projectInfo?.location || '-'}</span>
+                </div>
               </div>
             </div>
+            <table className="doc-ctrl-table">
+              <tbody>
+                <tr><td className="doc-ctrl-label">Bagian</td><td className="doc-ctrl-val">04 / MATERIAL PLAN</td></tr>
+                <tr><td className="doc-ctrl-label">Tgl. Cetak</td><td className="doc-ctrl-val">{new Date().toLocaleDateString('id-ID')}</td></tr>
+              </tbody>
+            </table>
           </div>
           <table style={{ width: '100%' }}>
             <colgroup>
               <col style={{ width: '6%' }} />
-              <col style={{ width: '20%' }} />
+              <col style={{ width: '21%' }} />
               <col style={{ width: '24%' }} />
               <col style={{ width: '12%' }} />
-              <col style={{ width: '8%' }} />
+              <col style={{ width: '7%' }} />
               <col style={{ width: '15%' }} />
               <col style={{ width: '15%' }} />
             </colgroup>
             <thead>
               <tr>
                 <th className="text-center">WBS</th>
-                <th className="text-center">URAIAN</th>
+                <th className="text-center">URAIAN PEKERJAAN</th>
                 <th className="text-center">MATERIAL</th>
                 <th className="text-center">SISA KEBUTUHAN</th>
-                <th className="text-center">SATUAN</th>
+                <th className="text-center">SAT</th>
                 <th className="text-center">SISA TOTAL DIBELI</th>
                 <th className="text-center">STATUS LEAD TIME</th>
               </tr>
             </thead>
             <tbody>
               {materials.map((m, i) => (
-                <tr key={i} className={`${m.is_lead_time_warning ? 'bg-red-50/30' : ''}`}>
+                <tr key={i} className={m.is_lead_time_warning ? 'warn-row' : ''}>
                   <td className="text-center">{m.wbs_code}</td>
                   <td className="text-left">{m.task_name}</td>
                   <td className="text-left">{m.material_name}</td>
                   <td className="text-right">{formatNum(m.sisa_kebutuhan_ideal)}</td>
-                  <td style={{ textAlign: 'center' }}>{m.satuan || '-'}</td>
-                  <td className="text-right font-bold" style={{ color: '#1d4ed8' }}>{formatNum(m.total_dibeli)}</td>
+                  <td className="text-center">{m.satuan || '-'}</td>
+                  <td className="text-right font-bold" style={{ color: '#0f172a' }}>{formatNum(m.total_dibeli)}</td>
                   <td className="text-center">
                     {m.is_lead_time_warning ? (
-                      <span className="bg-red-100 text-red-700 px-2 py-1 rounded text-[10px] font-bold">⚠️ Lead Time H-{m.lead_time_days}</span>
+                      <span className="badge-urgent">LEAD TIME H-{m.lead_time_days}</span>
                     ) : (
-                      <span className="text-slate-400 text-[10px]">Aman</span>
+                      <span className="badge-normal">AMAN</span>
                     )}
                   </td>
                 </tr>

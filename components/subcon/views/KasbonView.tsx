@@ -13,6 +13,7 @@ import { invalidateCache } from '@/lib/utils/cache';
 import { terbilang } from '@/lib/utils/terbilang';
 import { SignatureSettings } from '@/components/shared/SignatureSettings';
 import { resolveProjectBranding, buildEnterpriseSignatureHtml, escapePrintHtml } from '@/lib/utils/print-branding';
+import { exportDocumentPdf } from '@/lib/utils/pdf-export';
 import { SignatureItem } from '@/lib/types/subcon';
 import {
   Wallet,
@@ -424,25 +425,18 @@ export function KasbonView({ projectId, projectData, spks, showToast }: KasbonVi
         </html>
       `;
 
-      const res = await fetch('/api/generate-pdf', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ html: fullHtml, format: 'A4', isLandscape: false }),
+      const pdfRes = await exportDocumentPdf({
+        html: fullHtml,
+        filename: `KASBON_${targetData.payment_number.replace(/\//g, '_')}.pdf`,
+        format: 'A4',
+        isLandscape: false,
       });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || 'Gagal generate PDF Kasbon');
-      }
-
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `KASBON_${targetData.payment_number.replace(/\//g, '_')}.pdf`;
-      a.click();
-      window.URL.revokeObjectURL(url);
-      showToast('PDF Kasbon berhasil diunduh', 'success');
+      showToast(
+        pdfRes.mode === 'server'
+          ? 'PDF Kasbon berhasil diunduh'
+          : 'Dialihkan ke dialog cetak PDF browser (A4 Portrait).',
+        'success'
+      );
     } catch (err: any) {
       showToast(err.message || 'Gagal mencetak PDF', 'error');
     } finally {

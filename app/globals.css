@@ -26,55 +26,68 @@ aside, aside *, nav, .sidebar-container {
    ========================================= */
 @media print {
   @page {
-    margin: 12mm 10mm;
+    margin: 10mm 10mm;
   }
   @page gantt_page { size: A3 landscape; margin: 10mm; }
-  @page matrix_page { size: A4 portrait; margin: 15mm; }
+  @page matrix_page { size: A4 portrait; margin: 12mm; }
 
-  .print-page-gantt { page: gantt_page; break-before: page !important; }
+  .print-page-gantt { page: gantt_page; break-before: auto !important; }
   .print-page-matrix { page: matrix_page; break-before: page !important; }
 
-  /* Paksa cetak warna latar belakang & grafis */
+  /* Paksa cetak warna latar belakang & grafis serta kertas putih bersih */
   * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
     color-adjust: exact !important;
   }
 
-  /* Sembunyikan seluruh Chrome UI (Sidebar, Header, BottomNav, Modal) */
-  body * {
-    visibility: hidden;
-  }
-
-  /* Tampilkan area cetak standar (#print-area maupun .print-container) */
-  #print-area,
-  #print-area *,
-  .print-container,
-  .print-container * {
-    visibility: visible;
-  }
-
-  #print-area,
-  .print-container {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100% !important;
-    max-width: 100% !important;
-    margin: 0 !important;
-    padding: 0 !important;
+  html, body {
     background: #ffffff !important;
-    box-shadow: none !important;
-    border: none !important;
+    color: #0f172a !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
   }
 
-  /* Pastikan tombol/aksi bertanda print-hidden atau print:hidden tetap tersembunyi */
+  /* Sembunyikan seluruh Chrome UI (Sidebar, Header, BottomNav, Toolbar) tanpa memakan ruang */
+  aside,
+  header,
+  nav,
   .print-hidden,
   .print-hidden *,
   .print\:hidden,
   .print\:hidden * {
     display: none !important;
     visibility: hidden !important;
+  }
+
+  /* Bebaskan kontainer flex/overflow-hidden agar halaman ke-2+ tidak terpotong */
+  main,
+  .executive-canvas,
+  .h-screen,
+  .overflow-hidden,
+  .overflow-auto {
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  #print-area,
+  .print-container {
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    border: none !important;
   }
 
   /* Mencegah baris tabel & blok tanda tangan terpotong antar halaman */

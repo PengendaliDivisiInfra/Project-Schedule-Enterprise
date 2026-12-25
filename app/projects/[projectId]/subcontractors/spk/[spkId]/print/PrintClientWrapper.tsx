@@ -3,6 +3,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import SPKPrintTemplate from '@/components/spk/SPKPrintTemplate';
+import { supabase } from '@/lib/supabase';
+import { printHtmlInIsolatedIframe } from '@/lib/utils/pdf-export';
 import {
   ArrowLeft,
   Download,
@@ -11,6 +13,7 @@ import {
   Loader2,
   Maximize,
   RefreshCw,
+  Printer,
 } from 'lucide-react';
 
 export default function PrintClientWrapper({
@@ -28,6 +31,7 @@ export default function PrintClientWrapper({
 }) {
   const [isGenerating, setIsGenerating] = useState(true);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [fallbackHtml, setFallbackHtml] = useState<string | null>(null);
   const [error, setError] = useState('');
   const router = useRouter();
   const hasFetched = useRef(false);
@@ -95,9 +99,21 @@ export default function PrintClientWrapper({
         </div>
       `;
 
+      setFallbackHtml(htmlContent);
+
+      const reqHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+      try {
+        const { data: sessionRes } = await supabase.auth.getSession();
+        if (sessionRes?.session?.access_token) {
+          reqHeaders.Authorization = `Bearer ${sessionRes.session.access_token}`;
+        }
+      } catch {
+        // Tetap gunakan cookie SSR
+      }
+
       const response = await fetch('/api/generate-pdf', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: reqHeaders,
         body: JSON.stringify({
           html: htmlContent,
           format: 'A4',
@@ -130,7 +146,7 @@ export default function PrintClientWrapper({
         return url;
       });
     } catch (err: any) {
-      setError(err.message || 'Terjadi kesalahan saat menyusun dokumen PDF');
+      setError(err.message || 'Server PDF tidak merespons — beralih ke pratinjau A4 langsung.');
     } finally {
       setIsGenerating(false);
     }
@@ -149,12 +165,24 @@ export default function PrintClientWrapper({
     };
   }, [generatePreview]);
 
-  const handleDownload = () => {
-    if (!pdfUrl) return;
-    const a = document.createElement('a');
-    a.href = pdfUrl;
-    a.download = filename;
-    a.click();
+  const handleDownload = async () => {
+    if (pdfUrl) {
+      const a = document.createElement('a');
+      a.href = pdfUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return;
+    }
+    if (fallbackHtml) {
+      await printHtmlInIsolatedIframe(fallbackHtml, {
+        format: 'A4',
+        isLandscape: false,
+        margin: { top: '14mm', right: '14mm', bottom: '18mm', left: '14mm' },
+        filename,
+      });
+    }
   };
 
   return (
@@ -261,17 +289,21 @@ export default function PrintClientWrapper({
         <div className="p-6 border-t border-slate-200 bg-slate-50">
           <button
             onClick={handleDownload}
-            disabled={isGenerating || !pdfUrl}
-            className="w-full py-3.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 disabled:bg-slate-400 flex items-center justify-center gap-2 font-bold shadow-lg shadow-indigo-600/30 transition-all active:scale-95"
+            disabled={isGenerating || (!pdfUrl && !fallbackHtml)}
+            className="w-full py-3.5 bg-slate-900 text-amber-300 rounded-xl hover:bg-slate-800 disabled:bg-slate-400 disabled:text-white flex items-center justify-center gap-2 font-bold shadow-lg transition-all active:scale-95"
           >
             {isGenerating ? (
               <span className="animate-pulse flex items-center gap-2">
                 <Loader2 size={20} className="animate-spin" /> Menyiapkan
                 Dokumen...
               </span>
-            ) : (
+            ) : pdfUrl ? (
               <>
                 <Download size={20} /> Download PDF A4
+              </>
+            ) : (
+              <>
+                <Printer size={20} /> Cetak / Simpan PDF A4
               </>
             )}
           </button>
@@ -300,6 +332,12 @@ export default function PrintClientWrapper({
               src={`${pdfUrl}#toolbar=0&navpanes=0&scrollbar=0`}
               className="w-full h-full max-w-5xl rounded shadow-2xl border-0 bg-white"
               title="SPK PDF Preview"
+            />
+          ) : fallbackHtml ? (
+            <iframe
+              srcDoc={fallbackHtml}
+              className="w-full h-full max-w-[840px] rounded shadow-2xl border-0 bg-white"
+              title="SPK A4 Live Preview"
             />
           ) : (
             <div className="flex flex-col items-center justify-center h-full text-red-300 gap-3 px-6 text-center">
