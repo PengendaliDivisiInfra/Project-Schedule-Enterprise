@@ -1,7 +1,8 @@
 'use client';
 import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
-import { computeInclusiveRemainingDays } from '../../lib/evm';
+import { calculateProfessionalEVM, computeInclusiveRemainingDays, resolveEffectiveTaskProgress } from '../../lib/evm';
+import { classifyResourceCategory, computeResourceDailyDemand, aggregateSiteMobilizationSummary, isHourBasedUnit } from '@/lib/utils/resource-engine';
 import { useProject } from '../../context/ProjectContext';
 import { Users, Search, Edit, Calculator, CheckCircle, XCircle, X, AlertTriangle, Info, HelpCircle, BarChart3, Filter, ShieldCheck, Settings2, Wand2, CalendarClock, ArrowRight, Loader2, HardHat, Truck, Package, BookOpen } from 'lucide-react';
 import { ResourceCostHeader, ResourceCostCells, useCostSummary } from '@/components/resource-plan/ResourceCostColumns';
@@ -64,40 +65,6 @@ const AHSP_GENERAL_WORKS = [
   { name: 'Urugan Pasir Padat (Manual)', unit: 'm³', pekerja: '0,300', tukang: '-', kepTukang: '-', mandor: '0,010' },
   { name: 'Pasangan Batu Kosong (Aanstamping)', unit: 'm³', pekerja: '0,780', tukang: '0,390 (Batu)', kepTukang: '0,039', mandor: '0,039' },
 ];
-
-function classifyResourceCategory(req) {
-  const rType = String(req?.resource_type || '').toLowerCase();
-  const rName = String(req?.resource_name || '').toLowerCase();
-  const unit = String(req?.unit || '').trim().toLowerCase();
-
-  if (
-    rType.includes('bahan') ||
-    rType.includes('material')
-  ) {
-    return 'material';
-  }
-  if (
-    rType.includes('tenaga') ||
-    rType.includes('upah') ||
-    rType.includes('labor') ||
-    rType.includes('work') ||
-    rType.includes('manpower') ||
-    ['oh', 'org', 'orang', 'orang-hari', 'man-day'].includes(unit) ||
-    /\b(pekerja|tukang|mandor|operator|helper|kenek|sopir|driver)\b/.test(rName)
-  ) {
-    return 'labor';
-  }
-  if (
-    rType.includes('alat') ||
-    rType.includes('equipment') ||
-    rType.includes('cost') ||
-    ['jam', 'hm', 'hour', 'jam kerja', 'jam alat', 'sewa'].includes(unit)
-  ) {
-    return 'equipment';
-  }
-  return 'material';
-}
-
 
 function computeEffectiveRemainingDays(task, workingDays, exceptions) {
   return computeInclusiveRemainingDays(task, workingDays, exceptions);
@@ -167,13 +134,21 @@ export default function ResourcesPage() {
       let cwd = [1, 2, 3, 4, 5];
       let cex = [];
 
-      const [calRes, taskQueryRes] = await Promise.all([
+      const [projRes, calRes, baselineRes, taskQueryRes] = await Promise.all([
+        supabase.from('projects').select('end_date').eq('id', activeProjectId).maybeSingle(),
         supabase.from('calendars').select('id, work_days').eq('project_id', activeProjectId).maybeSingle(),
+        supabase
+          .from('baselines')
+          .select('id, name, data, created_at')
+          .eq('project_id', activeProjectId)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
         supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId).order('wbs_code'),
       ]);
 
       if (taskQueryRes.error) throw taskQueryRes.error;
-      const tasks = taskQueryRes.data;
+      const rawTasksData = Array.isArray(taskQueryRes.data) ? taskQueryRes.data : [];
 
       if (calRes.data) {
         if (calRes.data.work_days) {
@@ -188,7 +163,15 @@ export default function ResourcesPage() {
       }
       setCalendarMeta({ workDaysCount: cwd.length, holidaysCount: cex.length });
 
-      const safeTasks = (Array.isArray(tasks) ? tasks : []).filter(t => t.summary !== 'Yes');
+      const loadedBaseline = !baselineRes.error && baselineRes.data ? baselineRes.data : null;
+      const evmTasks = calculateProfessionalEVM(rawTasksData, {
+        workingDays: cwd,
+        exceptions: cex,
+        baseline: loadedBaseline,
+        projectEndDate: projRes.data?.end_date || null,
+      });
+
+      const safeTasks = evmTasks.filter(t => String(t?.summary || 'No') === 'No');
       const taskIdSet = new Set(safeTasks.map(t => t.id));
       const taskWbsSet = new Set(safeTasks.map(t => t.wbs_code));
 
@@ -239,14 +222,13 @@ export default function ResourcesPage() {
               if (!hsd || koef <= 0) return;
 
               hasValidDetail = true;
-              const unitLower = String(hsd.satuan || '').trim().toLowerCase();
               const cat = classifyResourceCategory({
                 resource_type: hsd.tipe,
                 resource_name: hsd.nama_item,
                 unit: hsd.satuan,
               });
-              const isHourBased = ['jam', 'hm', 'hour', 'jam kerja', 'jam alat'].includes(unitLower);
-              const capPerDay = cat === 'equipment' && isHourBased ? 8 : 1;
+              const isHourBased = isHourBasedUnit(hsd.satuan);
+              const capPerDay = (cat === 'labor' || cat === 'equipment') && isHourBased ? 8 : 1;
               const unitPrice = Number(hsd.harga_dasar) || 0;
 
               ahspDerivedRows.push({
@@ -262,7 +244,7 @@ export default function ResourcesPage() {
                 unit_price: unitPrice,
                 total_requirement: volTotal * koef,
                 capacity_per_day: capPerDay,
-                daily_cost: cat === 'equipment' && isHourBased ? unitPrice * capPerDay : unitPrice,
+                daily_cost: (cat === 'labor' || cat === 'equipment') && isHourBased ? unitPrice * capPerDay : unitPrice,
                 source: 'ahsp_direct',
               });
             });
@@ -318,79 +300,27 @@ export default function ResourcesPage() {
               || safeTasks.find(t => t.wbs_code === req.wbs_code);
           
           const resourceCategory = classifyResourceCategory(req);
-          const unitLower = String(req?.unit || '').trim().toLowerCase();
 
           if (task && Number(task.volume) > 0) {
-            const volTotal = Number(task.volume) || 0;
-            const progPct = Number(task.progress_percent) || 0;
-            const hasExplicitActual =
-              task.actual_vol !== null &&
-              task.actual_vol !== undefined &&
-              Number.isFinite(Number(task.actual_vol)) &&
-              Math.abs((Number(task.actual_vol) / volTotal) * 100 - progPct) <= 0.02;
-            const actualVol = hasExplicitActual
-              ? Math.min(volTotal, Math.max(0, Number(task.actual_vol)))
-              : volTotal * (progPct / 100);
-            const sisaVolume = Math.max(0, volTotal - actualVol);
-
+            const { volume: volTotal, effectiveProgPct: progPct, sisaVol: sisaVolume } = resolveEffectiveTaskProgress(task);
             const { sisaHari, isOverdue } = computeEffectiveRemainingDays(task, cwd, cex);
-            const effectiveDays = sisaHari > 0 ? sisaHari : 1;
-            const targetHarianVol = sisaHari > 0 ? (sisaVolume / sisaHari) : (sisaVolume > 0 ? sisaVolume : 0);
 
             const totalRequirement = Number(req.total_requirement) || 0;
-            const proporsiSisa = sisaVolume / volTotal;
+            const proporsiSisa = volTotal > 0 ? sisaVolume / volTotal : 0;
             const sisaTotalKebutuhan = totalRequirement * proporsiSisa;
-            const dailyReq = sisaTotalKebutuhan / effectiveDays;
-            const daysNoteSuffix = isOverdue && sisaVolume > 0 ? ' [lewat jadwal — target kejar 1 hr kerja]' : ' hari kerja';
 
-            let divisor = 1;
-            let kebutuhanOperasional = dailyReq;
-            let displayUnitLabel = req.unit ? `${req.unit}/hr` : 'unit/hr';
-            let formulaNote = '';
-            let jumlahTim = 0;
-            let rekomendasi = 'Normal';
-
-            const koefPrefix = req.koefisien
-              ? `(${sisaVolume.toFixed(2)} × koef ${Number(req.koefisien).toFixed(4)} = ${sisaTotalKebutuhan.toFixed(2)} ${req.unit || ''})`
-              : `${sisaTotalKebutuhan.toFixed(2)} ${req.unit || ''}`;
-
-            if (resourceCategory === 'labor') {
-              // Standar AHSP PUPR: 1 OH = 1 Orang bekerja 1 hari penuh (8 jam). Tidak boleh dibagi 8 lagi!
-              const isHourUnit = ['jam', 'hour', 'jam kerja'].includes(unitLower);
-              divisor = isHourUnit ? (Number(req.capacity_per_day) || 8) : 1;
-              kebutuhanOperasional = dailyReq / divisor;
-              jumlahTim = kebutuhanOperasional;
-              displayUnitLabel = 'Orang';
-              formulaNote = isHourUnit
-                ? `${koefPrefix} ÷ ${effectiveDays}${daysNoteSuffix} ÷ ${divisor} jam/hari`
-                : `${koefPrefix} ÷ ${effectiveDays}${daysNoteSuffix} (1 OH = 1 Orang/hari)`;
-
-              if (jumlahTim > 12) rekomendasi = 'Shift';
-              else if (jumlahTim > 6) rekomendasi = 'Lembur';
-              else rekomendasi = 'Normal';
-            } else if (resourceCategory === 'equipment') {
-              // Peralatan bersatuan Jam/HM dibagi jam kerja efektif alat per hari (default 8 jam/hari) -> Unit Alat
-              const isHourUnit = ['jam', 'hm', 'hour', 'jam kerja', 'jam alat'].includes(unitLower);
-              divisor = isHourUnit ? (Number(req.capacity_per_day) || 8) : 1;
-              kebutuhanOperasional = dailyReq / divisor;
-              jumlahTim = kebutuhanOperasional;
-              displayUnitLabel = 'Unit Alat';
-              formulaNote = isHourUnit
-                ? `${koefPrefix} ÷ ${effectiveDays}${daysNoteSuffix} ÷ ${divisor} jam/unit/hari`
-                : `${koefPrefix} ÷ ${effectiveDays}${daysNoteSuffix}`;
-
-              if (jumlahTim > 3) rekomendasi = 'Shift';
-              else if (jumlahTim > 2) rekomendasi = 'Lembur';
-              else rekomendasi = 'Normal';
-            } else {
-              // Material / Bahan adalah kebutuhan pasokan logistik per hari, BUKAN Tim orang/alat
-              divisor = 1;
-              kebutuhanOperasional = dailyReq;
-              jumlahTim = 0;
-              displayUnitLabel = `${req.unit || 'unit'}/hr`;
-              formulaNote = `${koefPrefix} ÷ ${effectiveDays}${daysNoteSuffix} (Pasokan Material/Logistik)`;
-              rekomendasi = 'Logistik';
-            }
+            const demand = computeResourceDailyDemand({
+              category: resourceCategory,
+              resourceName: req.resource_name,
+              unit: req.unit,
+              sisaVolume,
+              sisaKebutuhan: sisaTotalKebutuhan,
+              sisaHariAktif: sisaHari,
+              projectRemainingDays: task.project_remaining_days || 1,
+              evmTargetDailyVol: task.butuh_t_hr || null,
+              hoursPerDay: 8,
+              koefisien: req.koefisien ?? null,
+            });
 
             return {
               ...req,
@@ -400,22 +330,30 @@ export default function ResourcesPage() {
               start_date: task.start_date,
               end_date: task.end_date,
               resource_category: resourceCategory,
-              capacity_per_day: divisor,
-              capacity_divisor: divisor,
-              daily_display_value: isNaN(kebutuhanOperasional) ? 0 : kebutuhanOperasional,
-              daily_display_unit: displayUnitLabel,
-              rounded_headcount: kebutuhanOperasional > 0 ? Math.ceil(kebutuhanOperasional) : 0,
-              formula_note: formulaNote,
+              capacity_per_day: demand.divisor,
+              capacity_divisor: demand.divisor,
+              effective_days: demand.effectiveDays,
+              is_recovery_mode: demand.isRecoveryMode,
+              basis_hari_label: demand.basisHariLabel,
+              basis_hari_short: demand.basisHariShort,
+              theoretical_daily: demand.theoreticalDaily,
+              daily_display_value: demand.theoreticalDaily,
+              daily_display_unit: demand.displayUnit,
+              rounded_headcount: demand.mobilizedCount,
+              is_ahsp_anomaly: demand.isAhspAnomaly,
+              anomaly_reason: demand.anomalyReason,
+              rekomendasi_tone: demand.rekomendasiTone,
+              formula_note: demand.formulaNote,
               remaining_volume: sisaVolume,
               remaining_days: sisaHari,
               is_overdue: isOverdue && sisaVolume > 0,
-              daily_requirement: dailyReq,
+              daily_requirement: demand.dailyRaw,
               sisa_volume: sisaVolume,
               sisa_hari: sisaHari,
-              target_harian_vol: targetHarianVol,
-              sisa_total_kebutuhan: isNaN(sisaTotalKebutuhan) ? 0 : sisaTotalKebutuhan,
-              jumlah_tim: isNaN(jumlahTim) ? 0 : jumlahTim,
-              rekomendasi: rekomendasi
+              target_harian_vol: demand.targetHarianVol,
+              sisa_total_kebutuhan: sisaTotalKebutuhan,
+              jumlah_tim: resourceCategory === 'material' ? 0 : demand.theoreticalDaily,
+              rekomendasi: demand.rekomendasi,
             };
           }
           return {
@@ -577,6 +515,11 @@ export default function ResourcesPage() {
     String(r?.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
     String(r?.role || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
+  const siteMobilization = useMemo(
+    () => aggregateSiteMobilizationSummary(planData),
+    [planData]
+  );
+
   const planCounts = useMemo(() => {
     const safe = Array.isArray(planData) ? planData : [];
     return {
@@ -753,7 +696,7 @@ export default function ResourcesPage() {
                     <HardHat className="w-4 h-4" /> Tenaga Kerja (Orang / Regu)
                   </div>
                   <p className="text-emerald-900/80 leading-relaxed">
-                    <b>Rumus:</b> <code className="font-mono font-bold">Sisa Kebutuhan (OH) ÷ Sisa Hari</code>. Karena <b>1 OH = 1 Orang bekerja 1 hari (8 jam)</b>, angka ini langsung menunjukkan <b>jumlah Orang/hari</b> (Pekerja, Tukang, Kepala Tukang, Mandor).
+                    <b>Rumus:</b> <code className="font-mono font-bold">OH ÷ Hari Efektif</code> atau <code className="font-mono font-bold">Jam ÷ Hari Efektif ÷ 8 Jam</code>. Item lewat jadwal otomatis memakai <b>Horizon Recovery Proyek</b> agar 100% sinkron dengan kolom <code className="font-mono font-bold">T/HR</code> di WBS &amp; EVM.
                   </p>
                 </div>
                 <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80">
@@ -800,6 +743,90 @@ export default function ResourcesPage() {
                 ))}
               </div>
             </div>
+
+            {(siteMobilization.labor.length > 0 || siteMobilization.equipment.length > 0) && (
+              <div className="mb-5 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 md:p-5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-slate-900">
+                      Rekap Total Mobilisasi Site (Akumulasi Kebutuhan Harian)
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Estimasi pengerahan bersama (<em>pooled</em>) lintas WBS aktif &amp; recovery proyek — klik item di tabel bawah untuk jejak rumus rinci.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
+                    <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">
+                      Tenaga Pooled: {siteMobilization.totalPooledLabor} Org
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 border border-blue-200">
+                      Alat Pooled: {siteMobilization.totalPooledEquipment} Unit
+                    </span>
+                    {siteMobilization.anomalyRowCount > 0 && (
+                      <span className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-300 inline-flex items-center gap-1">
+                        <AlertTriangle className="w-3.5 h-3.5" /> {siteMobilization.anomalyRowCount} Baris Cek Koef AHSP
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
+                  <div className="border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="bg-slate-800 text-white px-3 py-2 font-bold uppercase tracking-wider text-[10px] flex justify-between">
+                      <span>Tenaga Kerja (Pool Site)</span>
+                      <span>Min. Mobilisasi</span>
+                    </div>
+                    <div className="divide-y divide-slate-100 max-h-44 overflow-y-auto">
+                      {siteMobilization.labor.map((lb) => (
+                        <div key={lb.resourceName} className="px-3 py-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-bold text-slate-800">{lb.resourceName}</span>
+                            <span className="text-[10px] text-slate-400 ml-1.5">({lb.activeWbsCount} WBS)</span>
+                            {lb.hasAnomaly && (
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[9px] font-extrabold">
+                                CEK AHSP
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-right shrink-0 font-mono">
+                            <span className="font-extrabold text-emerald-700">{lb.pooledMobilization} Org</span>
+                            <span className="text-[10px] text-slate-400 ml-1">({formatNum(lb.totalTheoreticalDaily)})</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="bg-slate-800 text-white px-3 py-2 font-bold uppercase tracking-wider text-[10px] flex justify-between">
+                      <span>Peralatan / Alat Berat (Pool Site)</span>
+                      <span>Min. Mobilisasi</span>
+                    </div>
+                    <div className="divide-y divide-slate-100 max-h-44 overflow-y-auto">
+                      {siteMobilization.equipment.length === 0 ? (
+                        <div className="px-3 py-4 text-center text-slate-400 italic">Tidak ada peralatan aktif pada AHSP.</div>
+                      ) : siteMobilization.equipment.map((eq) => (
+                        <div key={eq.resourceName} className="px-3 py-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-bold text-slate-800">{eq.resourceName}</span>
+                            <span className="text-[10px] text-slate-400 ml-1.5">({eq.activeWbsCount} WBS)</span>
+                            {eq.hasAnomaly && (
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[9px] font-extrabold">
+                                CEK AHSP
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-right shrink-0 font-mono">
+                            <span className="font-extrabold text-blue-700">{eq.pooledMobilization} Unit</span>
+                            <span className="text-[10px] text-slate-400 ml-1">({formatNum(eq.totalTheoreticalDaily)})</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
               <div className="overflow-x-auto max-h-[70vh]">
@@ -859,10 +886,10 @@ export default function ResourcesPage() {
                         </td>
                         <td className="p-4 text-right tabular-nums font-semibold text-slate-700">{formatNum(r.sisa_volume)}</td>
                         <td className="p-4 text-center tabular-nums font-medium text-slate-600">
-                          {r.is_overdue ? (
-                            <span className="inline-flex flex-col items-center">
-                              <span className="font-bold text-rose-600">0 hr</span>
-                              <span className="text-[9px] font-bold uppercase text-rose-600 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded mt-0.5">Lewat</span>
+                          {r.is_recovery_mode ? (
+                            <span className="inline-flex flex-col items-center" title="Item melewati tanggal selesai jadwal aktif — kebutuhan harian dihitung terhadap sisa horizon proyek (Recovery Rate)">
+                              <span className="font-bold text-amber-700">{r.effective_days} hr*</span>
+                              <span className="text-[9px] font-bold uppercase text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded mt-0.5">Recovery</span>
                             </span>
                           ) : (
                             <span>{r.sisa_hari} hr</span>
@@ -879,9 +906,9 @@ export default function ResourcesPage() {
                                 {formatNum(r.daily_display_value)}{' '}
                                 <span className="text-[11px] font-semibold opacity-80">{r.daily_display_unit}</span>
                               </div>
-                              {(isLabor || isEquip) && r.daily_display_value > 0 && (
-                                <div className="text-[10px] font-semibold text-slate-500 mt-0.5">
-                                  Min. {r.rounded_headcount} {isLabor ? 'Org riil' : 'Unit aktif'}
+                              {(isLabor || isEquip) && r.rounded_headcount > 0 && (
+                                <div className="text-[10px] font-bold text-slate-700 mt-0.5">
+                                  Mobilisasi: {r.rounded_headcount} {isLabor ? 'Org' : 'Unit'}
                                 </div>
                               )}
                               {isMat && (
@@ -900,15 +927,23 @@ export default function ResourcesPage() {
                             </button>
                           </div>
                         </td>
-                        <td className="p-4 text-center">
+                        <td className="p-4 text-center" title={r.anomaly_reason || ''}>
                           {r.rekomendasi === 'Logistik' ? (
                             <span className="px-2 py-1 bg-amber-50 text-amber-700 rounded-lg border border-amber-200 text-[10px] font-bold uppercase">
                               Logistik
                             </span>
-                          ) : r.rekomendasi === 'Normal' ? (
-                            <span className="text-xs text-slate-400 font-bold uppercase">Normal</span>
+                          ) : r.rekomendasi === 'Normal' || r.rekomendasi === 'Selesai' ? (
+                            <span className="text-xs text-slate-400 font-bold uppercase">{r.rekomendasi}</span>
+                          ) : r.rekomendasi === 'Recovery' ? (
+                            <span className="px-2 py-1 bg-indigo-50 text-indigo-700 rounded-lg border border-indigo-200 text-[10px] font-bold uppercase">
+                              Recovery
+                            </span>
+                          ) : r.is_ahsp_anomaly ? (
+                            <span className="px-2 py-1 bg-rose-100 text-rose-800 rounded-lg border border-rose-300 text-[10px] font-extrabold inline-flex items-center justify-center gap-1 uppercase">
+                              <AlertTriangle className="w-3 h-3" /> {r.rekomendasi}
+                            </span>
                           ) : (
-                            <span className="px-2 py-1 bg-rose-50 text-rose-700 rounded-lg border border-rose-200 text-[10px] font-bold inline-flex items-center justify-center gap-1">
+                            <span className="px-2 py-1 bg-amber-50 text-amber-800 rounded-lg border border-amber-300 text-[10px] font-bold inline-flex items-center justify-center gap-1">
                               <AlertTriangle className="w-3 h-3" /> {r.rekomendasi}
                             </span>
                           )}
@@ -1053,9 +1088,9 @@ export default function ResourcesPage() {
                       <div className="font-mono font-bold text-slate-800">{formatNum(detailModalRow.sisa_volume)}</div>
                     </div>
                     <div className="bg-white p-2.5 rounded-lg border text-center">
-                      <div className="text-[10px] text-slate-400 font-bold uppercase">Sisa Hari Kerja</div>
-                      <div className={`font-mono font-bold ${detailModalRow.is_overdue ? 'text-rose-600' : 'text-slate-800'}`}>
-                        {detailModalRow.is_overdue ? '0 hr (Lewat)' : `${detailModalRow.sisa_hari} hr`}
+                      <div className="text-[10px] text-slate-400 font-bold uppercase">Basis Hari</div>
+                      <div className={`font-mono font-bold ${detailModalRow.is_recovery_mode ? 'text-amber-700' : 'text-slate-800'}`}>
+                        {detailModalRow.basis_hari_label || `${detailModalRow.sisa_hari} hr`}
                       </div>
                     </div>
                     <div className="bg-white p-2.5 rounded-lg border text-center">

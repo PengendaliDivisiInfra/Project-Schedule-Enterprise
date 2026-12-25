@@ -8,6 +8,7 @@ import { updateProjectScheduleSecure, countWorkingDays } from '@/lib/scheduler';
 import { calculateProfessionalEVM, computeProjectPortfolioSummary } from '@/lib/evm';
 import { resolveProjectBranding, buildQrAuthenticityStampHtml } from '@/lib/utils/print-branding';
 import { exportDocumentPdf } from '@/lib/utils/pdf-export';
+import { classifyResourceCategory, computeResourceDailyDemand, aggregateSiteMobilizationSummary } from '@/lib/utils/resource-engine';
 import { 
   Printer, ArrowLeft, Loader2, Settings, X, PieChart, Users, Package, Calendar 
 } from 'lucide-react';
@@ -371,80 +372,62 @@ export default function MasterReportPage() {
     }));
   };
 
-  const classifyMasterResource = (tipe, namaItem, unit) => {
-    const rType = String(tipe || '').toLowerCase();
-    const rName = String(namaItem || '').toLowerCase();
-    const u = String(unit || '').trim().toLowerCase();
-    if (rType.includes('bahan') || rType.includes('material')) return 'material';
-    if (
-      rType.includes('upah') ||
-      rType.includes('tenaga') ||
-      rType.includes('labor') ||
-      rType.includes('work') ||
-      ['oh', 'org', 'orang', 'orang-hari'].includes(u) ||
-      /\b(pekerja|tukang|mandor|operator|helper|kenek|sopir|driver)\b/.test(rName)
-    ) {
-      return 'labor';
-    }
-    if (
-      rType.includes('alat') ||
-      rType.includes('equipment') ||
-      ['jam', 'hm', 'hour', 'jam kerja', 'jam alat'].includes(u)
-    ) {
-      return 'equipment';
-    }
-    return 'material';
-  };
-
   const processDynamicPlans = (rawResources, rawMaterials, tasks) => {
     const dynamicResources = (Array.isArray(rawResources) ? rawResources : []).map(res => {
       const task = tasks.find(t => t.wbs_code === res.wbs_code);
       if (task && Number(task.volume) > 0) {
         const proporsiSisa = task.sisa_vol / Number(task.volume);
         const sisaTotalKebutuhan = (Number(res.total_kebutuhan) || 0) * proporsiSisa;
-        const effectiveDays =
-          task.sisa_hari > 0
-            ? task.sisa_hari
-            : Math.max(1, Number(task.project_remaining_days) || 1);
-        const targetHarian =
-          Number(task.butuh_t_hr) > 0
-            ? Number(task.butuh_t_hr)
-            : task.sisa_vol > 0
-            ? task.sisa_vol / effectiveDays
-            : 0;
-        const cat = classifyMasterResource(res.resource_type, res.resource_crew, res.satuan || res.unit);
-        const uLower = String(res.satuan || res.unit || '').trim().toLowerCase();
-        const isHourUnit = ['jam', 'hm', 'hour', 'jam kerja', 'jam alat'].includes(uLower);
-        const dailyRaw = sisaTotalKebutuhan / effectiveDays;
-        const kebutuhanPerHari = cat === 'equipment' && isHourUnit ? (dailyRaw / 8) : dailyRaw;
-
-        let rekomendasi = 'Normal';
-        if (cat === 'labor') {
-          if (kebutuhanPerHari > 12) rekomendasi = 'Shift';
-          else if (kebutuhanPerHari > 6) rekomendasi = 'Lembur';
-        } else {
-          if (kebutuhanPerHari > 3) rekomendasi = 'Shift';
-          else if (kebutuhanPerHari > 2) rekomendasi = 'Lembur';
-        }
+        const cat = classifyResourceCategory({
+          resource_type: res.resource_type,
+          resource_crew: res.resource_crew,
+          unit: res.satuan || res.unit,
+        });
+        const demand = computeResourceDailyDemand({
+          category: cat,
+          resourceName: res.resource_crew || res.resource_name || '',
+          unit: res.satuan || res.unit || (cat === 'labor' ? 'OH' : 'Jam'),
+          sisaVolume: Number(task.sisa_vol) || 0,
+          sisaKebutuhan: sisaTotalKebutuhan,
+          sisaHariAktif: Number(task.sisa_hari) || 0,
+          projectRemainingDays: Number(task.project_remaining_days) || 1,
+          evmTargetDailyVol: Number(task.butuh_t_hr) || null,
+          hoursPerDay: 8,
+        });
 
         return {
           ...res,
           resource_category: cat,
           satuan: res.satuan || res.unit || (cat === 'labor' ? 'OH' : 'Jam'),
-          kebutuhan_unit_label: cat === 'labor' ? 'Org' : 'Unit',
+          kebutuhan_unit_label: demand.shortUnitLabel,
           total_kebutuhan: sisaTotalKebutuhan,
-          kebutuhan_harian: kebutuhanPerHari,
-          target_harian_vol: targetHarian,
-          jumlah_tim: kebutuhanPerHari,
-          rekomendasi,
-          is_delayed: task.sisa_hari === 0 && task.sisa_vol > 0
+          kebutuhan_harian: demand.theoreticalDaily,
+          theoretical_daily: demand.theoreticalDaily,
+          mobilized_count: demand.mobilizedCount,
+          rounded_headcount: demand.mobilizedCount,
+          target_harian_vol: demand.targetHarianVol,
+          jumlah_tim: demand.theoreticalDaily,
+          effective_days: demand.effectiveDays,
+          basis_hari_label: demand.basisHariLabel,
+          basis_hari_short: demand.basisHariShort,
+          is_recovery_mode: demand.isRecoveryMode,
+          is_ahsp_anomaly: demand.isAhspAnomaly,
+          anomaly_reason: demand.anomalyReason,
+          rekomendasi: demand.rekomendasi,
+          rekomendasi_tone: demand.rekomendasiTone,
+          is_delayed: demand.isRecoveryMode,
         };
       }
       return {
         ...res,
         resource_category: 'labor',
         kebutuhan_unit_label: 'Org',
-        satuan: res.satuan || res.unit || '-'
+        satuan: res.satuan || res.unit || '-',
+        mobilized_count: 0,
+        theoretical_daily: 0,
+        basis_hari_short: '-',
+        rekomendasi: 'Normal',
+        rekomendasi_tone: 'neutral',
       };
     });
 
@@ -595,8 +578,7 @@ export default function MasterReportPage() {
 
             const sisaVol = Math.max(0, Number(task.sisa_vol) || 0);
             const sisaHari = Number(task.sisa_hari) || 0;
-            const effectiveDays = sisaHari > 0 ? sisaHari : 1;
-            const targetHarianVol = sisaHari > 0 ? (sisaVol / sisaHari) : (sisaVol > 0 ? sisaVol : 0);
+            const projectRemDays = Math.max(1, Number(task.project_remaining_days) || 1);
             let matchedAny = false;
 
             tDetails.forEach(d => {
@@ -605,39 +587,53 @@ export default function MasterReportPage() {
               if (!hsd || koef <= 0) return;
               matchedAny = true;
 
-              const cat = classifyMasterResource(hsd.tipe, hsd.nama_item, hsd.satuan);
+              const cat = classifyResourceCategory({
+                tipe: hsd.tipe,
+                nama_item: hsd.nama_item,
+                satuan: hsd.satuan,
+              });
               const sisaKebutuhan = sisaVol * koef;
               const unitPrice = Number(hsd.harga_dasar) || 0;
-              const uLower = String(hsd.satuan || '').trim().toLowerCase();
-              const isHourUnit = ['jam', 'hm', 'hour', 'jam kerja', 'jam alat'].includes(uLower);
 
               if (cat === 'labor' || cat === 'equipment') {
-                const dailyRaw = sisaKebutuhan / effectiveDays;
-                const kebutuhanPerHari = cat === 'equipment' && isHourUnit ? (dailyRaw / 8) : dailyRaw;
-
-                let rekomendasi = 'Normal';
-                if (cat === 'labor') {
-                  if (kebutuhanPerHari > 12) rekomendasi = 'Shift';
-                  else if (kebutuhanPerHari > 6) rekomendasi = 'Lembur';
-                } else {
-                  if (kebutuhanPerHari > 3) rekomendasi = 'Shift';
-                  else if (kebutuhanPerHari > 2) rekomendasi = 'Lembur';
-                }
+                const demand = computeResourceDailyDemand({
+                  category: cat,
+                  resourceName: hsd.nama_item,
+                  unit: hsd.satuan || (cat === 'labor' ? 'OH' : 'Jam'),
+                  sisaVolume: sisaVol,
+                  sisaKebutuhan,
+                  sisaHariAktif: sisaHari,
+                  projectRemainingDays: projectRemDays,
+                  evmTargetDailyVol: Number(task.butuh_t_hr) || null,
+                  hoursPerDay: 8,
+                  koefisien: koef,
+                });
 
                 ahspResources.push({
                   wbs_code: task.wbs_code,
                   task_name: task.name,
+                  resource_name: hsd.nama_item,
                   resource_crew: `${hsd.nama_item} (${cat === 'labor' ? 'Tenaga' : 'Alat'})`,
                   resource_category: cat,
                   satuan: hsd.satuan || (cat === 'labor' ? 'OH' : 'Jam'),
-                  kebutuhan_unit_label: cat === 'labor' ? 'Org' : 'Unit',
+                  kebutuhan_unit_label: demand.shortUnitLabel,
                   total_kebutuhan: sisaKebutuhan,
-                  kebutuhan_harian: kebutuhanPerHari,
-                  target_harian_vol: targetHarianVol,
-                  jumlah_tim: kebutuhanPerHari,
-                  rekomendasi,
+                  kebutuhan_harian: demand.theoreticalDaily,
+                  theoretical_daily: demand.theoreticalDaily,
+                  mobilized_count: demand.mobilizedCount,
+                  rounded_headcount: demand.mobilizedCount,
+                  target_harian_vol: demand.targetHarianVol,
+                  jumlah_tim: demand.theoreticalDaily,
+                  effective_days: demand.effectiveDays,
+                  basis_hari_label: demand.basisHariLabel,
+                  basis_hari_short: demand.basisHariShort,
+                  is_recovery_mode: demand.isRecoveryMode,
+                  is_ahsp_anomaly: demand.isAhspAnomaly,
+                  anomaly_reason: demand.anomalyReason,
+                  rekomendasi: demand.rekomendasi,
+                  rekomendasi_tone: demand.rekomendasiTone,
                   sisa_hari: sisaHari,
-                  is_delayed: sisaHari === 0 && sisaVol > 0,
+                  is_delayed: demand.isRecoveryMode,
                 });
               } else {
                 const leadTimeDays = 14;
@@ -707,6 +703,11 @@ export default function MasterReportPage() {
 
   const branding = resolveProjectBranding(projectInfo);
   const portfolioSummary = computeProjectPortfolioSummary(allTasks);
+  const siteMobilization = aggregateSiteMobilizationSummary(resources);
+  const projectRecoveryHorizonDays = Math.max(
+    1,
+    ...allTasks.map((t) => Number(t?.project_remaining_days) || 0)
+  );
   const totalBAC = portfolioSummary.totalBAC;
   const actualProgressCost = portfolioSummary.actualProgressCost;
   const plannedProgressCost = portfolioSummary.plannedProgressCost;
@@ -852,6 +853,10 @@ export default function MasterReportPage() {
           .badge-urgent { display: inline-block; border: 0.8pt solid #991b1b; background: #fee2e2; color: #991b1b; font-size: 7pt; font-weight: 800; padding: 1.5px 5px; letter-spacing: 0.3px; text-transform: uppercase; }
           .badge-normal { display: inline-block; border: 0.6pt solid #94a3b8; background: #f8fafc; color: #334155; font-size: 7pt; font-weight: 700; padding: 1.5px 5px; text-transform: uppercase; }
           .badge-alert { display: inline-block; border: 0.8pt solid #b45309; background: #fef3c7; color: #92400e; font-size: 7pt; font-weight: 800; padding: 1.5px 5px; text-transform: uppercase; }
+          .badge-recovery { display: inline-block; border: 0.7pt solid #1d4ed8; background: #eff6ff; color: #1e3a8a; font-size: 7pt; font-weight: 800; padding: 1.5px 5px; text-transform: uppercase; }
+          .sub-val { font-size: 6.8pt; font-weight: 500; color: #475569; margin-left: 3px; }
+          .epc-footnote { font-size: 7.5pt; color: #334155; border-left: 2pt solid #334155; padding: 4px 8px; background: #f8fafc; margin-top: 6px; margin-bottom: 10px; }
+          .epc-section-sub { font-size: 9pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: #0f172a; margin: 14px 0 6px 0; border-bottom: 1pt solid #334155; padding-bottom: 3px; }
 
           .gantt-print-wrapper { position: relative; margin: 0; }
           .gantt-table { table-layout: fixed !important; border: 0.8pt solid #334155; font-size: 7.5pt; }
@@ -1075,37 +1080,111 @@ export default function MasterReportPage() {
           )}
 
           {activeTab === 'resource' && (
-            <div className="overflow-x-auto mb-8">
-              <table className="w-full text-left border-collapse text-[10px] border border-slate-300">
-                <thead className="sticky top-0 z-10 bg-slate-800 shadow-md">
-                  <tr className="bg-slate-800 text-white uppercase tracking-wider">
-                    <th className="p-1 border border-slate-700 text-center">WBS</th>
-                    <th className="p-1 border border-slate-700">URAIAN</th>
-                    <th className="p-1 border border-slate-700">Resource / Crew</th>
-                    <th className="p-1 border border-slate-700 text-center">Satuan</th>
-                    <th className="p-1 border border-slate-700 text-right">Sisa Kebutuhan</th>
-                    <th className="p-1 border border-slate-700 text-right">Target Vol / Hari</th>
-                    <th className="p-1 border border-slate-700 text-right text-emerald-400">Kebutuhan / Hari</th>
-                    <th className="p-1 border border-slate-700 text-center">Rekomendasi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {resources.map((r, i) => (
-                    <tr key={i} className="hover:bg-slate-50">
-                      <td className="p-1 border border-slate-300 font-mono text-center">{r.wbs_code}</td>
-                      <td className="p-1 border border-slate-300 truncate max-w-[150px]">{r.task_name}</td>
-                      <td className="p-1 border border-slate-300 truncate max-w-[200px]">{r.resource_crew}</td>
-                      <td className="p-1 border border-slate-300 text-center">{r.satuan || '-'}</td>
-                      <td className="p-1 border border-slate-300 text-right font-bold text-indigo-700">{formatNum(r.total_kebutuhan)} {r.satuan || ''}</td>
-                      <td className="p-1 border border-slate-300 text-right font-bold text-blue-700">{formatNum(r.target_harian_vol)}</td>
-                      <td className="p-1 border border-slate-300 text-right font-bold text-emerald-700">{formatNum(r.jumlah_tim)} {r.kebutuhan_unit_label || ''}</td>
-                      <td className={`p-1 border border-slate-300 text-center font-bold ${r.rekomendasi === 'Normal' ? 'text-slate-500' : 'text-red-600 bg-red-50'}`}>
-                        {r.rekomendasi}
-                      </td>
+            <div className="space-y-4 mb-8">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-[10px] border border-slate-300">
+                  <thead className="sticky top-0 z-10 bg-slate-800 shadow-md">
+                    <tr className="bg-slate-800 text-white uppercase tracking-wider">
+                      <th className="p-1.5 border border-slate-700 text-center">WBS</th>
+                      <th className="p-1.5 border border-slate-700">Uraian Pekerjaan</th>
+                      <th className="p-1.5 border border-slate-700">Resource / Crew</th>
+                      <th className="p-1.5 border border-slate-700 text-center">Sat</th>
+                      <th className="p-1.5 border border-slate-700 text-center">Basis Hari</th>
+                      <th className="p-1.5 border border-slate-700 text-right">Sisa Kebutuhan</th>
+                      <th className="p-1.5 border border-slate-700 text-right">Target Vol / Hr</th>
+                      <th className="p-1.5 border border-slate-700 text-right text-emerald-300">Kebutuhan / Hr (Riil)</th>
+                      <th className="p-1.5 border border-slate-700 text-center">Rekomendasi</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {resources.map((r, i) => (
+                      <tr key={i} className={`hover:bg-slate-50 ${r.is_ahsp_anomaly ? 'bg-rose-50/40' : ''}`}>
+                        <td className="p-1.5 border border-slate-300 font-mono text-center">{r.wbs_code}</td>
+                        <td className="p-1.5 border border-slate-300 truncate max-w-[160px]">{r.task_name}</td>
+                        <td className="p-1.5 border border-slate-300 truncate max-w-[200px]">{r.resource_crew}</td>
+                        <td className="p-1.5 border border-slate-300 text-center">{r.satuan || '-'}</td>
+                        <td className="p-1.5 border border-slate-300 text-center font-mono">
+                          <span className={r.is_recovery_mode ? 'text-amber-700 font-bold' : 'text-slate-600'}>
+                            {r.basis_hari_short || `${r.effective_days || r.sisa_hari || 1} hr`}
+                          </span>
+                        </td>
+                        <td className="p-1.5 border border-slate-300 text-right font-bold text-indigo-700 whitespace-nowrap">{formatNum(r.total_kebutuhan)} {r.satuan || ''}</td>
+                        <td className="p-1.5 border border-slate-300 text-right font-bold text-blue-700 whitespace-nowrap">{formatNum(r.target_harian_vol)}</td>
+                        <td className="p-1.5 border border-slate-300 text-right whitespace-nowrap">
+                          <span className="font-extrabold text-emerald-800">{r.mobilized_count || 0} {r.kebutuhan_unit_label || ''}</span>
+                          <span className="text-[9px] text-slate-400 ml-1">({formatNum(r.theoretical_daily ?? r.jumlah_tim)})</span>
+                        </td>
+                        <td className="p-1.5 border border-slate-300 text-center font-bold" title={r.anomaly_reason || ''}>
+                          <span className={`px-1.5 py-0.5 rounded text-[9px] uppercase border ${
+                            r.rekomendasi_tone === 'danger'
+                              ? 'bg-rose-100 text-rose-800 border-rose-300'
+                              : r.rekomendasi_tone === 'warning'
+                              ? 'bg-amber-100 text-amber-800 border-amber-300'
+                              : r.rekomendasi_tone === 'info'
+                              ? 'bg-blue-50 text-blue-800 border-blue-200'
+                              : 'bg-slate-50 text-slate-500 border-slate-200'
+                          }`}>
+                            {r.rekomendasi}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {(siteMobilization.labor.length > 0 || siteMobilization.equipment.length > 0) && (
+                <div className="bg-slate-50 border border-slate-300 rounded-lg p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-800">
+                    <span>REKAP TOTAL MOBILISASI SITE (AKUMULASI HARIAN LINTAS WBS)</span>
+                    <span className="font-mono text-slate-600">
+                      Tenaga Pooled: {siteMobilization.totalPooledLabor} Org | Alat Pooled: {siteMobilization.totalPooledEquipment} Unit
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[10px]">
+                    <table className="w-full border-collapse border border-slate-300 bg-white">
+                      <thead className="bg-slate-800 text-white uppercase">
+                        <tr>
+                          <th className="p-1 border border-slate-700 text-left">Tenaga Kerja</th>
+                          <th className="p-1 border border-slate-700 text-center">WBS</th>
+                          <th className="p-1 border border-slate-700 text-right">Beban Teoritis</th>
+                          <th className="p-1 border border-slate-700 text-right">Mobilisasi Pool</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {siteMobilization.labor.map((lb) => (
+                          <tr key={lb.resourceName}>
+                            <td className="p-1 border border-slate-200 font-semibold">{lb.resourceName}</td>
+                            <td className="p-1 border border-slate-200 text-center">{lb.activeWbsCount}</td>
+                            <td className="p-1 border border-slate-200 text-right font-mono">{formatNum(lb.totalTheoreticalDaily)} Org</td>
+                            <td className="p-1 border border-slate-200 text-right font-mono font-bold text-emerald-700">{lb.pooledMobilization} Org</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <table className="w-full border-collapse border border-slate-300 bg-white">
+                      <thead className="bg-slate-800 text-white uppercase">
+                        <tr>
+                          <th className="p-1 border border-slate-700 text-left">Peralatan / Alat Berat</th>
+                          <th className="p-1 border border-slate-700 text-center">WBS</th>
+                          <th className="p-1 border border-slate-700 text-right">Beban Teoritis</th>
+                          <th className="p-1 border border-slate-700 text-right">Mobilisasi Pool</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {siteMobilization.equipment.map((eq) => (
+                          <tr key={eq.resourceName}>
+                            <td className="p-1 border border-slate-200 font-semibold">{eq.resourceName}</td>
+                            <td className="p-1 border border-slate-200 text-center">{eq.activeWbsCount}</td>
+                            <td className="p-1 border border-slate-200 text-right font-mono">{formatNum(eq.totalTheoreticalDaily)} Unit</td>
+                            <td className="p-1 border border-slate-200 text-right font-mono font-bold text-blue-700">{eq.pooledMobilization} Unit</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1329,13 +1408,14 @@ export default function MasterReportPage() {
           </div>
           <table style={{ width: '100%' }}>
             <colgroup>
-              <col style={{ width: '6%' }} />
-              <col style={{ width: '21%' }} />
-              <col style={{ width: '20%' }} />
+              <col style={{ width: '5%' }} />
+              <col style={{ width: '19%' }} />
+              <col style={{ width: '19%' }} />
+              <col style={{ width: '5%' }} />
               <col style={{ width: '7%' }} />
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '10%' }} />
               <col style={{ width: '12%' }} />
-              <col style={{ width: '11%' }} />
-              <col style={{ width: '11%' }} />
               <col style={{ width: '12%' }} />
             </colgroup>
             <thead>
@@ -1344,24 +1424,39 @@ export default function MasterReportPage() {
                 <th className="text-center">URAIAN PEKERJAAN</th>
                 <th className="text-center">RESOURCE / CREW</th>
                 <th className="text-center">SAT</th>
+                <th className="text-center">BASIS HARI</th>
                 <th className="text-center">SISA KEBUTUHAN</th>
                 <th className="text-center">TARGET VOL/HR</th>
-                <th className="text-center">KEBUTUHAN/HR</th>
+                <th className="text-center">KEB/HR (RIIL)</th>
                 <th className="text-center">REKOMENDASI</th>
               </tr>
             </thead>
             <tbody>
               {resources.map((r, i) => (
-                <tr key={i}>
+                <tr key={i} className={r.is_ahsp_anomaly ? 'warn-row' : ''}>
                   <td className="text-center">{r.wbs_code}</td>
                   <td className="text-left">{r.task_name}</td>
                   <td className="text-left">{r.resource_crew}</td>
                   <td className="text-center">{r.satuan || '-'}</td>
+                  <td className="text-center font-bold">{r.basis_hari_short || `${r.effective_days || 1} hr`}</td>
                   <td className="text-right font-bold">{formatNum(r.total_kebutuhan)} {r.satuan || ''}</td>
                   <td className="text-right font-bold">{formatNum(r.target_harian_vol)}</td>
-                  <td className="text-right font-bold">{formatNum(r.jumlah_tim)} {r.kebutuhan_unit_label || ''}</td>
+                  <td className="text-right font-bold">
+                    {r.mobilized_count || 0} {r.kebutuhan_unit_label || ''}
+                    <span className="sub-val">({formatNum(r.theoretical_daily ?? r.jumlah_tim)})</span>
+                  </td>
                   <td className="text-center">
-                    <span className={r.rekomendasi === 'Normal' ? 'badge-normal' : 'badge-alert'}>
+                    <span
+                      className={
+                        r.rekomendasi_tone === 'danger'
+                          ? 'badge-urgent'
+                          : r.rekomendasi_tone === 'warning'
+                          ? 'badge-alert'
+                          : r.rekomendasi_tone === 'info'
+                          ? 'badge-recovery'
+                          : 'badge-normal'
+                      }
+                    >
                       {r.rekomendasi}
                     </span>
                   </td>
@@ -1369,6 +1464,58 @@ export default function MasterReportPage() {
               ))}
             </tbody>
           </table>
+
+          <div className="epc-footnote">
+            <strong>Keterangan Teknis Perhitungan (Standar AHSP PUPR &amp; EVM):</strong> Satuan berbasis <strong>Jam / HM</strong> untuk Tenaga Kerja maupun Alat Berat dikonversi menggunakan <strong>8 jam kerja efektif/hari</strong> (1 OH = 1 Orang/hari). Tanda bintang (<strong>*</strong>) pada Basis Hari menunjukkan item melewati jadwal aktif sehingga dihitung menggunakan <strong>Horizon Recovery Proyek ({projectRecoveryHorizonDays} hari kerja)</strong> selaras dengan kolom T/HR di EVM Matrix. Angka cetak tebal pada KEB/HR adalah <strong>mobilisasi riil minimum</strong> (minimal 1 Org / 1 Unit selama sisa kebutuhan &gt; 0) dan angka dalam kurung adalah beban teoritis eksak.
+            {siteMobilization.anomalyRowCount > 0 && (
+              <span> <strong>Perhatian Audit AHSP:</strong> Terdeteksi <strong>{siteMobilization.anomalyRowCount} baris</strong> bertanda <strong>CEK KOEF AHSP</strong> yang memerlukan verifikasi satuan/koefisien pada Master AHSP proyek.</span>
+            )}
+          </div>
+
+          {(siteMobilization.labor.length > 0 || siteMobilization.equipment.length > 0) && (
+            <div style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+              <div className="epc-section-sub">
+                REKAP TOTAL MOBILISASI SITE (AKUMULASI HARIAN SERENTAK) — TENAGA POOLED: {siteMobilization.totalPooledLabor} ORG | ALAT POOLED: {siteMobilization.totalPooledEquipment} UNIT
+              </div>
+              <table style={{ width: '100%' }}>
+                <colgroup>
+                  <col style={{ width: '12%' }} />
+                  <col style={{ width: '28%' }} />
+                  <col style={{ width: '8%' }} />
+                  <col style={{ width: '14%' }} />
+                  <col style={{ width: '12%' }} />
+                  <col style={{ width: '12%' }} />
+                  <col style={{ width: '14%' }} />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th className="text-center">KATEGORI</th>
+                    <th className="text-center">JENIS TENAGA / ALAT BERAT</th>
+                    <th className="text-center">JML WBS</th>
+                    <th className="text-center">TOTAL SISA KEB.</th>
+                    <th className="text-center">BEBAN TEORITIS/HR</th>
+                    <th className="text-center">MOBILISASI POOL</th>
+                    <th className="text-center">CATATAN PENGENDALIAN</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...siteMobilization.labor, ...siteMobilization.equipment].map((item, idx) => (
+                    <tr key={idx} className={item.hasAnomaly ? 'warn-row' : ''}>
+                      <td className="text-center font-bold">{item.category === 'labor' ? 'TENAGA' : 'ALAT BERAT'}</td>
+                      <td className="text-left font-bold">{item.resourceName}</td>
+                      <td className="text-center">{item.activeWbsCount} WBS</td>
+                      <td className="text-right">{formatNum(item.totalRemainingNeed)} {item.primarySourceUnit}</td>
+                      <td className="text-right">{formatNum(item.totalTheoreticalDaily)} {item.unitLabel}</td>
+                      <td className="text-right font-bold">{item.pooledMobilization} {item.unitLabel}</td>
+                      <td className="text-center">
+                        <span className={item.hasAnomaly ? 'badge-urgent' : 'badge-normal'}>{item.rekomendasi}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
         {/* HALAMAN 4: MATERIALS + SIGNATURES */}

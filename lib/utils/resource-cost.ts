@@ -31,6 +31,10 @@ export function calculateResourceCost(req: ResourceRequirement): ResourceCostRes
       ? Number(req.remaining_volume) || 0
       : Math.max(0, (Number(req.total_requirement) || 0) - dailyReq)
   );
+  const effectiveDaysOverride =
+    ext.effective_days !== undefined && ext.effective_days !== null
+      ? Math.max(1, Number(ext.effective_days) || 1)
+      : null;
   const remainingDays = Math.max(
     0,
     req.remaining_days !== undefined && req.remaining_days !== null
@@ -39,6 +43,7 @@ export function calculateResourceCost(req: ResourceRequirement): ResourceCostRes
       ? Math.ceil(remainingVolume / (Math.max(1, Math.ceil(dailyReq / capacity)) * capacity))
       : 0
   );
+  const costBasisDays = remainingDays > 0 ? remainingDays : (effectiveDaysOverride || 1);
 
   const sisaTotalKebutuhan =
     ext.sisa_total_kebutuhan !== undefined && ext.sisa_total_kebutuhan !== null
@@ -71,20 +76,25 @@ export function calculateResourceCost(req: ResourceRequirement): ResourceCostRes
     teamsNeeded = 1;
     const effectivePrice = hasDirectUnitPrice ? unitPrice : Math.max(0, Number(req.daily_cost) || 0);
     remainingCost = sisaTotalKebutuhan * effectivePrice;
-    dailyCostPerTeam = remainingDays > 0 ? remainingCost / remainingDays : remainingCost;
+    dailyCostPerTeam = costBasisDays > 0 ? remainingCost / costBasisDays : remainingCost;
     recommendation = "Normal";
   } else {
     // Tenaga Kerja (Orang) & Peralatan (Unit)
-    const exactUnits = capacity > 0 ? dailyReq / capacity : dailyReq;
+    const exactUnits =
+      ext.theoretical_daily !== undefined && ext.theoretical_daily !== null
+        ? Math.max(0, Number(ext.theoretical_daily) || 0)
+        : capacity > 0
+        ? dailyReq / capacity
+        : dailyReq;
     teamsNeeded = Math.max(1, Math.ceil(exactUnits));
 
     if (hasDirectUnitPrice) {
       remainingCost = sisaTotalKebutuhan * unitPrice;
-      const exactDailyCost = remainingDays > 0 ? remainingCost / remainingDays : remainingCost;
+      const exactDailyCost = costBasisDays > 0 ? remainingCost / costBasisDays : remainingCost;
       dailyCostPerTeam = teamsNeeded > 0 ? exactDailyCost / teamsNeeded : 0;
     } else {
       dailyCostPerTeam = Math.max(0, Number(req.daily_cost) || 0);
-      remainingCost = remainingDays * teamsNeeded * dailyCostPerTeam;
+      remainingCost = costBasisDays * teamsNeeded * dailyCostPerTeam;
     }
 
     if (isLabor) {
