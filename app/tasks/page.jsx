@@ -479,7 +479,7 @@ export default function TasksPage() {
       });
     } else {
       setFormData({
-        task_mode: 'Auto Scheduled', constraint_type: 'ASAP', task_type: 'Fixed Duration', priority: 'Medium', is_milestone: false, duration: 1, progress_percent: 0, satuan_hsd: '', summary: 'No'
+        task_mode: 'Auto Scheduled', constraint_type: 'ASAP', priority: 'Medium', is_milestone: false, duration: 1, progress_percent: 0, satuan_hsd: '', summary: 'No'
       });
     }
     setPredList(parsePreds(task?.predecessors || ''));
@@ -540,6 +540,12 @@ export default function TasksPage() {
     }
 
     let finalData = { ...formData };
+    if (!String(finalData.name || '').trim()) {
+      setActiveTab('general');
+      showToast('Nama Tugas wajib diisi terlebih dahulu.', 'error');
+      return;
+    }
+
     const isMilestoneSave = Boolean(finalData.is_milestone) || Number(finalData.duration) === 0;
     if (isMilestoneSave) {
       finalData.duration = 0;
@@ -578,25 +584,58 @@ export default function TasksPage() {
       ? Math.round(parsedDur)
       : 1;
 
+    // Jangan kirim kolom enum task_type secara hardcoded agar PostgreSQL memakai nilai default validnya
     const saveData = {
-      name: finalData.name,
+      name: String(finalData.name).trim(),
       volume: volNum,
       duration: safeDuration,
       start_date: finalData.start_date || null,
       end_date: finalData.end_date || null,
       progress_percent: modalPct,
       actual_vol: finalData.summary === 'Yes' ? null : nextActualVol,
-      task_mode: finalData.task_mode,
-      constraint_type: finalData.constraint_type,
+      task_mode: finalData.task_mode || 'Auto Scheduled',
+      constraint_type: finalData.constraint_type || 'ASAP',
       constraint_date: finalData.constraint_date || null,
-      task_type: finalData.task_type,
-      priority: finalData.priority,
-      is_milestone: finalData.is_milestone,
+      priority: finalData.priority || 'Medium',
+      is_milestone: isMilestoneSave,
       predecessors: finalData.predecessors,
-      tags: finalData.tags,
-      assignee: finalData.assignee,
-      wbs_dictionary: finalData.wbs_dictionary,
-      satuan_hsd: finalData.summary === 'Yes' ? null : (finalData.satuan_hsd || null)
+      tags: finalData.tags ?? null,
+      assignee: finalData.assignee ?? null,
+      wbs_dictionary: finalData.wbs_dictionary ?? null,
+      satuan_hsd: finalData.summary === 'Yes' ? null : (finalData.satuan_hsd || null),
+    };
+
+    // Helper tangguh: jika kolom enum opsional PostgreSQL menolak label (22P02), hapus field tsb dan ulangi simpan
+    const persistWithEnumFallback = async (mode, payload, targetId = null) => {
+      const currentPayload = { ...payload };
+      const optionalEnumFields = ['task_type', 'priority', 'constraint_type', 'task_mode'];
+
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const res =
+          mode === 'update'
+            ? await supabase.from('wbs_tasks').update(currentPayload).eq('id', targetId)
+            : await supabase.from('wbs_tasks').insert([currentPayload]).select().maybeSingle();
+
+        if (!res.error) return res;
+
+        const msg = String(res.error.message || '');
+        const enumMatch = msg.match(/invalid input value for enum\s+([a-zA-Z0-9_]+)/i);
+        if (enumMatch) {
+          const enumName = enumMatch[1].toLowerCase();
+          const fieldToDrop = optionalEnumFields.find(
+            (f) => f in currentPayload && (f === enumName || enumName.includes(f) || f.includes(enumName))
+          );
+          if (fieldToDrop) {
+            delete currentPayload[fieldToDrop];
+            continue;
+          }
+        }
+        return res;
+      }
+
+      return mode === 'update'
+        ? await supabase.from('wbs_tasks').update(currentPayload).eq('id', targetId)
+        : await supabase.from('wbs_tasks').insert([currentPayload]).select().maybeSingle();
     };
 
     setIsSaving(true);
@@ -610,7 +649,7 @@ export default function TasksPage() {
 
         const sorted = sortByWbs(calculateEVM(updatedTasks, workingDays, exceptions));
 
-        const { error } = await supabase.from('wbs_tasks').update(saveData).eq('id', currentTask.id);
+        const { error } = await persistWithEnumFallback('update', saveData, currentTask.id);
         if (error) {
           setTasks(previousTasks);
           showToast('Gagal: ' + error.message, 'error');
@@ -623,17 +662,17 @@ export default function TasksPage() {
         setIsModalOpen(false);
         showToast('Task diperbarui', 'success');
       } else {
+        const existingCodes = new Set(safeTasks.map((t) => String(t?.wbs_code || '')));
+        let nextSeq = 1;
+        while (existingCodes.has(`99.${nextSeq}`)) nextSeq++;
+
         const newTaskData = {
           ...saveData,
           project_id: activeProjectId,
-          wbs_code: '99.' + Math.floor(Math.random() * 100),
-          summary: 'No'
+          wbs_code: `99.${nextSeq}`,
+          summary: 'No',
         };
-        const { data: insertedData, error } = await supabase
-          .from('wbs_tasks')
-          .insert([newTaskData])
-          .select()
-          .maybeSingle();
+        const { data: insertedData, error } = await persistWithEnumFallback('insert', newTaskData);
 
         if (error) {
           showToast('Gagal: ' + error.message, 'error');
