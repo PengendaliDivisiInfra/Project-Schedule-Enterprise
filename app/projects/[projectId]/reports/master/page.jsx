@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 // PERBAIKAN: Menggunakan Absolute Import
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
-import { updateProjectScheduleSecure, countWorkingDays } from '@/lib/scheduler';
-import { calculateProfessionalEVM, computeProjectPortfolioSummary, allocateMaterialStockAcrossRequirements } from '@/lib/evm';
+import { updateProjectScheduleSecure, countWorkingDays, toDateStr } from '@/lib/scheduler';
+import { calculateProfessionalEVM, computeProjectPortfolioSummary, computeWbsWeightAudit, allocateMaterialStockAcrossRequirements } from '@/lib/evm';
 import { resolveProjectBranding, buildQrAuthenticityStampHtml } from '@/lib/utils/print-branding';
 import { exportDocumentPdf } from '@/lib/utils/pdf-export';
 import { sortTasksByWbs, compareWbsCodes } from '@/lib/utils/wbs-sort';
@@ -162,7 +162,7 @@ const EnterpriseGanttTable = ({ data, timescale, dateFrom, dateTo, isPrintMode =
               <th className="text-center">MULAI</th>
               <th className="text-center">SELESAI</th>
               <th className="text-center">PRED</th>
-              <th className="text-center">BOBOT</th>
+              <th className="text-center">AKTUAL</th>
               <th className="text-center">RENCANA</th>
               <th className="text-center">VARIAN</th>
               <th className="text-center">T/HR</th>
@@ -328,7 +328,7 @@ export default function MasterReportPage() {
     disetujuiNip: '',
   });
 
-  const recalculateRollupDates = (tasks) => {
+  const recalculateRollupDates = (tasks, cwd = [1, 2, 3, 4, 5], cex = []) => {
     if (!Array.isArray(tasks)) return [];
     let tasksCopy = JSON.parse(JSON.stringify(tasks));
     tasksCopy.sort((a, b) => String(b?.wbs_code || '').length - String(a?.wbs_code || '').length);
@@ -343,14 +343,13 @@ export default function MasterReportPage() {
           return childCode.startsWith(prefix) && childCode.split('.').length === parentDepth + 1;
         });
         if (directChildren.length > 0) {
-          const validStarts = directChildren.map(c => new Date(c.start_date).getTime()).filter(ts => !isNaN(ts));
-          const validEnds = directChildren.map(c => new Date(c.end_date).getTime()).filter(ts => !isNaN(ts));
+          const validStarts = directChildren.map(c => toDateStr(c.start_date)).filter(Boolean);
+          const validEnds = directChildren.map(c => toDateStr(c.end_date)).filter(Boolean);
 
           if (validStarts.length > 0 && validEnds.length > 0) {
-            parent.start_date = new Date(Math.min(...validStarts)).toISOString();
-            parent.end_date = new Date(Math.max(...validEnds)).toISOString();
-            const diffTime = Math.abs(new Date(parent.end_date) - new Date(parent.start_date));
-            parent.duration = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+            parent.start_date = validStarts.reduce((min, d) => (d < min ? d : min));
+            parent.end_date = validEnds.reduce((max, d) => (d > max ? d : max));
+            parent.duration = countWorkingDays(parent.start_date, parent.end_date, cwd, cex);
           }
         }
       }
@@ -537,7 +536,7 @@ export default function MasterReportPage() {
         const engineResult = updateProjectScheduleSecure(taskRes.data, cwd, cex);
         let finalTasks = taskRes.data;
         if (engineResult.success && Array.isArray(engineResult.tasks)) { finalTasks = engineResult.tasks; }
-        const fixedTasks = recalculateRollupDates(finalTasks);
+        const fixedTasks = recalculateRollupDates(finalTasks, cwd, cex);
         const loadedBaseline = !baselineRes.error && baselineRes.data ? baselineRes.data : null;
         setActiveBaselineName(loadedBaseline?.name || '');
         processedTasks = calculateEVM(fixedTasks, cwd, cex, loadedBaseline, projRes.data?.end_date || null);
@@ -744,6 +743,7 @@ export default function MasterReportPage() {
 
   const branding = resolveProjectBranding(projectInfo);
   const portfolioSummary = computeProjectPortfolioSummary(allTasks);
+  const weightAudit = computeWbsWeightAudit(allTasks, projectInfo?.contract_value || 0);
   const siteMobilization = aggregateSiteMobilizationSummary(resources);
   const projectRecoveryHorizonDays = Math.max(
     1,
@@ -1015,10 +1015,18 @@ export default function MasterReportPage() {
 
       <div className="w-full print:hidden">
         <div className="bg-white p-8 rounded-t-xl border border-slate-200 border-b-0">
-          <div className="flex justify-between items-start border-b-4 border-slate-800 pb-4 mb-6">
+          <div className="flex flex-col md:flex-row justify-between items-start gap-3 border-b-4 border-slate-800 pb-4 mb-5">
             <div>
               <h1 className="text-2xl font-extrabold text-slate-900 uppercase tracking-wide">PROJECT MASTER PROGRAM (PMP)</h1>
               <h2 className="text-lg font-bold text-indigo-700 mt-1 uppercase">{projectInfo?.name}</h2>
+            </div>
+            <div className="flex flex-wrap gap-2 text-[11px] font-bold">
+              <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200">
+                Acuan Target (PV): {activeBaselineName || 'Jadwal Aktif'}
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">
+                Acuan Resource &amp; T/HR: Jadwal Aktif
+              </span>
             </div>
           </div>
           <div className="grid grid-cols-4 gap-4 bg-white text-xs">
@@ -1039,6 +1047,36 @@ export default function MasterReportPage() {
               <p className={`text-2xl font-extrabold ${varianPct < 0 ? 'text-red-700' : 'text-emerald-700'}`}>
                 {varianPct > 0 ? '+' : ''}{varianPct.toFixed(2)}%
               </p>
+            </div>
+          </div>
+
+          {/* PANEL AUDIT TOTAL BAC VS DPP KONTRAK */}
+          <div className={`mt-4 p-3.5 rounded-xl border text-xs flex flex-col lg:flex-row lg:items-center justify-between gap-2 ${
+            weightAudit.status === 'DISTORTED'
+              ? 'bg-rose-50 border-rose-200 text-rose-900'
+              : weightAudit.status === 'WARNING'
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-slate-50 border-slate-200 text-slate-800'
+          }`}>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+              <span><strong>Audit RAB WBS (BAC):</strong> <span className="font-mono font-bold">{formatRp(weightAudit.totalBAC)}</span></span>
+              <span><strong>DPP Kontrak (÷ 1,11):</strong> <span className="font-mono font-bold">{weightAudit.dppContract > 0 ? formatRp(weightAudit.dppContract) : '-'}</span></span>
+              {weightAudit.dppContract > 0 && (
+                <span>
+                  <strong>Selisih:</strong>{' '}
+                  <span className={`font-mono font-extrabold ${weightAudit.isOutOfSyncWithDpp ? 'text-rose-700' : 'text-emerald-700'}`}>
+                    {weightAudit.diffVsDpp >= 0 ? '+' : ''}{weightAudit.diffVsDppPct.toFixed(1)}%
+                  </span>
+                </span>
+              )}
+            </div>
+            <div className="text-[11px] font-semibold">
+              {weightAudit.statusLabel}
+              {weightAudit.topWeightItems.length > 0 && weightAudit.isOutOfSyncWithDpp && (
+                <span className="ml-2 font-mono">
+                  (Top Bobot: {weightAudit.topWeightItems.map((it) => `${it.wbs_code}:${it.weightPct.toFixed(1)}%`).join(', ')})
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -1078,6 +1116,7 @@ export default function MasterReportPage() {
                     <th className="p-1 border border-slate-700">URAIAN</th>
                     <th className="p-1 border border-slate-700 text-center">SATUAN</th>
                     <th className="p-1 border border-slate-700 text-right">Vol Total</th>
+                    <th className="p-1 border border-slate-700 text-right text-amber-300">Bobot (%)</th>
                     <th className="p-1 border border-slate-700 text-center">Dur</th>
                     <th className="p-1 border border-slate-700 text-center">Mulai</th>
                     <th className="p-1 border border-slate-700 text-center">Selesai</th>
@@ -1095,7 +1134,10 @@ export default function MasterReportPage() {
                       <td className="p-1 border border-slate-300 font-mono text-center">{t.wbs_code}</td>
                       <td className="p-1 border border-slate-300 truncate max-w-[150px]">{t.name}</td>
                       <td className="p-1 border border-slate-300 text-center">{t.satuan_hsd || t.satuan || t.unit || '-'}</td>
-                      <td className="p-1 border border-slate-300 text-right">{formatNum(t.volume)}</td>
+                      <td className="p-1 border border-slate-300 text-right">{t.summary !== 'No' ? '-' : formatNum(t.volume)}</td>
+                      <td className={`p-1 border border-slate-300 text-right font-mono ${Number(t.weight_pct) >= 45 && t.summary === 'No' ? 'font-extrabold text-rose-700 bg-rose-50' : 'font-semibold'}`}>
+                        {(Number(t.weight_pct) || 0).toFixed(2)}%
+                      </td>
                       <td className="p-1 border border-slate-300 text-center">{t.duration}d</td>
                       <td className="p-1 border border-slate-300 text-center whitespace-nowrap">{formatDateShort(t.start_date)}</td>
                       <td className="p-1 border border-slate-300 text-center whitespace-nowrap">{formatDateShort(t.end_date)}</td>
@@ -1420,17 +1462,49 @@ export default function MasterReportPage() {
               </tbody>
             </table>
           </div>
+          <table className="summary-strip-table" style={{ marginBottom: '10px' }}>
+            <tbody>
+              <tr>
+                <td>
+                  <div className="strip-label">Total RAB WBS (BAC)</div>
+                  <div className="strip-value" style={{ fontSize: '11pt' }}>{formatRp(weightAudit.totalBAC)}</div>
+                </td>
+                <td>
+                  <div className="strip-label">DPP Kontrak (÷ 1,11)</div>
+                  <div className="strip-value" style={{ fontSize: '11pt' }}>
+                    {weightAudit.dppContract > 0 ? formatRp(weightAudit.dppContract) : '-'}
+                  </div>
+                </td>
+                <td>
+                  <div className="strip-label">Selisih BAC vs DPP</div>
+                  <div className={`strip-value ${weightAudit.isOutOfSyncWithDpp ? 'neg' : 'pos'}`} style={{ fontSize: '11pt' }}>
+                    {weightAudit.dppContract > 0
+                      ? `${weightAudit.diffVsDpp >= 0 ? '+' : ''}${weightAudit.diffVsDppPct.toFixed(1)}%`
+                      : 'N/A'}
+                  </div>
+                </td>
+                <td>
+                  <div className="strip-label">Status Audit Bobot</div>
+                  <div style={{ fontSize: '8pt', fontWeight: 700, color: weightAudit.isOutOfSyncWithDpp ? '#991b1b' : '#065f46' }}>
+                    {weightAudit.statusLabel}
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
           <table style={{ width: '100%' }}>
             <colgroup>
-              <col style={{ width: '5%' }} />
-              <col style={{ width: '21%' }} />
+              <col style={{ width: '4.5%' }} />
+              <col style={{ width: '19.5%' }} />
+              <col style={{ width: '4.5%' }} />
+              <col style={{ width: '7%' }} />
               <col style={{ width: '6%' }} />
-              <col style={{ width: '7%' }} />
-              <col style={{ width: '5%' }} />
-              <col style={{ width: '7%' }} />
-              <col style={{ width: '7%' }} />
-              <col style={{ width: '8%' }} />
-              <col style={{ width: '8%' }} />
+              <col style={{ width: '4.5%' }} />
+              <col style={{ width: '6.5%' }} />
+              <col style={{ width: '6.5%' }} />
+              <col style={{ width: '7.5%' }} />
+              <col style={{ width: '7.5%' }} />
               <col style={{ width: '6%' }} />
               <col style={{ width: '6%' }} />
               <col style={{ width: '7%' }} />
@@ -1442,6 +1516,7 @@ export default function MasterReportPage() {
                 <th className="text-center">URAIAN PEKERJAAN</th>
                 <th className="text-center">SAT</th>
                 <th className="text-center">VOL TOTAL</th>
+                <th className="text-center">BOBOT</th>
                 <th className="text-center">DUR</th>
                 <th className="text-center">MULAI</th>
                 <th className="text-center">SELESAI</th>
@@ -1460,6 +1535,7 @@ export default function MasterReportPage() {
                   <td className="text-left">{t.name}</td>
                   <td className="text-center">{t.summary !== 'No' ? '-' : (t.satuan_hsd || t.satuan || t.unit || '-')}</td>
                   <td className="text-right">{t.summary !== 'No' ? '-' : formatNum(t.volume)}</td>
+                  <td className="text-right font-bold">{(Number(t.weight_pct) || 0).toFixed(2)}%</td>
                   <td className="text-center">{t.duration}d</td>
                   <td className="text-center">{formatDateShort(t.start_date)}</td>
                   <td className="text-center">{formatDateShort(t.end_date)}</td>

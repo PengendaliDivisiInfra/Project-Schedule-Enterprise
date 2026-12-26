@@ -6,11 +6,13 @@ export const dynamic = 'force-dynamic';
 /**
  * Menghitung ulang total biaya langsung (total_direct_cost) dan harga satuan
  * AHSP (total_harga_ahsp = direct * (1 + overhead/100)) pada tabel ahsp_templates
- * berdasarkan koefisien di ahsp_details x harga_dasar aktual di master_hsd.
+ * berdasarkan koefisien di ahsp_details x harga_dasar aktual di master_hsd,
+ * lalu mempropagasi biaya ke wbs_tasks.cost & task_material_requirements.
  *
- * CATATAN KEAMANAN RUMUS:
- * Endpoint ini TIDAK lagi menimpa master_hsd.harga_dasar / base_price dengan
- * hasil perkalian koefisien (yang sebelumnya merusak harga satuan dasar material/upah).
+ * PERBAIKAN KRITIS:
+ * - Tahan terhadap skema tabel ahsp_templates yang tidak memiliki kolom overhead_pct (kode 42703)
+ *   dengan mengambil default overhead_pct dari tabel projects atau body request.
+ * - Tidak pernah menimpa master_hsd.harga_dasar.
  */
 export async function POST(request) {
   try {
@@ -23,12 +25,36 @@ export async function POST(request) {
     if (!auth.ok) return auth.response;
 
     const { supabase } = auth;
-    const defaultOverheadPct =
-      typeof overhead_pct === 'number' && overhead_pct >= 0 ? overhead_pct : 15;
 
-    // 1. Ambil seluruh template AHSP, detail koefisien, dan master HSD aktual
-    const [templatesRes, detailsRes, hsdRes] = await Promise.all([
-      supabase.from('ahsp_templates').select('id, overhead_pct'),
+    // 1. Tentukan default overhead_pct dari body request -> projects.overhead_pct -> fallback 15%
+    let projectOverheadPct = null;
+    if (project_id) {
+      const projOvRes = await supabase
+        .from('projects')
+        .select('overhead_pct')
+        .eq('id', project_id)
+        .maybeSingle();
+      if (!projOvRes.error && projOvRes.data?.overhead_pct !== null && projOvRes.data?.overhead_pct !== undefined) {
+        const parsedProjOv = Number(projOvRes.data.overhead_pct);
+        if (Number.isFinite(parsedProjOv) && parsedProjOv >= 0) {
+          projectOverheadPct = parsedProjOv;
+        }
+      }
+    }
+
+    const explicitBodyOv =
+      typeof overhead_pct === 'number' && Number.isFinite(overhead_pct) && overhead_pct >= 0
+        ? overhead_pct
+        : null;
+    const defaultOverheadPct = explicitBodyOv ?? projectOverheadPct ?? 15;
+
+    // 2. Ambil ahsp_templates secara aman (fallback ke select('id') jika kolom overhead_pct belum ada di ahsp_templates)
+    let templatesRes = await supabase.from('ahsp_templates').select('id, overhead_pct');
+    if (templatesRes.error && (templatesRes.error.code === '42703' || String(templatesRes.error.message || '').includes('overhead_pct'))) {
+      templatesRes = await supabase.from('ahsp_templates').select('id');
+    }
+
+    const [detailsRes, hsdRes] = await Promise.all([
       supabase.from('ahsp_details').select('id, ahsp_template_id, hsd_id, koefisien'),
       supabase.from('master_hsd').select('id, harga_dasar'),
     ]);
@@ -56,13 +82,13 @@ export async function POST(request) {
 
     for (const tpl of templates) {
       const directCost = Number((directCostByTemplate.get(tpl.id) || 0).toFixed(2));
-      const ovPct =
-        tpl.overhead_pct !== null && tpl.overhead_pct !== undefined
+      const tplOv =
+        tpl.overhead_pct !== null && tpl.overhead_pct !== undefined && Number.isFinite(Number(tpl.overhead_pct))
           ? Number(tpl.overhead_pct)
           : defaultOverheadPct;
-      const grandTotal = Number((directCost * (1 + ovPct / 100)).toFixed(2));
+      const grandTotal = Number((directCost * (1 + tplOv / 100)).toFixed(2));
 
-      const { error: updErr } = await supabase
+      let { error: updErr } = await supabase
         .from('ahsp_templates')
         .update({
           total_direct_cost: directCost,
@@ -70,21 +96,33 @@ export async function POST(request) {
         })
         .eq('id', tpl.id);
 
+      // Fallback jika kolom total_direct_cost tidak tersedia di skema legacy
+      if (updErr && updErr.code === '42703') {
+        const retry = await supabase
+          .from('ahsp_templates')
+          .update({ total_harga_ahsp: grandTotal })
+          .eq('id', tpl.id);
+        updErr = retry.error;
+      }
+
       if (updErr) throw updErr;
       grandTotalByTemplate.set(tpl.id, grandTotal);
       updatedCount++;
     }
 
-    // 2. Propagasi Otomatis ke wbs_tasks.cost & task_material_requirements pada proyek aktif
+    // 3. Propagasi Otomatis ke wbs_tasks.cost & task_material_requirements pada proyek aktif
     let syncedWbsCount = 0;
     let syncedMaterialReqCount = 0;
+    let totalBacAfterSync = 0;
 
     if (project_id) {
-      const { data: projectTasks } = await supabase
+      const { data: projectTasks, error: taskFetchErr } = await supabase
         .from('wbs_tasks')
         .select('id, ahsp_template_id, volume, cost, summary')
         .eq('project_id', project_id)
         .eq('summary', 'No');
+
+      if (taskFetchErr) throw taskFetchErr;
 
       const leafProjectTasks = Array.isArray(projectTasks) ? projectTasks : [];
       const detailsByTpl = new Map();
@@ -95,19 +133,23 @@ export async function POST(request) {
       });
 
       for (const task of leafProjectTasks) {
-        if (!task.ahsp_template_id || !grandTotalByTemplate.has(task.ahsp_template_id)) continue;
-        const unitPrice = grandTotalByTemplate.get(task.ahsp_template_id) || 0;
-        const vol = Number(task.volume) || 0;
-        if (vol > 0 && unitPrice > 0) {
+        let effectiveTaskCost = Number(task.cost) || 0;
+        if (task.ahsp_template_id && grandTotalByTemplate.has(task.ahsp_template_id)) {
+          const unitPrice = grandTotalByTemplate.get(task.ahsp_template_id) || 0;
+          const vol = Number(task.volume) || 0;
           const nextCost = Number((vol * unitPrice).toFixed(2));
-          if (Math.abs(nextCost - (Number(task.cost) || 0)) > 0.01) {
+          if (Math.abs(nextCost - effectiveTaskCost) > 0.01) {
             const { error: wbsUpdErr } = await supabase
               .from('wbs_tasks')
               .update({ cost: nextCost })
               .eq('id', task.id);
-            if (!wbsUpdErr) syncedWbsCount++;
+            if (!wbsUpdErr) {
+              syncedWbsCount++;
+              effectiveTaskCost = nextCost;
+            }
           }
         }
+        totalBacAfterSync += Math.max(0, effectiveTaskCost);
       }
 
       // Sinkronkan volume_requirement pada baris task_material_requirements yang sudah ada
@@ -143,9 +185,11 @@ export async function POST(request) {
 
     return NextResponse.json({
       ok: true,
+      used_overhead_pct: defaultOverheadPct,
       recalculated_templates: updatedCount,
       synced_wbs_tasks: syncedWbsCount,
       synced_material_reqs: syncedMaterialReqCount,
+      total_bac_after_sync: Math.round(totalBacAfterSync),
       total: updatedCount,
     });
   } catch (err) {

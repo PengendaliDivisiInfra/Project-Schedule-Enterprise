@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabase';
 import { updateProjectScheduleSecure, addWorkingDays, countWorkingDays, toDateStr } from '../../lib/scheduler';
 import { getLocalDateStr } from '@/lib/utils/field-progress';
 import { sortTasksByWbs, normalizeWbsCode, resolveWbsHierarchy, rewritePredecessorsForWbsRename, suggestNextWbsCode } from '@/lib/utils/wbs-sort';
-import { calculateProfessionalEVM } from '../../lib/evm';
+import { calculateProfessionalEVM, computeWbsWeightAudit } from '../../lib/evm';
 import { useProject } from '../../context/ProjectContext';
 import { useProjectStore } from '../../store/useProjectStore';
 import { useRealtimeWBS } from '../../hooks/useRealtimeWBS';
@@ -14,7 +14,7 @@ import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { saveToCache, getFromCache } from '../../lib/utils/cache';
 import {
   ListTree, Plus, Edit, Trash2, X, Settings, Pin, CheckCircle, XCircle,
-  TrendingDown, TrendingUp, Minus, Eye, EyeOff, Info, Link2, Folder, AlertTriangle, Diamond, Loader2, Lock, Unlock
+  TrendingDown, TrendingUp, Minus, Eye, EyeOff, Info, Link2, Folder, AlertTriangle, Diamond, Loader2, Lock, Unlock, RefreshCw
 } from 'lucide-react';
 
 const SATUAN_OPTIONS = [
@@ -36,6 +36,8 @@ export default function TasksPage() {
   const [activeBaseline, setActiveBaseline] = useState(null);
   const [ahspTemplates, setAhspTemplates] = useState([]);
   const [projectEndDate, setProjectEndDate] = useState(null);
+  const [projectContractValue, setProjectContractValue] = useState(0);
+  const [isSyncingAhspCosts, setIsSyncingAhspCosts] = useState(false);
   const [isSavingBaseline, setIsSavingBaseline] = useState(false);
   const [isReleasingBaseline, setIsReleasingBaseline] = useState(false);
   const [isReleaseBaselineModalOpen, setIsReleaseBaselineModalOpen] = useState(false);
@@ -247,7 +249,7 @@ export default function TasksPage() {
 
       const [calRes, projRes, baselineRes, taskRes, ahspRes] = await Promise.all([
         supabase.from('calendars').select('id, work_days').eq('project_id', activeProjectId).maybeSingle(),
-        supabase.from('projects').select('end_date').eq('id', activeProjectId).maybeSingle(),
+        supabase.from('projects').select('end_date, contract_value').eq('id', activeProjectId).maybeSingle(),
         supabase
           .from('baselines')
           .select('id, name, data, created_at')
@@ -275,11 +277,13 @@ export default function TasksPage() {
 
       const loadedBaseline = !baselineRes.error && baselineRes.data ? baselineRes.data : null;
       const loadedProjectEnd = projRes.data?.end_date || null;
+      const loadedContractValue = Number(projRes.data?.contract_value) || 0;
 
       setWorkingDays(cwd);
       setExceptions(cex);
       setActiveBaseline(loadedBaseline);
       setProjectEndDate(loadedProjectEnd);
+      setProjectContractValue(loadedContractValue);
 
       const { data, error } = taskRes;
 
@@ -790,6 +794,45 @@ export default function TasksPage() {
     }
   };
 
+  const weightAudit = computeWbsWeightAudit(safeTasks, projectContractValue);
+
+  const formatRp = (num) =>
+    new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      maximumFractionDigits: 0,
+    }).format(Number(num) || 0);
+
+  const handleSyncAhspCosts = async () => {
+    if (!activeProjectId || isSyncingAhspCosts) return;
+    setIsSyncingAhspCosts(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      const headers = { 'Content-Type': 'application/json' };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+
+      const res = await fetch('/api/hsd/rebuild', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ project_id: activeProjectId }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || `HTTP ${res.status}`);
+      }
+      showToast(
+        `Biaya disinkronkan: ${json.recalculated_templates} AHSP & ${json.synced_wbs_tasks} WBS diperbarui.`,
+        'success'
+      );
+      await fetchTasksAndCalendar();
+    } catch (err) {
+      showToast('Gagal sinkronisasi biaya AHSP: ' + (err?.message || 'Gangguan jaringan'), 'error');
+    } finally {
+      setIsSyncingAhspCosts(false);
+    }
+  };
+
   return (
     <div className="w-full min-h-screen bg-slate-50 p-6 md:p-8">
       {toast.show && (
@@ -837,6 +880,16 @@ export default function TasksPage() {
                 <>
                   <button
                     type="button"
+                    onClick={handleSyncAhspCosts}
+                    disabled={isSyncingAhspCosts}
+                    title="Hitung ulang harga satuan AHSP dari HSD aktual dan perbarui seluruh biaya & bobot WBS"
+                    className="flex-1 lg:flex-none justify-center flex items-center gap-2 px-4 py-2.5 rounded-xl font-extrabold text-xs md:text-sm transition-all badge-auto-contrast hover:opacity-90 disabled:opacity-50"
+                  >
+                    {isSyncingAhspCosts ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                    {isSyncingAhspCosts ? 'Menyinkronkan...' : 'Sinkron Biaya AHSP'}
+                  </button>
+                  <button
+                    type="button"
                     onClick={handleSaveBaseline}
                     disabled={isSavingBaseline || isReleasingBaseline}
                     title="Kunci jadwal saat ini sebagai Baseline EVM (PMI/AACE)"
@@ -878,6 +931,101 @@ export default function TasksPage() {
           </div>
         </div>
 
+        {safeTasks.length > 0 && (
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <span className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                  Total RAB WBS (BAC)
+                </span>
+                <span className="block text-base font-black font-mono tabular-nums text-slate-900 mt-0.5">
+                  {formatRp(weightAudit.totalBAC)}
+                </span>
+                <span className="text-[10px] text-slate-500">
+                  {weightAudit.leafCount} item pekerjaan aktif
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <span className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                  DPP Kontrak (÷ 1,11)
+                </span>
+                <span className="block text-base font-black font-mono tabular-nums text-slate-900 mt-0.5">
+                  {weightAudit.dppContract > 0 ? formatRp(weightAudit.dppContract) : '-'}
+                </span>
+                <span className="text-[10px] text-slate-500">
+                  Kontrak (incl. PPN): {formatRp(weightAudit.contractInclPpn)}
+                </span>
+              </div>
+              <div className={`p-3 rounded-xl border ${
+                weightAudit.status === 'DISTORTED'
+                  ? 'bg-rose-50 border-rose-200'
+                  : weightAudit.status === 'WARNING'
+                  ? 'bg-amber-50 border-amber-200'
+                  : 'bg-emerald-50 border-emerald-200'
+              }`}>
+                <span className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                  Selisih BAC vs DPP
+                </span>
+                <span className={`block text-base font-black font-mono tabular-nums mt-0.5 ${
+                  weightAudit.status === 'DISTORTED'
+                    ? 'text-rose-700'
+                    : weightAudit.status === 'WARNING'
+                    ? 'text-amber-800'
+                    : 'text-emerald-700'
+                }`}>
+                  {weightAudit.dppContract > 0
+                    ? `${weightAudit.diffVsDpp >= 0 ? '+' : ''}${weightAudit.diffVsDppPct.toFixed(1)}%`
+                    : 'N/A'}
+                </span>
+                <span className="text-[10px] font-semibold text-slate-600 line-clamp-1">
+                  {weightAudit.statusLabel}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-indigo-50/60 border border-indigo-200">
+                <span className="block text-[10px] font-extrabold uppercase tracking-wider text-indigo-600">
+                  Progres Berbobot (EV vs PV)
+                </span>
+                <span className="block text-base font-black font-mono tabular-nums text-indigo-950 mt-0.5">
+                  {weightAudit.actualPct.toFixed(2)}% <span className="text-xs font-bold text-slate-400">/ {weightAudit.plannedPct.toFixed(2)}%</span>
+                </span>
+                <span className={`text-[10px] font-bold ${weightAudit.varianPct < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                  Deviasi: {weightAudit.varianPct > 0 ? '+' : ''}{weightAudit.varianPct.toFixed(2)}%
+                </span>
+              </div>
+            </div>
+
+            {(weightAudit.isOutOfSyncWithDpp || weightAudit.zeroCostLeafTasks.length > 0) && (
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-900">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Audit Bobot Progres:</strong>{' '}
+                    {weightAudit.topWeightItems.length > 0 && (
+                      <>
+                        Bobot terbesar saat ini:{' '}
+                        {weightAudit.topWeightItems.map((it, idx) => (
+                          <span key={it.wbs_code}>
+                            {idx > 0 ? ', ' : ''}
+                            <b className="font-mono">{it.wbs_code}</b> ({it.weightPct.toFixed(1)}%)
+                          </span>
+                        ))}.{' '}
+                      </>
+                    )}
+                    {weightAudit.zeroCostLeafTasks.length > 0 && (
+                      <>
+                        Item berbiaya Rp 0 ({weightAudit.zeroCostLeafTasks.length}):{' '}
+                        <b className="font-mono">
+                          {weightAudit.zeroCostLeafTasks.map((z) => z.wbs_code).join(', ')}
+                        </b>.
+                      </>
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
           <div className="overflow-x-auto max-h-[75vh] custom-scrollbar">
             <table className="w-full text-left border-collapse min-w-max">
@@ -889,6 +1037,7 @@ export default function TasksPage() {
 
                   <th className="p-3 font-bold text-center sticky top-0 bg-slate-100 z-20 border-r border-slate-200">Satuan</th>
                   <th className="p-3 font-bold text-center bg-slate-100 sticky top-0 z-20 border-r border-slate-200">Vol Total</th>
+                  <th className="p-3 font-bold text-center bg-slate-100 text-slate-700 sticky top-0 z-20 border-r border-slate-200" title="Proporsi biaya item terhadap Total RAB WBS (BAC)">Bobot (%)</th>
 
                   {showCPM && (
                     <>
@@ -926,13 +1075,13 @@ export default function TasksPage() {
               <tbody className="divide-y divide-slate-200 text-xs">
                 {loading ? (
                   <tr>
-                    <td colSpan={showCPM ? 21 : 15} className="p-0">
+                    <td colSpan={showCPM ? 22 : 16} className="p-0">
                       <SkeletonLoader rows={10} cols={showCPM ? 10 : 7} />
                     </td>
                   </tr>
                 ) : safeTasks.length === 0 ? (
                   <tr>
-                    <td colSpan={showCPM ? 21 : 15} className="p-16 text-center">
+                    <td colSpan={showCPM ? 22 : 16} className="p-16 text-center">
                       <div className="flex flex-col items-center justify-center text-slate-400">
                         <ListTree className="w-12 h-12 mb-3 opacity-20" />
                         <p className="font-bold text-lg text-slate-600">Belum ada Tugas / WBS.</p>
@@ -999,6 +1148,24 @@ export default function TasksPage() {
 
                       <td className="p-3 text-center font-mono text-slate-500 border-r border-slate-200">{isSummary ? '-' : (t.satuan_hsd || '-')}</td>
                       <td className="p-3 text-center font-mono tabular-nums font-semibold border-r border-slate-200">{isSummary ? '-' : `${t.volume}`}</td>
+                      <td
+                        className={`p-3 text-center font-mono tabular-nums border-r border-slate-200 ${
+                          isSummary
+                            ? 'font-extrabold text-slate-800'
+                            : Number(t.weight_pct) >= 45
+                            ? 'font-extrabold text-rose-700 bg-rose-50/60'
+                            : Number(t.volume) > 0 && Number(t.cost) <= 0
+                            ? 'font-bold text-amber-700 bg-amber-50/50'
+                            : 'font-semibold text-slate-700'
+                        }`}
+                        title={
+                          isSummary
+                            ? `Total Anggaran Grup: ${formatRp(t.summary_cost || 0)}`
+                            : `Anggaran Item: ${formatRp(t.cost || 0)} (${(Number(t.weight_pct) || 0).toFixed(2)}% dari BAC)`
+                        }
+                      >
+                        {(Number(t.weight_pct) || 0).toFixed(2)}%
+                      </td>
 
                       {showCPM && (
                         <>
