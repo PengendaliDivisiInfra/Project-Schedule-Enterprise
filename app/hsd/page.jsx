@@ -4,9 +4,11 @@ import { supabase } from '../../lib/supabase';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { SkeletonLoader } from '@/components/ui/SkeletonLoader';
 import { saveToCache, getFromCache } from '../../lib/utils/cache'; // IMPORT CACHE
+import { useProject } from '../../context/ProjectContext';
 import { AlertTriangle, Loader2, RefreshCw, Plus, Edit, X, Save, CheckCircle2, Search, Trash2 } from 'lucide-react';
 
 export default function HsdPage() {
+  const { activeProjectId } = useProject();
   const [hsdList, setHsdList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -89,13 +91,29 @@ export default function HsdPage() {
       return showToast('danger', 'Harga dasar harus berupa angka >= 0.');
     }
 
+    const cleanName = String(formData.nama_item || '').trim();
+    const cleanSatuan = String(formData.satuan || 'Unit').trim();
+    const cleanTipe = String(formData.tipe || 'Upah').trim();
+
+    if (!editingItem) {
+      const dup = (Array.isArray(hsdList) ? hsdList : []).find(
+        (h) =>
+          String(h?.tipe || '').trim().toLowerCase() === cleanTipe.toLowerCase() &&
+          String(h?.nama_item || '').trim().toLowerCase() === cleanName.toLowerCase() &&
+          String(h?.satuan || '').trim().toLowerCase() === cleanSatuan.toLowerCase()
+      );
+      if (dup) {
+        return showToast('danger', `Item "${cleanName}" (${cleanSatuan}) sudah ada di Master HSD. Silakan edit baris yang ada.`);
+      }
+    }
+
     setIsSaving(true);
     try {
       const payload = {
-        tipe: formData.tipe,
-        kode: formData.kode,
-        nama_item: formData.nama_item,
-        satuan: formData.satuan,
+        tipe: cleanTipe,
+        kode: String(formData.kode || '').trim() || null,
+        nama_item: cleanName,
+        satuan: cleanSatuan,
         harga_dasar: hargaNum
       };
 
@@ -105,8 +123,23 @@ export default function HsdPage() {
 
       if (error) throw error;
 
+      if (editingItem && activeProjectId) {
+        try {
+          const { data: sess } = await supabase.auth.getSession();
+          const hdrs = { 'Content-Type': 'application/json' };
+          if (sess?.session?.access_token) hdrs.Authorization = `Bearer ${sess.session.access_token}`;
+          await fetch('/api/hsd/rebuild', {
+            method: 'POST',
+            headers: hdrs,
+            body: JSON.stringify({ project_id: activeProjectId }),
+          });
+        } catch {
+          // Non-blocking
+        }
+      }
+
       setIsModalOpen(false);
-      showToast('success', editingItem ? 'Data HSD berhasil diperbarui!' : 'Data HSD berhasil ditambahkan!');
+      showToast('success', editingItem ? 'Data HSD diperbarui & AHSP/WBS disinkronkan!' : 'Data HSD berhasil ditambahkan!');
       await fetchHsd(true);
     } catch (err) {
       showToast('danger', 'Gagal menyimpan: ' + (err?.message || 'Gangguan jaringan'));

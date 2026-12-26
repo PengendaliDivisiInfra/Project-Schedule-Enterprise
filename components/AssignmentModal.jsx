@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { Loader2, AlertTriangle } from 'lucide-react';
 
-export default function AssignmentModal({ isOpen, onClose, ahspId, onRefresh }) {
+export default function AssignmentModal({ isOpen, onClose, ahspId, projectId = null, onRefresh }) {
   const [activeTab, setActiveTab] = useState('existing');
   const [hsdList, setHsdList] = useState([]);
   const [isSaving, setIsSaving] = useState(false);
@@ -42,45 +42,117 @@ export default function AssignmentModal({ isOpen, onClose, ahspId, onRefresh }) 
     setErrorMsg(null);
     setIsSaving(true);
 
+    let createdNewHsdId = null;
+
     try {
       let finalHsdId = selectedHsdId;
-
-      // JIKA TAB "INPUT BARU" DIPILIH
-      if (activeTab === 'new') {
-        const payloadHsd = {
-          tipe: formData.tipe,
-          kode: formData.kode || null,
-          nama_item: formData.nama_item,
-          satuan: formData.satuan || 'Unit',
-          harga_dasar: Number(formData.harga_dasar) || 0
-        };
-
-        const { data: newHsd, error: errHsd } = await supabase
-          .from('master_hsd')
-          .insert([payloadHsd])
-          .select()
-          .maybeSingle();
-
-        if (errHsd) throw new Error("Gagal simpan ke Master HSD: " + errHsd.message);
-        finalHsdId = newHsd.id;
+      const targetKoef = activeTab === 'new' ? Number(formData.koefisien) : Number(selectedKoefisien);
+      if (!Number.isFinite(targetKoef) || targetKoef <= 0) {
+        throw new Error('Koefisien harus berupa angka lebih besar dari 0.');
       }
 
-      // SIMPAN KE DETAIL AHSP
-      const payloadDetail = {
-        ahsp_template_id: ahspId, 
-        hsd_id: finalHsdId,
-        koefisien: activeTab === 'new' ? Number(formData.koefisien) : Number(selectedKoefisien)
-      };
+      // JIKA TAB "INPUT BARU" DIPILIH — Cegah duplikat Master HSD
+      if (activeTab === 'new') {
+        const cleanName = String(formData.nama_item || '').trim();
+        const cleanSatuan = String(formData.satuan || 'Unit').trim();
+        const cleanTipe = String(formData.tipe || 'Bahan').trim();
+        const cleanHarga = Number(formData.harga_dasar) || 0;
 
-      const { error: errDetail } = await supabase
+        if (!cleanName) throw new Error('Nama item HSD wajib diisi.');
+
+        const existingMatch = hsdList.find(
+          (h) =>
+            String(h?.tipe || '').trim().toLowerCase() === cleanTipe.toLowerCase() &&
+            String(h?.nama_item || '').trim().toLowerCase() === cleanName.toLowerCase() &&
+            String(h?.satuan || '').trim().toLowerCase() === cleanSatuan.toLowerCase()
+        );
+
+        if (existingMatch?.id) {
+          finalHsdId = existingMatch.id;
+        } else {
+          const payloadHsd = {
+            tipe: cleanTipe,
+            kode: String(formData.kode || '').trim() || null,
+            nama_item: cleanName,
+            satuan: cleanSatuan,
+            harga_dasar: cleanHarga,
+          };
+
+          const { data: newHsd, error: errHsd } = await supabase
+            .from('master_hsd')
+            .insert([payloadHsd])
+            .select()
+            .maybeSingle();
+
+          if (errHsd || !newHsd?.id) {
+            throw new Error('Gagal simpan ke Master HSD: ' + (errHsd?.message || 'Data tidak kembali'));
+          }
+          finalHsdId = newHsd.id;
+          createdNewHsdId = newHsd.id;
+        }
+      }
+
+      if (!finalHsdId) {
+        throw new Error('Pilih komponen HSD terlebih dahulu.');
+      }
+
+      // Cek apakah komponen HSD yang sama sudah ada pada AHSP ini -> update koefisien agar tidak ganda
+      const { data: existingDetail } = await supabase
         .from('ahsp_details')
-        .insert([payloadDetail]);
+        .select('id')
+        .eq('ahsp_template_id', ahspId)
+        .eq('hsd_id', finalHsdId)
+        .maybeSingle();
 
-      if (errDetail) throw new Error("Gagal simpan ke Detail AHSP: " + errDetail.message);
+      if (existingDetail?.id) {
+        const { error: errUpd } = await supabase
+          .from('ahsp_details')
+          .update({ koefisien: targetKoef })
+          .eq('id', existingDetail.id);
+        if (errUpd) throw new Error('Gagal memperbarui Detail AHSP: ' + errUpd.message);
+      } else {
+        const payloadDetail = {
+          ahsp_template_id: ahspId,
+          hsd_id: finalHsdId,
+          koefisien: targetKoef,
+        };
+
+        const { error: errDetail } = await supabase
+          .from('ahsp_details')
+          .insert([payloadDetail]);
+
+        if (errDetail) {
+          // Rollback HSD baru jika insert ke ahsp_details gagal (mencegah yatim/duplikat di master_hsd)
+          if (createdNewHsdId) {
+            try {
+              await supabase.from('master_hsd').delete().eq('id', createdNewHsdId);
+            } catch {
+              // Abaikan error rollback sekunder
+            }
+          }
+          throw new Error('Gagal simpan ke Detail AHSP: ' + errDetail.message);
+        }
+      }
+
+      // Sinkronkan ulang harga AHSP & biaya WBS secara otomatis (non-blocking)
+      if (projectId) {
+        try {
+          const { data: sess } = await supabase.auth.getSession();
+          const hdrs = { 'Content-Type': 'application/json' };
+          if (sess?.session?.access_token) hdrs.Authorization = `Bearer ${sess.session.access_token}`;
+          await fetch('/api/hsd/rebuild', {
+            method: 'POST',
+            headers: hdrs,
+            body: JSON.stringify({ project_id: projectId }),
+          });
+        } catch {
+          // Non-blocking
+        }
+      }
 
       // SUKSES
-      onRefresh(); // Panggil fungsi refresh di parent
-      onClose(); // Tutup modal
+      onRefresh();
+      onClose();
       
     } catch (error) {
       setErrorMsg(error.message);

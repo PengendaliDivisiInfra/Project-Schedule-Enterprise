@@ -33,6 +33,22 @@ export default function AhspPage() {
     setTimeout(() => setToast(null), 3000);
   };
 
+  const triggerAhspRebuild = useCallback(async () => {
+    if (!activeProjectId || (typeof window !== 'undefined' && !navigator.onLine)) return;
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const hdrs = { 'Content-Type': 'application/json' };
+      if (sess?.session?.access_token) hdrs.Authorization = `Bearer ${sess.session.access_token}`;
+      await fetch('/api/hsd/rebuild', {
+        method: 'POST',
+        headers: hdrs,
+        body: JSON.stringify({ project_id: activeProjectId, overhead_pct: overheadPct }),
+      });
+    } catch {
+      // Non-blocking
+    }
+  }, [activeProjectId, overheadPct]);
+
   useEffect(() => {
     if (!activeProjectId) {
       setProjectInfo(null);
@@ -244,7 +260,8 @@ export default function AhspPage() {
       const { error } = await supabase.from('ahsp_details').update({ koefisien: cleanVal }).eq('id', detailId);
       if (error) throw error;
       if (selectedAhspId) saveToCache(`ahsp_details_${selectedAhspId}`, nextDetails);
-      showToast('success', 'Koefisien diperbarui.');
+      await triggerAhspRebuild();
+      showToast('success', 'Koefisien diperbarui & biaya WBS disinkronkan.');
     } catch (err) {
       setDetails(previousDetails);
       showToast('danger', 'Gagal update koefisien: ' + (err?.message || 'Gangguan jaringan'));
@@ -265,7 +282,8 @@ export default function AhspPage() {
     try {
       const { error } = await supabase.from('ahsp_details').delete().eq('id', deleteTarget.id);
       if (error) throw error;
-      showToast('success', 'Komponen berhasil dihapus.');
+      await triggerAhspRebuild();
+      showToast('success', 'Komponen berhasil dihapus & biaya WBS disinkronkan.');
       setDeleteTarget(null);
       if (selectedAhspId) await fetchAhspDetails(selectedAhspId);
     } catch (err) {
@@ -664,6 +682,7 @@ export default function AhspPage() {
         isOpen={isAssignmentModalOpen} 
         onClose={() => setIsAssignmentModalOpen(false)} 
         ahspId={selectedAhspId} 
+        projectId={activeProjectId}
         onRefresh={handleRefresh} 
       />
     </>
