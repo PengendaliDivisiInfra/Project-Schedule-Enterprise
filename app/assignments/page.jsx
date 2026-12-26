@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { useProject } from '../../context/ProjectContext';
 import { sortTasksByWbs } from '@/lib/utils/wbs-sort';
+import { resolveEffectiveTaskCost } from '@/lib/evm';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -84,13 +85,21 @@ export default function AssignmentsPage() {
       if (ahspError) throw ahspError;
       setAhspList(ahspData || []);
 
-      // 2. Fetch WBS Tasks khusus proyek aktif beserta biaya (cost)
-      const { data: taskData, error: taskError } = await supabase
+      // 2. Fetch WBS Tasks khusus proyek aktif beserta biaya & status kontrak
+      let taskQuery = await supabase
         .from('wbs_tasks')
-        .select('id, wbs_code, name, volume, cost, ahsp_template_id, summary')
+        .select('id, wbs_code, name, volume, cost, ahsp_template_id, summary, is_contract_priced, contract_unit_price')
         .eq('project_id', activeProjectId)
         .order('wbs_code');
-      if (taskError) throw taskError;
+      if (taskQuery.error && taskQuery.error.code === '42703') {
+        taskQuery = await supabase
+          .from('wbs_tasks')
+          .select('id, wbs_code, name, volume, cost, ahsp_template_id, summary')
+          .eq('project_id', activeProjectId)
+          .order('wbs_code');
+      }
+      if (taskQuery.error) throw taskQuery.error;
+      const taskData = taskQuery.data;
 
       const safeTasks = taskData || [];
       const uniqueTasks = sortTasksByWbs(
@@ -146,8 +155,7 @@ export default function AssignmentsPage() {
     const targetTask = tasks.find((t) => t.id === taskId);
     const selectedAhsp = ahspList.find((a) => String(a.id) === String(ahspId));
     const unitPrice = Number(selectedAhsp?.total_harga_ahsp) || 0;
-    const volNum = Number(targetTask?.volume) || 0;
-    const computedCost = ahspId && unitPrice > 0 ? Number((volNum * unitPrice).toFixed(2)) : 0;
+    const computedCost = resolveEffectiveTaskCost(targetTask, ahspId ? unitPrice : 0);
 
     setSavingId(taskId);
     setTasks((prev) =>
@@ -156,7 +164,7 @@ export default function AssignmentsPage() {
           ? {
               ...t,
               ahsp_template_id: ahspId || null,
-              cost: ahspId ? (unitPrice > 0 ? computedCost : t.cost) : 0,
+              cost: computedCost,
             }
           : t
       )
@@ -165,7 +173,7 @@ export default function AssignmentsPage() {
     try {
       const updatePayload = {
         ahsp_template_id: ahspId || null,
-        ...(ahspId && unitPrice > 0 ? { cost: computedCost } : !ahspId ? { cost: 0 } : {}),
+        cost: computedCost,
       };
 
       const { error } = await supabase.from('wbs_tasks').update(updatePayload).eq('id', taskId);
@@ -199,10 +207,10 @@ export default function AssignmentsPage() {
 
     const assignedAhsp = ahspList.find((a) => a.id === current.ahsp_template_id);
     const unitPrice = Number(assignedAhsp?.total_harga_ahsp) || 0;
-    const nextCost =
-      current.ahsp_template_id && unitPrice > 0
-        ? Number((numVolume * unitPrice).toFixed(2))
-        : Number(current.cost) || 0;
+    const nextCost = resolveEffectiveTaskCost(
+      { ...current, volume: numVolume },
+      current.ahsp_template_id ? unitPrice : 0
+    );
 
     const previousTasks = [...tasks];
     setUpdatingVolId(taskId);
@@ -383,13 +391,17 @@ export default function AssignmentsPage() {
                     <td className="p-3 text-right font-mono tabular-nums">
                       {isSummary ? (
                         <span className="text-slate-400">-</span>
+                      ) : t.is_contract_priced === false ? (
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
+                          Tracking (Non-BoQ)
+                        </span>
                       ) : (
                         <div>
                           <div className={`text-xs font-bold ${taskCost <= 0 && Number(t.volume) > 0 ? 'text-rose-600' : 'text-slate-800'}`}>
                             {formatRp(taskCost)}
                           </div>
                           <div className="text-[10px] text-slate-400">
-                            Bobot {weightPct.toFixed(2)}%
+                            Bobot {weightPct.toFixed(2)}%{Number(t.contract_unit_price) > 0 ? ' • BoQ Lock' : ''}
                           </div>
                         </div>
                       )}

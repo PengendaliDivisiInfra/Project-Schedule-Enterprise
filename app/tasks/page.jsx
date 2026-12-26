@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabase';
 import { updateProjectScheduleSecure, addWorkingDays, countWorkingDays, toDateStr } from '../../lib/scheduler';
 import { getLocalDateStr } from '@/lib/utils/field-progress';
 import { sortTasksByWbs, normalizeWbsCode, resolveWbsHierarchy, rewritePredecessorsForWbsRename, suggestNextWbsCode } from '@/lib/utils/wbs-sort';
-import { calculateProfessionalEVM, computeWbsWeightAudit } from '../../lib/evm';
+import { calculateProfessionalEVM, computeWbsWeightAudit, resolveEffectiveTaskCost } from '../../lib/evm';
 import { useProject } from '../../context/ProjectContext';
 import { useProjectStore } from '../../store/useProjectStore';
 import { useRealtimeWBS } from '../../hooks/useRealtimeWBS';
@@ -485,6 +485,8 @@ export default function TasksPage() {
         wbs_code: task.wbs_code || '',
         volume: task.volume ?? 0,
         cost: task.cost ?? 0,
+        is_contract_priced: task.is_contract_priced !== false,
+        contract_unit_price: task.contract_unit_price ?? '',
         ahsp_template_id: task.ahsp_template_id || '',
         summary: task.summary === 'Yes' ? 'Yes' : 'No',
         progress_percent: Number((Number(task.progress_percent) || 0).toFixed(2)),
@@ -495,6 +497,8 @@ export default function TasksPage() {
         name: '',
         volume: 0,
         cost: 0,
+        is_contract_priced: true,
+        contract_unit_price: '',
         ahsp_template_id: '',
         task_mode: 'Auto Scheduled',
         constraint_type: 'ASAP',
@@ -538,22 +542,41 @@ export default function TasksPage() {
       if (formData.start_date) newData.end_date = formData.start_date;
     }
 
-    if (name === 'ahsp_template_id') {
+    if (name === 'is_contract_priced') {
+      const isContract = newValue === true || newValue === 'true';
+      newData.is_contract_priced = isContract;
+      if (!isContract) {
+        newData.cost = 0;
+        newData.contract_unit_price = 0;
+      }
+    } else if (name === 'contract_unit_price') {
+      const cup = Number(newValue) || 0;
+      const volNum = Number(newData.volume) || 0;
+      if (newData.is_contract_priced !== false && cup > 0 && volNum >= 0) {
+        newData.cost = Number((volNum * cup).toFixed(2));
+      }
+    } else if (name === 'ahsp_template_id') {
       const tpl = ahspTemplates.find((a) => String(a.id) === String(newValue));
       if (tpl) {
         if (tpl.unit && newData.summary !== 'Yes') newData.satuan_hsd = tpl.unit;
-        const volNum = Number(newData.volume) || 0;
-        const unitPrice = Number(tpl.total_harga_ahsp) || 0;
-        if (volNum > 0 && unitPrice > 0) {
-          newData.cost = Number((volNum * unitPrice).toFixed(2));
+        if (newData.is_contract_priced !== false && !(Number(newData.contract_unit_price) > 0)) {
+          const volNum = Number(newData.volume) || 0;
+          const unitPrice = Number(tpl.total_harga_ahsp) || 0;
+          if (volNum > 0 && unitPrice > 0) {
+            newData.cost = Number((volNum * unitPrice).toFixed(2));
+          }
         }
       }
-    } else if (name === 'volume' && newData.ahsp_template_id) {
-      const tpl = ahspTemplates.find((a) => String(a.id) === String(newData.ahsp_template_id));
-      const unitPrice = Number(tpl?.total_harga_ahsp) || 0;
+    } else if (name === 'volume') {
       const volNum = Number(newValue) || 0;
-      if (volNum >= 0 && unitPrice > 0) {
-        newData.cost = Number((volNum * unitPrice).toFixed(2));
+      const tpl = ahspTemplates.find((a) => String(a.id) === String(newData.ahsp_template_id));
+      const ahspPrice = Number(tpl?.total_harga_ahsp) || 0;
+      if (newData.is_contract_priced === false) {
+        newData.cost = 0;
+      } else if (Number(newData.contract_unit_price) > 0) {
+        newData.cost = Number((volNum * Number(newData.contract_unit_price)).toFixed(2));
+      } else if (ahspPrice > 0 && volNum >= 0) {
+        newData.cost = Number((volNum * ahspPrice).toFixed(2));
       }
     }
 
@@ -647,8 +670,17 @@ export default function TasksPage() {
       ? Math.round(parsedDur)
       : 1;
 
-    const costNum = Number(finalData.cost);
-    const safeCost = isSummarySave ? 0 : (Number.isFinite(costNum) && costNum >= 0 ? Number(costNum.toFixed(2)) : 0);
+    const isContractPricedSave = !isSummarySave && finalData.is_contract_priced !== false;
+    const rawCup = finalData.contract_unit_price === '' || finalData.contract_unit_price === null || finalData.contract_unit_price === undefined
+      ? null
+      : Number(finalData.contract_unit_price);
+    const safeCup = isContractPricedSave && Number.isFinite(rawCup) && rawCup > 0 ? Number(rawCup.toFixed(2)) : (isContractPricedSave ? null : 0);
+    const matchedTpl = ahspTemplates.find((a) => String(a.id) === String(finalData.ahsp_template_id));
+    const safeCost = isSummarySave || !isContractPricedSave
+      ? 0
+      : safeCup !== null
+      ? Number((volNum * safeCup).toFixed(2))
+      : resolveEffectiveTaskCost({ ...finalData, volume: volNum, is_contract_priced: true }, Number(matchedTpl?.total_harga_ahsp) || 0);
 
     // Jangan kirim kolom enum task_type secara hardcoded agar PostgreSQL memakai nilai default validnya
     const saveData = {
@@ -658,6 +690,8 @@ export default function TasksPage() {
       indent_level: hierarchy.indentLevel,
       parent_id: hierarchy.parentId,
       volume: isSummarySave ? 0 : volNum,
+      is_contract_priced: isContractPricedSave,
+      contract_unit_price: safeCup,
       cost: safeCost,
       ahsp_template_id: isSummarySave ? null : (finalData.ahsp_template_id || null),
       duration: safeDuration,
@@ -1164,7 +1198,13 @@ export default function TasksPage() {
                             : `Anggaran Item: ${formatRp(t.cost || 0)} (${(Number(t.weight_pct) || 0).toFixed(2)}% dari BAC)`
                         }
                       >
-                        {(Number(t.weight_pct) || 0).toFixed(2)}%
+                        {!isSummary && t.is_contract_priced === false ? (
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
+                            Non-BoQ
+                          </span>
+                        ) : (
+                          `${(Number(t.weight_pct) || 0).toFixed(2)}%`
+                        )}
                       </td>
 
                       {showCPM && (
@@ -1411,18 +1451,47 @@ export default function TasksPage() {
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-slate-600 mb-1 uppercase tracking-wider">Anggaran Biaya (Rp)</label>
-                        <input
-                          type="number"
-                          name="cost"
-                          min="0"
-                          step="any"
+                        <label className="block text-xs font-bold text-slate-600 mb-1 uppercase tracking-wider">Status Pos Biaya</label>
+                        <select
+                          name="is_contract_priced"
                           disabled={formData.summary === 'Yes'}
-                          value={formData.summary === 'Yes' ? 0 : (formData.cost ?? 0)}
+                          value={formData.is_contract_priced === false ? 'false' : 'true'}
                           onChange={handleChange}
-                          className={`w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono font-bold tabular-nums outline-none ${formData.summary === 'Yes' ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-white text-slate-800 focus:border-indigo-500'}`}
-                        />
+                          className={`w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold outline-none ${formData.summary === 'Yes' ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-white text-slate-800 focus:border-indigo-500'}`}
+                        >
+                          <option value="true">Pos Kontrak / BoQ</option>
+                          <option value="false">Tracking Non-BoQ (Rp 0)</option>
+                        </select>
                       </div>
+                      {formData.summary !== 'Yes' && formData.is_contract_priced !== false && (
+                        <>
+                          <div>
+                            <label className="block text-xs font-bold text-slate-600 mb-1 uppercase tracking-wider">Harga Satuan Kontrak (Rp)</label>
+                            <input
+                              type="number"
+                              name="contract_unit_price"
+                              min="0"
+                              step="any"
+                              placeholder="Kunci harga BoQ (opsional)"
+                              value={formData.contract_unit_price ?? ''}
+                              onChange={handleChange}
+                              className="w-full px-3 py-2 border border-indigo-200 bg-white rounded-xl text-xs font-mono font-bold tabular-nums text-indigo-900 outline-none focus:border-indigo-500"
+                            />
+                          </div>
+                          <div className="col-span-2">
+                            <label className="block text-xs font-bold text-slate-600 mb-1 uppercase tracking-wider">Anggaran Biaya Total (Rp)</label>
+                            <input
+                              type="number"
+                              name="cost"
+                              min="0"
+                              step="any"
+                              value={formData.cost ?? 0}
+                              onChange={handleChange}
+                              className="w-full px-3 py-2 border border-slate-300 bg-white rounded-xl text-xs font-mono font-bold tabular-nums text-slate-800 outline-none focus:border-indigo-500"
+                            />
+                          </div>
+                        </>
+                      )}
                       {formData.summary !== 'Yes' && ahspTemplates.length > 0 && (
                         <div className="col-span-3">
                           <label className="block text-xs font-bold text-slate-600 mb-1 uppercase tracking-wider">

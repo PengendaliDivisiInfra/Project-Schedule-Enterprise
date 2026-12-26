@@ -22,7 +22,7 @@ export default function AhspPage() {
   const [editingAhsp, setEditingAhsp] = useState(null);
   const [isSavingAhsp, setIsSavingAhsp] = useState(false);
   const [formAhsp, setFormAhsp] = useState({ kode_ahsp: '', name: '', unit: 'Unit' });
-  const [overheadPct, setOverheadPct] = useState(15);
+  const [overheadPct, setOverheadPct] = useState(10);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [updatingKoefId, setUpdatingKoefId] = useState(null);
@@ -57,12 +57,25 @@ export default function AhspPage() {
     let active = true;
     const loadProjectMeta = async () => {
       try {
-        const { data } = await supabase
+        let { data, error } = await supabase
           .from('projects')
-          .select('id, name, company_name, contractor_name, contractor_address, logo_url, consultant_name, owner_name, contractor_pic_name, contractor_pic_title, ppk_name')
+          .select('id, name, overhead_pct, company_name, contractor_name, contractor_address, logo_url, consultant_name, owner_name, contractor_pic_name, contractor_pic_title, ppk_name')
           .eq('id', activeProjectId)
           .maybeSingle();
-        if (active && data) setProjectInfo(data);
+        if (error && error.code === '42703') {
+          const fb = await supabase
+            .from('projects')
+            .select('id, name, company_name, contractor_name, contractor_address, logo_url, consultant_name, owner_name, contractor_pic_name, contractor_pic_title, ppk_name')
+            .eq('id', activeProjectId)
+            .maybeSingle();
+          data = fb.data;
+        }
+        if (active && data) {
+          setProjectInfo(data);
+          if (data.overhead_pct !== null && data.overhead_pct !== undefined && Number.isFinite(Number(data.overhead_pct))) {
+            setOverheadPct(Number(data.overhead_pct));
+          }
+        }
       } catch (err) {
         console.error('Gagal memuat info proyek:', err);
       }

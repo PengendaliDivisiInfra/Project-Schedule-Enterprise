@@ -58,6 +58,7 @@ export default function ProjectSettingsPage() {
         if (data) {
           setFormData({
             ...data,
+            overhead_pct: data.overhead_pct !== null && data.overhead_pct !== undefined ? Number(data.overhead_pct) : 10,
             budget_hard_stop: data.budget_hard_stop !== false,
             ring_fenced_cashflow: data.ring_fenced_cashflow !== false,
             hq_dropping_limit: Number(data.hq_dropping_limit || 0),
@@ -106,6 +107,11 @@ export default function ProjectSettingsPage() {
       } else {
         payload.contract_value = Number(payload.contract_value);
       }
+      if (payload.overhead_pct === '' || payload.overhead_pct === null || payload.overhead_pct === undefined) {
+        payload.overhead_pct = 10;
+      } else {
+        payload.overhead_pct = Math.max(0, Number(payload.overhead_pct));
+      }
 
       if (canEditFinancialGuards) {
         payload.budget_hard_stop = Boolean(formData.budget_hard_stop);
@@ -128,6 +134,7 @@ export default function ProjectSettingsPage() {
           budget_hard_stop: _b,
           ring_fenced_cashflow: _r,
           hq_dropping_limit: _h,
+          overhead_pct: _ov,
           ...legacyPayload
         } = payload;
         const retry = await supabase
@@ -453,6 +460,11 @@ export default function ProjectSettingsPage() {
               <div><label className="block text-xs font-bold text-slate-600 mb-1">Nomor SPMK</label><input type="text" name="spmk_number" value={formData.spmk_number || ''} onChange={handleChange} className="w-full border p-2.5 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none" /></div>
               <div><label className="block text-xs font-bold text-slate-600 mb-1">Tanggal SPMK</label><input type="date" name="spmk_date" value={formData.spmk_date || ''} onChange={handleChange} className="w-full border p-2.5 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none" /></div>
               <div><label className="block text-xs font-bold text-slate-600 mb-1">Tanggal Berakhir (PHO)</label><input type="date" name="end_date" value={formData.end_date || ''} onChange={handleChange} className="w-full border p-2.5 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none" /></div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Overhead &amp; Profit AHSP (%)</label>
+                <input type="number" step="0.1" min="0" max="50" name="overhead_pct" value={formData.overhead_pct ?? 10} onChange={handleChange} className="w-full border p-2.5 rounded-lg text-sm font-mono font-bold focus:ring-2 focus:ring-indigo-500 outline-none" />
+                <p className="text-[10px] text-slate-400 mt-1">Default kontrak PUPR: 10% (dipakai otomatis di menu AHSP &amp; sinkronisasi biaya).</p>
+              </div>
             </div>
           </div>
 

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireProjectAccess } from '@/lib/utils/api-auth';
+import { resolveEffectiveTaskCost } from '@/lib/evm';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,7 +47,7 @@ export async function POST(request) {
       typeof overhead_pct === 'number' && Number.isFinite(overhead_pct) && overhead_pct >= 0
         ? overhead_pct
         : null;
-    const defaultOverheadPct = explicitBodyOv ?? projectOverheadPct ?? 15;
+    const defaultOverheadPct = explicitBodyOv ?? projectOverheadPct ?? 10;
 
     // 2. Ambil ahsp_templates secara aman (fallback ke select('id') jika kolom overhead_pct belum ada di ahsp_templates)
     let templatesRes = await supabase.from('ahsp_templates').select('id, overhead_pct');
@@ -116,15 +117,22 @@ export async function POST(request) {
     let totalBacAfterSync = 0;
 
     if (project_id) {
-      const { data: projectTasks, error: taskFetchErr } = await supabase
+      let taskFetchRes = await supabase
         .from('wbs_tasks')
-        .select('id, ahsp_template_id, volume, cost, summary')
+        .select('id, ahsp_template_id, volume, cost, summary, is_contract_priced, contract_unit_price')
         .eq('project_id', project_id)
         .eq('summary', 'No');
 
-      if (taskFetchErr) throw taskFetchErr;
+      if (taskFetchRes.error && taskFetchRes.error.code === '42703') {
+        taskFetchRes = await supabase
+          .from('wbs_tasks')
+          .select('id, ahsp_template_id, volume, cost, summary')
+          .eq('project_id', project_id)
+          .eq('summary', 'No');
+      }
+      if (taskFetchRes.error) throw taskFetchRes.error;
 
-      const leafProjectTasks = Array.isArray(projectTasks) ? projectTasks : [];
+      const leafProjectTasks = Array.isArray(taskFetchRes.data) ? taskFetchRes.data : [];
       const detailsByTpl = new Map();
       (detailsRes.data || []).forEach((d) => {
         if (!d.ahsp_template_id) return;
@@ -134,19 +142,25 @@ export async function POST(request) {
 
       for (const task of leafProjectTasks) {
         let effectiveTaskCost = Number(task.cost) || 0;
-        if (task.ahsp_template_id && grandTotalByTemplate.has(task.ahsp_template_id)) {
-          const unitPrice = grandTotalByTemplate.get(task.ahsp_template_id) || 0;
-          const vol = Number(task.volume) || 0;
-          const nextCost = Number((vol * unitPrice).toFixed(2));
-          if (Math.abs(nextCost - effectiveTaskCost) > 0.01) {
-            const { error: wbsUpdErr } = await supabase
-              .from('wbs_tasks')
-              .update({ cost: nextCost })
-              .eq('id', task.id);
-            if (!wbsUpdErr) {
-              syncedWbsCount++;
-              effectiveTaskCost = nextCost;
-            }
+        const ahspUnitPrice =
+          task.ahsp_template_id && grandTotalByTemplate.has(task.ahsp_template_id)
+            ? grandTotalByTemplate.get(task.ahsp_template_id) || 0
+            : 0;
+        const nextCost = resolveEffectiveTaskCost(task, ahspUnitPrice);
+
+        if (
+          (task.is_contract_priced === false ||
+            Number(task.contract_unit_price) > 0 ||
+            ahspUnitPrice > 0) &&
+          Math.abs(nextCost - effectiveTaskCost) > 0.01
+        ) {
+          const { error: wbsUpdErr } = await supabase
+            .from('wbs_tasks')
+            .update({ cost: nextCost })
+            .eq('id', task.id);
+          if (!wbsUpdErr) {
+            syncedWbsCount++;
+            effectiveTaskCost = nextCost;
           }
         }
         totalBacAfterSync += Math.max(0, effectiveTaskCost);
