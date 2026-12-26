@@ -6,6 +6,7 @@ import LoadingSpinner from '../../components/LoadingSpinner';
 import { updateProjectScheduleSecure, countWorkingDays } from '../../lib/scheduler';
 import { calculateProfessionalEVM } from '../../lib/evm';
 import { getLocalDateStr } from '@/lib/utils/field-progress';
+import { sortTasksByWbs } from '@/lib/utils/wbs-sort';
 import { useProject } from '../../context/ProjectContext';
 import { AlertTriangle, BarChart3, Lock } from 'lucide-react';
 import { saveToCache, getFromCache } from '../../lib/utils/cache'; // IMPORT CACHE
@@ -138,9 +139,7 @@ export default function GanttPage() {
         let finalTasks = result.success ? result.tasks : formattedTasks;
 
         finalTasks = calculateEVM(finalTasks, currentWorkingDays, currentExceptions, loadedBaseline, loadedProjectEnd);
-        sortedTasks = finalTasks.sort((a, b) =>
-          String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
-        );
+        sortedTasks = sortTasksByWbs(finalTasks);
 
         setTasks(sortedTasks);
 

@@ -8,6 +8,7 @@ import { updateProjectScheduleSecure, countWorkingDays } from '@/lib/scheduler';
 import { calculateProfessionalEVM, computeProjectPortfolioSummary, allocateMaterialStockAcrossRequirements } from '@/lib/evm';
 import { resolveProjectBranding, buildQrAuthenticityStampHtml } from '@/lib/utils/print-branding';
 import { exportDocumentPdf } from '@/lib/utils/pdf-export';
+import { sortTasksByWbs, compareWbsCodes } from '@/lib/utils/wbs-sort';
 import { classifyResourceCategory, computeResourceDailyDemand, auditCrossResourceAnomalies, aggregateSiteMobilizationSummary } from '@/lib/utils/resource-engine';
 import { 
   Printer, ArrowLeft, Loader2, Settings, X, PieChart, Users, Package, Calendar 
@@ -354,9 +355,7 @@ export default function MasterReportPage() {
         }
       }
     });
-    return tasksCopy.sort((a, b) =>
-      String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
-    );
+    return sortTasksByWbs(tasksCopy);
   };
 
   const calculateEVM = (data, cwd, cex, baseline = null, projectEndDate = null) => {
@@ -678,9 +677,7 @@ export default function MasterReportPage() {
       );
 
       const mergedResources = auditCrossResourceAnomalies(
-        [...ahspResources, ...fallbackRes].sort((a, b) =>
-          String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
-        )
+        [...ahspResources, ...fallbackRes].sort((a, b) => compareWbsCodes(a?.wbs_code, b?.wbs_code))
       );
       const rawMergedMaterials = [...ahspMaterials, ...fallbackMat]
         .map((m) => ({
@@ -688,9 +685,7 @@ export default function MasterReportPage() {
           sisa_total_dibeli: Number(m.sisa_total_dibeli ?? m.total_dibeli) || 0,
           wbs_tasks: m.wbs_tasks || { wbs_code: m.wbs_code, name: m.task_name },
         }))
-        .sort((a, b) =>
-          String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
-        );
+        .sort((a, b) => compareWbsCodes(a?.wbs_code, b?.wbs_code));
 
       const safeInventory = Array.isArray(invRes?.data) ? invRes.data : [];
       const stockAllocatedMaterials = allocateMaterialStockAcrossRequirements(

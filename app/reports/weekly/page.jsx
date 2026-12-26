@@ -7,6 +7,7 @@ import { resolveProjectBranding } from '@/lib/utils/print-branding';
 import { PrintAuthenticityStamp } from '@/components/ui/PrintAuthenticityStamp';
 import { calculateProfessionalEVM } from '@/lib/evm';
 import { getLocalDateStr, reconcileWeeklyTaskProgress } from '@/lib/utils/field-progress';
+import { sortTasksByWbs } from '@/lib/utils/wbs-sort';
 import { Printer } from 'lucide-react';
 
 export default function WeeklyReportPage() {
@@ -108,7 +109,7 @@ export default function WeeklyReportPage() {
             cost: Number(task.cost) || 0
           };
         });
-        setTasks(processedTasks);
+        setTasks(sortTasksByWbs(processedTasks));
       } else {
         setTasks([]);
       }

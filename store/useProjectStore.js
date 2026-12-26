@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { supabase } from '../lib/supabase'; // Sesuaikan path
 import { recalculateSummaryRollups, resolveEffectiveTaskProgress } from '../lib/evm';
+import { sortTasksByWbs } from '../lib/utils/wbs-sort';
 
 // Fungsi Debounce untuk mencegah spam query database
 const debounce = (func, wait) => {
@@ -67,7 +68,7 @@ export const useProjectStore = create((set, get) => ({
       const next = current.map((t) =>
         t.id === updatedTask.id ? normalizeTaskMetrics(updatedTask, t) : t
       );
-      return { tasks: recalculateSummaryRollups(next) };
+      return { tasks: sortTasksByWbs(recalculateSummaryRollups(next)) };
     });
   },
 
@@ -80,7 +81,7 @@ export const useProjectStore = create((set, get) => ({
       const next = exists
         ? current.map((t) => (t.id === task.id ? normalizeTaskMetrics(task, t) : t))
         : [...current, normalizeTaskMetrics(task)];
-      return { tasks: recalculateSummaryRollups(next) };
+      return { tasks: sortTasksByWbs(recalculateSummaryRollups(next)) };
     });
   },
 
@@ -88,7 +89,7 @@ export const useProjectStore = create((set, get) => ({
     if (!taskId) return;
     set((state) => {
       const current = Array.isArray(state.tasks) ? state.tasks : [];
-      return { tasks: recalculateSummaryRollups(current.filter((t) => t.id !== taskId)) };
+      return { tasks: sortTasksByWbs(recalculateSummaryRollups(current.filter((t) => t.id !== taskId))) };
     });
   },
 

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { updateProjectScheduleSecure, addWorkingDays, countWorkingDays, toDateStr } from '../../lib/scheduler';
 import { getLocalDateStr } from '@/lib/utils/field-progress';
+import { sortTasksByWbs, normalizeWbsCode, resolveWbsHierarchy, rewritePredecessorsForWbsRename, suggestNextWbsCode } from '@/lib/utils/wbs-sort';
 import { calculateProfessionalEVM } from '../../lib/evm';
 import { useProject } from '../../context/ProjectContext';
 import { useProjectStore } from '../../store/useProjectStore';
@@ -33,6 +34,7 @@ export default function TasksPage() {
   const [workingDays, setWorkingDays] = useState([1, 2, 3, 4, 5]);
   const [exceptions, setExceptions] = useState([]);
   const [activeBaseline, setActiveBaseline] = useState(null);
+  const [ahspTemplates, setAhspTemplates] = useState([]);
   const [projectEndDate, setProjectEndDate] = useState(null);
   const [isSavingBaseline, setIsSavingBaseline] = useState(false);
   const [isReleasingBaseline, setIsReleasingBaseline] = useState(false);
@@ -56,10 +58,7 @@ export default function TasksPage() {
 
   const safeTasks = Array.isArray(tasks) ? tasks : [];
 
-  const sortByWbs = (list) =>
-    [...(Array.isArray(list) ? list : [])].sort((a, b) =>
-      String(a?.wbs_code || '').localeCompare(String(b?.wbs_code || ''), undefined, { numeric: true })
-    );
+  const sortByWbs = (list) => sortTasksByWbs(list);
 
   const persistTasksCache = (
     nextTasks,
@@ -246,7 +245,7 @@ export default function TasksPage() {
       let cwd = [1, 2, 3, 4, 5];
       let cex = [];
 
-      const [calRes, projRes, baselineRes, taskRes] = await Promise.all([
+      const [calRes, projRes, baselineRes, taskRes, ahspRes] = await Promise.all([
         supabase.from('calendars').select('id, work_days').eq('project_id', activeProjectId).maybeSingle(),
         supabase.from('projects').select('end_date').eq('id', activeProjectId).maybeSingle(),
         supabase
@@ -257,7 +256,11 @@ export default function TasksPage() {
           .limit(1)
           .maybeSingle(),
         supabase.from('wbs_tasks').select('*').eq('project_id', activeProjectId).order('wbs_code', { ascending: true }),
+        supabase.from('ahsp_templates').select('id, kode_ahsp, name, unit, total_harga_ahsp').order('kode_ahsp', { ascending: true }),
       ]);
+      if (!ahspRes.error && Array.isArray(ahspRes.data)) {
+        setAhspTemplates(ahspRes.data);
+      }
 
       const calData = calRes.data;
       if (calData) {
@@ -475,11 +478,28 @@ export default function TasksPage() {
     if (task) {
       setFormData({
         ...task,
+        wbs_code: task.wbs_code || '',
+        volume: task.volume ?? 0,
+        cost: task.cost ?? 0,
+        ahsp_template_id: task.ahsp_template_id || '',
+        summary: task.summary === 'Yes' ? 'Yes' : 'No',
         progress_percent: Number((Number(task.progress_percent) || 0).toFixed(2)),
       });
     } else {
       setFormData({
-        task_mode: 'Auto Scheduled', constraint_type: 'ASAP', priority: 'Medium', is_milestone: false, duration: 1, progress_percent: 0, satuan_hsd: '', summary: 'No'
+        wbs_code: suggestNextWbsCode(safeTasks),
+        name: '',
+        volume: 0,
+        cost: 0,
+        ahsp_template_id: '',
+        task_mode: 'Auto Scheduled',
+        constraint_type: 'ASAP',
+        priority: 'Medium',
+        is_milestone: false,
+        duration: 1,
+        progress_percent: 0,
+        satuan_hsd: '',
+        summary: 'No',
       });
     }
     setPredList(parsePreds(task?.predecessors || ''));
@@ -514,6 +534,25 @@ export default function TasksPage() {
       if (formData.start_date) newData.end_date = formData.start_date;
     }
 
+    if (name === 'ahsp_template_id') {
+      const tpl = ahspTemplates.find((a) => String(a.id) === String(newValue));
+      if (tpl) {
+        if (tpl.unit && newData.summary !== 'Yes') newData.satuan_hsd = tpl.unit;
+        const volNum = Number(newData.volume) || 0;
+        const unitPrice = Number(tpl.total_harga_ahsp) || 0;
+        if (volNum > 0 && unitPrice > 0) {
+          newData.cost = Number((volNum * unitPrice).toFixed(2));
+        }
+      }
+    } else if (name === 'volume' && newData.ahsp_template_id) {
+      const tpl = ahspTemplates.find((a) => String(a.id) === String(newData.ahsp_template_id));
+      const unitPrice = Number(tpl?.total_harga_ahsp) || 0;
+      const volNum = Number(newValue) || 0;
+      if (volNum >= 0 && unitPrice > 0) {
+        newData.cost = Number((volNum * unitPrice).toFixed(2));
+      }
+    }
+
     setFormData(newData);
   };
 
@@ -546,7 +585,27 @@ export default function TasksPage() {
       return;
     }
 
-    const isMilestoneSave = Boolean(finalData.is_milestone) || Number(finalData.duration) === 0;
+    const cleanWbsCode = normalizeWbsCode(finalData.wbs_code || currentTask?.wbs_code || suggestNextWbsCode(safeTasks));
+    if (!cleanWbsCode) {
+      setActiveTab('general');
+      showToast('Kode WBS wajib diisi (contoh: 1.6 atau 2.5).', 'error');
+      return;
+    }
+
+    const dupWbsTask = safeTasks.find(
+      (t) =>
+        t.id !== currentTask?.id &&
+        normalizeWbsCode(t?.wbs_code) === cleanWbsCode
+    );
+    if (dupWbsTask) {
+      setActiveTab('general');
+      showToast(`Kode WBS "${cleanWbsCode}" sudah dipakai oleh "${dupWbsTask.name}". Gunakan nomor lain.`, 'error');
+      return;
+    }
+
+    const hierarchy = resolveWbsHierarchy(cleanWbsCode, safeTasks, currentTask?.id || null);
+    const isSummarySave = finalData.summary === 'Yes';
+    const isMilestoneSave = !isSummarySave && (Boolean(finalData.is_milestone) || Number(finalData.duration) === 0);
     if (isMilestoneSave) {
       finalData.duration = 0;
       finalData.is_milestone = true;
@@ -584,15 +643,24 @@ export default function TasksPage() {
       ? Math.round(parsedDur)
       : 1;
 
+    const costNum = Number(finalData.cost);
+    const safeCost = isSummarySave ? 0 : (Number.isFinite(costNum) && costNum >= 0 ? Number(costNum.toFixed(2)) : 0);
+
     // Jangan kirim kolom enum task_type secara hardcoded agar PostgreSQL memakai nilai default validnya
     const saveData = {
+      wbs_code: cleanWbsCode,
       name: String(finalData.name).trim(),
-      volume: volNum,
+      summary: isSummarySave ? 'Yes' : 'No',
+      indent_level: hierarchy.indentLevel,
+      parent_id: hierarchy.parentId,
+      volume: isSummarySave ? 0 : volNum,
+      cost: safeCost,
+      ahsp_template_id: isSummarySave ? null : (finalData.ahsp_template_id || null),
       duration: safeDuration,
       start_date: finalData.start_date || null,
       end_date: finalData.end_date || null,
       progress_percent: modalPct,
-      actual_vol: finalData.summary === 'Yes' ? null : nextActualVol,
+      actual_vol: isSummarySave ? null : nextActualVol,
       task_mode: finalData.task_mode || 'Auto Scheduled',
       constraint_type: finalData.constraint_type || 'ASAP',
       constraint_date: finalData.constraint_date || null,
@@ -602,7 +670,7 @@ export default function TasksPage() {
       tags: finalData.tags ?? null,
       assignee: finalData.assignee ?? null,
       wbs_dictionary: finalData.wbs_dictionary ?? null,
-      satuan_hsd: finalData.summary === 'Yes' ? null : (finalData.satuan_hsd || null),
+      satuan_hsd: isSummarySave ? null : (finalData.satuan_hsd || null),
     };
 
     // Helper tangguh: jika kolom enum opsional PostgreSQL menolak label (22P02), hapus field tsb dan ulangi simpan
@@ -630,6 +698,11 @@ export default function TasksPage() {
             continue;
           }
         }
+        const colMatch = msg.match(/column\s+"?([a-zA-Z0-9_]+)"?\s+of relation/i) || msg.match(/Could not find the '([a-zA-Z0-9_]+)' column/i);
+        if (colMatch && colMatch[1] in currentPayload) {
+          delete currentPayload[colMatch[1]];
+          continue;
+        }
         return res;
       }
 
@@ -642,7 +715,16 @@ export default function TasksPage() {
     try {
       if (currentTask?.id) {
         const previousTasks = [...safeTasks];
+        const oldWbsCode = normalizeWbsCode(currentTask.wbs_code);
+        const wbsRenamed = Boolean(oldWbsCode && oldWbsCode !== cleanWbsCode);
+
         let updatedTasks = safeTasks.map(t => t.id === currentTask.id ? { ...t, ...saveData } : t);
+        let affectedPredTasks = [];
+        if (wbsRenamed) {
+          const rewritten = rewritePredecessorsForWbsRename(updatedTasks, oldWbsCode, cleanWbsCode);
+          updatedTasks = rewritten.updatedTasks;
+          affectedPredTasks = rewritten.affectedTasks;
+        }
 
         const cpmResult = updateProjectScheduleSecure(updatedTasks, workingDays, exceptions);
         if (cpmResult.success && Array.isArray(cpmResult.tasks)) updatedTasks = cpmResult.tasks;
@@ -656,21 +738,29 @@ export default function TasksPage() {
           return;
         }
 
+        // Jika kode WBS berubah, perbarui juga referensi predecessor di tugas lain
+        for (const aff of affectedPredTasks) {
+          try {
+            await supabase.from('wbs_tasks').update({ predecessors: aff.predecessors }).eq('id', aff.id);
+          } catch {
+            // Non-blocking
+          }
+        }
+
         await syncScheduleToDB(updatedTasks, previousTasks);
         setTasks(sorted);
         persistTasksCache(sorted);
         setIsModalOpen(false);
-        showToast('Task diperbarui', 'success');
+        showToast(
+          wbsRenamed
+            ? `WBS ${oldWbsCode} dipindahkan ke ${cleanWbsCode} & diurutkan otomatis!`
+            : 'Task diperbarui',
+          'success'
+        );
       } else {
-        const existingCodes = new Set(safeTasks.map((t) => String(t?.wbs_code || '')));
-        let nextSeq = 1;
-        while (existingCodes.has(`99.${nextSeq}`)) nextSeq++;
-
         const newTaskData = {
           ...saveData,
           project_id: activeProjectId,
-          wbs_code: `99.${nextSeq}`,
-          summary: 'No',
         };
         const { data: insertedData, error } = await persistWithEnumFallback('insert', newTaskData);
 
@@ -883,7 +973,20 @@ export default function TasksPage() {
                         )}
                       </td>
 
-                      <td className={`p-3 font-mono font-bold sticky left-12 z-10 border-r border-slate-200 transition-colors ${stickyBgClass} ${t.is_critical && !isSummary ? 'text-red-700' : 'text-slate-500'}`}>{t.wbs_code}</td>
+                      <td className={`p-3 font-mono font-bold sticky left-12 z-10 border-r border-slate-200 transition-colors ${stickyBgClass} ${t.is_critical && !isSummary ? 'text-red-700' : 'text-slate-500'}`}>
+                        {canEdit ? (
+                          <button
+                            type="button"
+                            onClick={() => openModal(t)}
+                            title="Klik untuk ubah Kode WBS, Nama Tugas, atau Volume"
+                            className="hover:underline hover:text-indigo-600 transition-colors text-left"
+                          >
+                            {t.wbs_code}
+                          </button>
+                        ) : (
+                          t.wbs_code
+                        )}
+                      </td>
 
                       <td className={`p-3 sticky left-28 z-10 border-r-2 border-slate-300 shadow-[4px_0_6px_-2px_rgba(0,0,0,0.1)] transition-colors ${stickyBgClass}`}>
                         <span
@@ -1033,7 +1136,7 @@ export default function TasksPage() {
 
                       <td className="p-3 text-center border-l border-slate-200">
                         {canEdit ? (
-                          <div className="flex items-center justify-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className="flex items-center justify-center gap-1.5 opacity-75 group-hover:opacity-100 transition-opacity">
                             <button onClick={() => openModal(t)} className="text-blue-600 p-1.5 bg-blue-50 rounded-lg hover:bg-blue-200 transition-colors" title="Edit Task"><Edit className="w-3.5 h-3.5" /></button>
                             <button onClick={() => setDeleteTarget(t.id)} className="text-red-600 p-1.5 bg-red-50 rounded-lg hover:bg-red-200 transition-colors" title="Hapus Task"><Trash2 className="w-3.5 h-3.5" /></button>
                           </div>
@@ -1071,10 +1174,110 @@ export default function TasksPage() {
               <div className="p-6 overflow-y-auto max-h-[60vh] custom-scrollbar">
                 {activeTab === 'general' && (
                   <div className="space-y-5">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Nama Tugas</label>
-                      <input type="text" name="name" value={formData.name || ''} onChange={handleChange} required className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 outline-none transition-all font-semibold text-slate-800" />
+                    <div className="grid grid-cols-12 gap-4">
+                      <div className="col-span-4">
+                        <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">
+                          Kode / No. WBS <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          name="wbs_code"
+                          value={formData.wbs_code || ''}
+                          onChange={handleChange}
+                          required
+                          placeholder="cth: 1.6 atau 2.5"
+                          className="w-full px-3.5 py-2.5 border border-indigo-300 bg-indigo-50/30 rounded-xl text-sm font-mono font-extrabold text-indigo-900 focus:bg-white focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 outline-none transition-all"
+                        />
+                        {(() => {
+                          const preview = resolveWbsHierarchy(formData.wbs_code || '', safeTasks, currentTask?.id || null);
+                          return (
+                            <p className="text-[10px] text-slate-500 mt-1 leading-tight">
+                              {preview.parentTask
+                                ? <>Otomatis pindah di bawah: <b className="text-indigo-700">{preview.parentTask.wbs_code} {preview.parentTask.name}</b></>
+                                : preview.parentCode
+                                ? <>Urutan otomatis di grup <b className="font-mono">{preview.parentCode}.x</b></>
+                                : <>Posisi otomatis di <b>Level Utama</b></>}
+                            </p>
+                          );
+                        })()}
+                      </div>
+                      <div className="col-span-8">
+                        <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">
+                          Nama Tugas / Uraian WBS <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          name="name"
+                          value={formData.name || ''}
+                          onChange={handleChange}
+                          required
+                          placeholder="cth: Pengadaan Pipa Baja DN 800 mm"
+                          className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 outline-none transition-all font-semibold text-slate-800"
+                        />
+                      </div>
                     </div>
+
+                    <div className="grid grid-cols-3 gap-4 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-600 mb-1 uppercase tracking-wider">Tipe Baris</label>
+                        <select
+                          name="summary"
+                          value={formData.summary === 'Yes' ? 'Yes' : 'No'}
+                          onChange={handleChange}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs bg-white font-bold text-slate-800 outline-none focus:border-indigo-500"
+                        >
+                          <option value="No">Item Pekerjaan (Detail)</option>
+                          <option value="Yes">Grup Induk (Summary WBS)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-600 mb-1 uppercase tracking-wider">Vol. Total Kontrak</label>
+                        <input
+                          type="number"
+                          name="volume"
+                          min="0"
+                          step="any"
+                          disabled={formData.summary === 'Yes'}
+                          value={formData.summary === 'Yes' ? 0 : (formData.volume ?? 0)}
+                          onChange={handleChange}
+                          className={`w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono font-bold tabular-nums outline-none ${formData.summary === 'Yes' ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-white text-slate-800 focus:border-indigo-500'}`}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-600 mb-1 uppercase tracking-wider">Anggaran Biaya (Rp)</label>
+                        <input
+                          type="number"
+                          name="cost"
+                          min="0"
+                          step="any"
+                          disabled={formData.summary === 'Yes'}
+                          value={formData.summary === 'Yes' ? 0 : (formData.cost ?? 0)}
+                          onChange={handleChange}
+                          className={`w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono font-bold tabular-nums outline-none ${formData.summary === 'Yes' ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-white text-slate-800 focus:border-indigo-500'}`}
+                        />
+                      </div>
+                      {formData.summary !== 'Yes' && ahspTemplates.length > 0 && (
+                        <div className="col-span-3">
+                          <label className="block text-xs font-bold text-slate-600 mb-1 uppercase tracking-wider">
+                            Hubungkan Template AHSP (Opsional — hitung Biaya otomatis)
+                          </label>
+                          <select
+                            name="ahsp_template_id"
+                            value={formData.ahsp_template_id || ''}
+                            onChange={handleChange}
+                            className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs bg-white font-semibold text-slate-800 outline-none focus:border-indigo-500"
+                          >
+                            <option value="">-- Tidak terhubung / Input Biaya Manual --</option>
+                            {ahspTemplates.map((tpl) => (
+                              <option key={tpl.id} value={tpl.id}>
+                                [{tpl.kode_ahsp || 'AHSP'}] {tpl.name} ({tpl.unit || 'Unit'} • Rp {Number(tpl.total_harga_ahsp || 0).toLocaleString('id-ID')})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+
                     <div className="grid grid-cols-2 gap-5">
                       <div>
                         <label className="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider">Rencana Mulai</label>
