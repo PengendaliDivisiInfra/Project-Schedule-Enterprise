@@ -7,7 +7,7 @@ import {
   Building2,
   LayoutDashboard, Calendar, ListTodo, FileText, Activity, AlertTriangle, 
   Database, FileSpreadsheet, Users, Package, Fuel, Coins, FileCheck, 
-  TrendingUp, Settings, ShieldCheck, KeyRound, GitBranch, FileDiff, Award, HardHat, ClipboardList, CalendarDays, X 
+  TrendingUp, Settings, ShieldCheck, KeyRound, GitBranch, FileDiff, Award, HardHat, ClipboardList, CalendarDays, Camera, X 
 } from 'lucide-react';
 
 export default function Sidebar({
@@ -150,6 +150,10 @@ export default function Sidebar({
             <Link href="/reports/weekly" title="Laporan Mingguan" className={`${baseMenu} ${isActive('/reports/weekly') ? activeMenu : inactiveMenu}`}>
               <CalendarDays size={20} className="shrink-0 transition-transform group-hover:scale-110" /> 
               {!effectiveCollapsed && <span>Laporan Mingguan</span>}
+            </Link>
+            <Link href="/reports/mc-photos" title="Foto MC & STA" className={`${baseMenu} ${isActive('/reports/mc-photos') ? activeMenu : inactiveMenu}`}>
+              <Camera size={20} className="shrink-0 transition-transform group-hover:scale-110" /> 
+              {!effectiveCollapsed && <span>Foto MC &amp; STA</span>}
             </Link>
             <Link href={projectHref('/reports/master')} title="Laporan Induk" className={`${baseMenu} ${isPathIncludes('/reports/master') ? activeMenu : inactiveMenu}`}>
               <FileText size={20} className="shrink-0 transition-transform group-hover:scale-110" /> 

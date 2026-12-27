@@ -7,7 +7,7 @@ import { useRole } from '@/lib/hooks/useRole';
 import {
   Search, LayoutDashboard, GanttChartSquare, ListTree, TrendingUp,
   FileText, CalendarDays, Box, Package, Users, Database, Settings, ShieldCheck, X,
-  Coins, FileDiff, Award, GitBranch, KeyRound, HardHat, FileCheck, Fuel
+  Coins, FileDiff, Award, GitBranch, KeyRound, HardHat, FileCheck, Fuel, Camera
 } from 'lucide-react';
 
 export default function CommandPalette({ isOpen, setIsOpen, activeProjectId: propProjectId }) {
@@ -44,6 +44,7 @@ export default function CommandPalette({ isOpen, setIsOpen, activeProjectId: pro
     { name: 'HSD (Harga Satuan)', path: '/hsd', icon: Package, type: 'Engineering', allowed: true },
     { name: 'Laporan Harian', path: '/reports/daily', icon: FileText, type: 'Laporan', allowed: true },
     { name: 'Laporan Mingguan', path: '/reports/weekly', icon: CalendarDays, type: 'Laporan', allowed: true },
+    { name: 'Laporan Foto MC & STA (0% / 50% / 100%)', path: '/reports/mc-photos', icon: Camera, type: 'Laporan', allowed: true },
     { name: 'Keamanan Akun & 2FA TOTP', path: '/settings/security', icon: KeyRound, type: 'Keamanan', allowed: true },
     { name: 'Log Audit (Immutable)', path: '/logs', icon: ShieldCheck, type: 'Keamanan', allowed: true },
     { name: 'Manajemen Proyek', path: '/projects', icon: Database, type: 'Sistem', allowed: true },
