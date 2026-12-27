@@ -10,6 +10,7 @@ import { compressFieldPhoto } from '@/lib/utils/image-compressor';
 import { uploadPrivateFile, getSignedFileUrl, SIGNED_URL_EXPIRY_SECONDS } from '@/lib/utils/secure-storage';
 import { resolveProjectBranding } from '@/lib/utils/print-branding';
 import { exportDocumentPdf } from '@/lib/utils/pdf-export';
+import { exportMcPhotoReportXlsx } from '@/lib/utils/mc-photo-xlsx';
 import { sortTasksByWbs } from '@/lib/utils/wbs-sort';
 import { getLocalDateStr } from '@/lib/utils/field-progress';
 import {
@@ -36,6 +37,7 @@ import {
   Loader2,
   Grid3X3,
   FileText,
+  FileSpreadsheet,
   Plus,
   X,
   Navigation,
@@ -83,6 +85,8 @@ export default function McPhotoReportPage() {
   // Print Modal & Lightbox & Delete
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [isExportingXlsx, setIsExportingXlsx] = useState(false);
+  const [xlsxProgressText, setXlsxProgressText] = useState('');
   const [printLayout, setPrintLayout] = useState('matrix-landscape');
   const [printShowGps, setPrintShowGps] = useState(true);
   const [printMcTitle, setPrintMcTitle] = useState('MC-0 / MC-100');
@@ -477,6 +481,49 @@ export default function McPhotoReportPage() {
     }
   };
 
+  const handleExportExcel = async () => {
+    if (isExportingXlsx || groupedPhotos.length === 0) return;
+    setIsExportingXlsx(true);
+    setIsPrintModalOpen(false);
+    setXlsxProgressText('Menyiapkan foto dokumentasi untuk Excel...');
+    try {
+      const safeName = (projectInfo?.name || 'Proyek').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const mcTag = filterMcType !== 'ALL' ? filterMcType : printMcTitle;
+      const docNum = `FOTO-${mcTag.replace(/[^A-Z0-9]/gi, '')}-${getLocalDateStr().replace(/-/g, '')}`;
+
+      const result = await exportMcPhotoReportXlsx({
+        groups: groupedPhotos,
+        summary: coverageSummary,
+        branding,
+        projectName: projectInfo?.name || 'Proyek Konstruksi',
+        contractNumber: projectInfo?.contract_number || '-',
+        location: projectInfo?.location || '-',
+        mcTypeLabel: mcTag,
+        docNumber: docNum,
+        signatories,
+        showGps: printShowGps,
+        filename: `Lampiran_Foto_MC_STA_${safeName}_${getLocalDateStr()}.xlsx`,
+        onProgress: (done, total) => {
+          setXlsxProgressText(
+            total > 0
+              ? `Menyisipkan foto ke sel Excel (${done} / ${total})...`
+              : 'Menyusun workbook Excel (.xlsx)...'
+          );
+        },
+      });
+
+      showToast(
+        'success',
+        `Excel (.xlsx) berhasil diunduh — ${result.loadedImages} foto tertanam rapi di 2 sheet (LAMPIRAN_FOTO_MC & REKAP_MC_STA).`
+      );
+    } catch (err) {
+      showToast('error', 'Gagal mengekspor Excel: ' + (err?.message || 'Terjadi kesalahan'));
+    } finally {
+      setIsExportingXlsx(false);
+      setXlsxProgressText('');
+    }
+  };
+
   if (loading) return <LoadingSpinner text="Memuat Dokumentasi Foto MC & STA..." />;
 
   if (!activeProjectId) {
@@ -507,12 +554,20 @@ export default function McPhotoReportPage() {
         </div>
       )}
 
-      {/* OVERLAY GENERATING PDF */}
-      {isGeneratingPdf && (
-        <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-slate-950/80 backdrop-blur-sm">
+      {/* OVERLAY GENERATING PDF / EXCEL */}
+      {(isGeneratingPdf || isExportingXlsx) && (
+        <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-slate-950/80 backdrop-blur-sm px-4 text-center">
           <Loader2 className="w-12 h-12 text-amber-400 animate-spin mb-3" />
-          <p className="text-white font-bold text-lg">Menyusun Lembar Laporan Foto MC - STA...</p>
-          <p className="text-slate-300 text-xs mt-1">Mengelompokkan foto per Item WBS &amp; urutan STA</p>
+          <p className="text-white font-bold text-lg">
+            {isExportingXlsx
+              ? 'Menyusun Lampiran Excel (.xlsx) Foto MC - STA...'
+              : 'Menyusun Lembar Laporan PDF Foto MC - STA...'}
+          </p>
+          <p className="text-slate-300 text-xs mt-1">
+            {isExportingXlsx
+              ? xlsxProgressText || 'Menyisipkan foto ke sel A4 Landscape & rumus rekap'
+              : 'Mengelompokkan foto per Item WBS & urutan STA'}
+          </p>
         </div>
       )}
 
@@ -549,9 +604,18 @@ export default function McPhotoReportPage() {
               )}
               <button
                 type="button"
+                onClick={handleExportExcel}
+                disabled={groupedPhotos.length === 0 || isExportingXlsx || isGeneratingPdf}
+                className="flex-1 lg:flex-none justify-center px-4 py-2.5 rounded-xl font-extrabold text-xs md:text-sm bg-emerald-600 hover:bg-emerald-500 text-white shadow-md inline-flex items-center gap-2 transition-all disabled:opacity-40 active:scale-95"
+                title="Unduh Excel (.xlsx) berisi 2 sheet: Lampiran Foto 0/50/100% tertanam rapi + Rekap Rumus Otomatis"
+              >
+                <FileSpreadsheet className="w-4 h-4" /> Export Excel (.xlsx)
+              </button>
+              <button
+                type="button"
                 onClick={() => setIsPrintModalOpen(true)}
-                disabled={groupedPhotos.length === 0 || isGeneratingPdf}
-                className="flex-1 lg:flex-none justify-center px-5 py-2.5 rounded-xl font-extrabold text-xs md:text-sm bg-white text-slate-900 hover:bg-slate-100 shadow-md inline-flex items-center gap-2 transition-all disabled:opacity-40"
+                disabled={groupedPhotos.length === 0 || isGeneratingPdf || isExportingXlsx}
+                className="flex-1 lg:flex-none justify-center px-4 py-2.5 rounded-xl font-extrabold text-xs md:text-sm bg-white text-slate-900 hover:bg-slate-100 shadow-md inline-flex items-center gap-2 transition-all disabled:opacity-40"
               >
                 <Printer className="w-4 h-4" /> Cetak / PDF MC
               </button>
@@ -1381,7 +1445,7 @@ export default function McPhotoReportPage() {
                 </div>
               </div>
             </div>
-            <div className="px-6 py-4 bg-slate-50 border-t flex justify-end gap-2">
+            <div className="px-6 py-4 bg-slate-50 border-t flex flex-wrap justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setIsPrintModalOpen(false)}
@@ -1391,8 +1455,17 @@ export default function McPhotoReportPage() {
               </button>
               <button
                 type="button"
+                onClick={handleExportExcel}
+                disabled={isExportingXlsx || isGeneratingPdf}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs inline-flex items-center gap-2 shadow-md disabled:opacity-50"
+              >
+                <FileSpreadsheet className="w-4 h-4" /> Unduh Excel (.xlsx)
+              </button>
+              <button
+                type="button"
                 onClick={handlePrintPdf}
-                className="px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 font-extrabold text-xs inline-flex items-center gap-2 shadow-md"
+                disabled={isGeneratingPdf || isExportingXlsx}
+                className="px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 font-extrabold text-xs inline-flex items-center gap-2 shadow-md disabled:opacity-50"
               >
                 <Printer className="w-4 h-4" /> Cetak / Simpan PDF
               </button>
