@@ -654,8 +654,7 @@ function buildPhotoMatrixSheet(
         const list = staRow.slots[stage];
         const primary: McPhotoRecord | undefined = list[0];
         if (!primary) {
-          photoCells.push(strCell(`${colRef}${photoRowNum}`, `Tahap ${stage}
-Belum terdokumentasi`, 14));
+          photoCells.push(strCell(`${colRef}${photoRowNum}`, `Tahap ${stage}\nBelum terdokumentasi`, 14));
           return;
         }
 
@@ -686,8 +685,7 @@ Belum terdokumentasi`, 14));
           photoCells.push(
             strCell(
               `${colRef}${photoRowNum}`,
-              `[Foto ${stage} tersimpan di Cloud]
-${primary.caption || staRow.staLabel}`,
+              `[Foto ${stage} tersimpan di Cloud]\n${primary.caption || staRow.staLabel}`,
               14
             )
           );
@@ -712,8 +710,7 @@ ${primary.caption || staRow.staLabel}`,
         const metaLine = showGps
           ? `Tgl: ${fmtDateId(primary.taken_at)} | GPS: ${fmtGpsText(primary.gps_lat, primary.gps_lng)}`
           : `Tgl: ${fmtDateId(primary.taken_at)}`;
-        capCells.push(strCell(`${colRef}${capRowNum}`, `${capLine}
-${metaLine}`, 15));
+        capCells.push(strCell(`${colRef}${capRowNum}`, `${capLine}\n${metaLine}`, 15));
       });
       rowsXml.push(`<row r="${capRowNum}" ht="38" customHeight="1">${capCells.join('')}</row>`);
       r++;
@@ -809,8 +806,7 @@ ${metaLine}`, 15));
     <col min="4" max="4" width="${PHOTO_COL_WIDTH_CHARS}" customWidth="1"/>
   </cols>
   <sheetData>
-    ${rowsXml.join('
-    ')}
+    ${rowsXml.join('\n    ')}
   </sheetData>
   ${mergeCellsXml}
   <pageMargins left="0.35" right="0.35" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>
@@ -1004,8 +1000,7 @@ function buildRekapSheet(
     <col min="14" max="14" width="22" customWidth="1"/>
   </cols>
   <sheetData>
-    ${rowsXml.join('
-    ')}
+    ${rowsXml.join('\n    ')}
   </sheetData>
   ${autoFilterXml}
   ${mergeCellsXml}
@@ -1052,8 +1047,7 @@ function buildDrawingXml(drawings: PlacedDrawingImage[]): string {
     <xdr:clientData/>
   </xdr:twoCellAnchor>`;
     })
-    .join('
-');
+    .join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -1067,8 +1061,7 @@ function buildDrawingRelsXml(drawings: PlacedDrawingImage[]): string {
       (img) =>
         `  <Relationship Id="${img.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${img.mediaPath.split('/').pop()}"/>`
     )
-    .join('
-');
+    .join('\n');
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 ${rels}
